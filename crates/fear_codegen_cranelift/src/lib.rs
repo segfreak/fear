@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
+use bimap::BiHashMap;
 use cranelift::codegen::ir::{BlockArg, Function, LibCall, UserFuncName};
 use cranelift::codegen::isa::{CallConv, TargetIsa};
 use cranelift_codegen::ir::InstBuilder;
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::Linkage as CLinkage;
-use cranelift_object::{ObjectBuilder, ObjectModule};
+use cranelift_object::{ObjectBuilder, ObjectModule, ObjectProduct};
 use target_lexicon::Triple;
 
 use fear::prelude::*;
@@ -95,10 +96,31 @@ pub struct CraneliftCodegen<M: cranelift_module::Module> {
     pub module: M,
 
     functions: HashMap<FuncId, cranelift_module::FuncId>,
+    function_names: BiHashMap<FuncId, String>,
+}
+
+impl std::fmt::Debug for CraneliftCodegen<JITModule> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CraneliftCodegen<JITModule>")
+            .field("triple", &self.triple)
+            .field("functions", &self.functions)
+            .field("function_names", &self.function_names)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for CraneliftCodegen<ObjectModule> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CraneliftCodegen<ObjectModule>")
+            .field("triple", &self.triple)
+            .field("functions", &self.functions)
+            .field("function_names", &self.function_names)
+            .finish()
+    }
 }
 
 impl CraneliftCodegen<ObjectModule> {
-    pub fn new(
+    pub fn new_aot(
         name: &str,
         triple: Triple,
         isa: Arc<dyn TargetIsa>,
@@ -110,16 +132,21 @@ impl CraneliftCodegen<ObjectModule> {
             triple,
             module,
             functions: HashMap::new(),
+            function_names: BiHashMap::new(),
         }
     }
 
+    pub fn finish(self) -> ObjectProduct {
+        self.module.finish()
+    }
+
     pub fn emit(self) -> Vec<u8> {
-        self.module.finish().emit().unwrap()
+        self.finish().emit().unwrap()
     }
 }
 
 impl CraneliftCodegen<JITModule> {
-    pub fn new(
+    pub fn new_jit(
         triple: Triple,
         isa: Arc<dyn TargetIsa>,
         libcall_names: Box<dyn Fn(LibCall) -> String + Send + Sync>,
@@ -130,6 +157,7 @@ impl CraneliftCodegen<JITModule> {
             triple,
             module,
             functions: HashMap::new(),
+            function_names: BiHashMap::new(),
         }
     }
 
@@ -158,6 +186,14 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
 
     pub fn func_id(&self, fid: FuncId) -> Option<cranelift_module::FuncId> {
         self.functions.get(&fid).copied()
+    }
+
+    pub fn func_name_by_id(&self, fid: FuncId) -> Option<&String> {
+        self.function_names.get_by_left(&fid)
+    }
+
+    pub fn func_id_by_name(&self, name: &str) -> Option<FuncId> {
+        self.function_names.get_by_right(name).copied()
     }
 
     fn map_callconv(
@@ -214,6 +250,8 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
 
     pub fn declare_function(&mut self, m: &fear::Module, fid: FuncId) {
         let func = m.get_function(fid).unwrap();
+        self.function_names.insert(fid, func.name.clone());
+
         let sig = self.make_signature(func.calling_convention, &func.signature);
         let cl_fid = self
             .module
@@ -457,17 +495,13 @@ fn compile_inst(
 
             // cranelift doesnt support fcmp.une instruction
             let val = if *kind == FloatCmp::UNe {
-                let unordered = fx.ins().fcmp(
-                    cranelift::prelude::FloatCC::Unordered,
-                    lhs,
-                    rhs,
-                );
+                let unordered = fx
+                    .ins()
+                    .fcmp(cranelift::prelude::FloatCC::Unordered, lhs, rhs);
 
-                let not_equal = fx.ins().fcmp(
-                    cranelift::prelude::FloatCC::NotEqual,
-                    lhs,
-                    rhs,
-                );
+                let not_equal = fx
+                    .ins()
+                    .fcmp(cranelift::prelude::FloatCC::NotEqual, lhs, rhs);
 
                 fx.ins().bor(unordered, not_equal)
             } else {
@@ -519,12 +553,9 @@ fn compile_inst(
             let ptr = get(inst.operands[0], values);
             let result_ty = map_type(triple, def.get_type_of(inst.result.unwrap()));
 
-            let val = fx.ins().load(
-                result_ty,
-                cranelift::prelude::MemFlags::new(),
-                ptr,
-                0,
-            );
+            let val = fx
+                .ins()
+                .load(result_ty, cranelift::prelude::MemFlags::new(), ptr, 0);
 
             values.insert(inst.result.unwrap(), val);
         }
@@ -540,12 +571,8 @@ fn compile_inst(
             let ptr = get(inst.operands[0], values);
             let value = get(inst.operands[1], values);
 
-            fx.ins().store(
-                cranelift::prelude::MemFlags::new(),
-                value,
-                ptr,
-                0,
-            );
+            fx.ins()
+                .store(cranelift::prelude::MemFlags::new(), value, ptr, 0);
         }
 
         InstKind::PtrOffset => {
@@ -711,7 +738,7 @@ fn lower_cast(
                 fx.ins()
                     .bitcast(cl_dst, cranelift::prelude::MemFlags::new(), src)
             }
-           _ => panic!("unsupported bitcast: {src_ty:?} -> {dst_ty:?}"),
+            _ => panic!("unsupported bitcast: {src_ty:?} -> {dst_ty:?}"),
         },
         CastKind::SIToFP => fx.ins().fcvt_from_sint(cl_dst, src),
         CastKind::UIToFP => fx.ins().fcvt_from_uint(cl_dst, src),

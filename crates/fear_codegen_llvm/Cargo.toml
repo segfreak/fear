@@ -5,10 +5,23 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default = ["inkwell/llvm22-1"]
+default  = []
+llvm     = []
+llvm12-0 = ["llvm", "inkwell/llvm12-0"]
+llvm13-0 = ["llvm", "inkwell/llvm13-0"]
+llvm14-0 = ["llvm", "inkwell/llvm14-0"]
+llvm15-0 = ["llvm", "inkwell/llvm15-0"]
+llvm16-0 = ["llvm", "inkwell/llvm16-0"]
+llvm17-0 = ["llvm", "inkwell/llvm17-0"]
+llvm18-1 = ["llvm", "inkwell/llvm18-1"]
+llvm19-1 = ["llvm", "inkwell/llvm19-1"]
+llvm20-1 = ["llvm", "inkwell/llvm20-1"]
+llvm21-1 = ["llvm", "inkwell/llvm21-1"]
+llvm22-1 = ["llvm", "inkwell/llvm22-1"]
+llvm23-1 = ["llvm", "inkwell/llvm23-1"]
 
 [dependencies]
 log = { workspace = true }
 fear = { workspace = true }
 target-lexicon = { workspace = true }
-inkwell = { version = "0.11.0" }
+inkwell = { version = "0.11.0", optional = true }

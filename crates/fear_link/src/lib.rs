@@ -170,17 +170,18 @@ fn remap_function_def(mut def: FunctionDef, id_remap: &HashMap<FuncId, FuncId>) 
     def
 }
 
-pub fn link(
+pub fn link_modules(
     output_name: impl Into<String>,
-    modules: impl IntoIterator<Item = Module>,
+    modules: &[Module],
 ) -> Result<LinkResult, Vec<LinkError>> {
     let mut linker = Linker::new(output_name);
+
     for module in modules {
-        linker.link_module(module).map_err(|e| vec![e])?;
+        linker.link_module(module.clone()).map_err(|e| vec![e])?;
     }
+
     linker.finish()
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -220,7 +221,7 @@ mod tests {
     fn test_simple_link() {
         let m1 = simple_mod("a", "foo", Linkage::External, true);
         let m2 = simple_mod("b", "bar", Linkage::External, true);
-        let result = link("out", [m1, m2]).expect("link failed");
+        let result = link_modules("out", &[m1, m2]).expect("link_modules failed");
         assert!(result.module.lookup_function("foo").is_some());
         assert!(result.module.lookup_function("bar").is_some());
     }
@@ -230,7 +231,7 @@ mod tests {
         // m1 only declares `foo`, m2 defines it.
         let m1 = simple_mod("a", "foo", Linkage::External, false);
         let m2 = simple_mod("b", "foo", Linkage::External, true);
-        let result = link("out", [m1, m2]).expect("link failed");
+        let result = link_modules("out", &[m1, m2]).expect("link_modules failed");
         let fid = result.module.lookup_function("foo").unwrap();
         assert!(
             result
@@ -246,14 +247,14 @@ mod tests {
     fn test_duplicate_strong_definition_error() {
         let m1 = simple_mod("a", "foo", Linkage::External, true);
         let m2 = simple_mod("b", "foo", Linkage::External, true);
-        let err = link("out", [m1, m2]).unwrap_err();
+        let err = link_modules("out", &[m1, m2]).unwrap_err();
         assert!(matches!(err[0], LinkError::DuplicateDefinition(_)));
     }
 
     #[test]
     fn test_undefined_symbol_error() {
         let m1 = simple_mod("a", "foo", Linkage::External, false);
-        let err = link("out", [m1]).unwrap_err();
+        let err = link_modules("out", &[m1]).unwrap_err();
         assert!(matches!(err[0], LinkError::UndefinedSymbol(_)));
     }
 
@@ -261,7 +262,7 @@ mod tests {
     fn test_weak_overridden_by_strong() {
         let m1 = simple_mod("a", "foo", Linkage::Weak, true);
         let m2 = simple_mod("b", "foo", Linkage::External, true);
-        let result = link("out", [m1, m2]).expect("link failed");
+        let result = link_modules("out", &[m1, m2]).expect("link_modules failed");
         // strong wins, one warning
         assert_eq!(result.warnings.len(), 1);
         assert!(matches!(
@@ -274,7 +275,7 @@ mod tests {
     fn test_weak_kept_when_no_strong() {
         let m1 = simple_mod("a", "foo", Linkage::Weak, true);
         let m2 = simple_mod("b", "foo", Linkage::Weak, true);
-        let result = link("out", [m1, m2]).expect("link failed");
+        let result = link_modules("out", &[m1, m2]).expect("link_modules failed");
         assert_eq!(result.warnings.len(), 1);
         assert!(matches!(result.warnings[0], LinkWarning::WeakKept { .. }));
     }
@@ -319,7 +320,7 @@ mod tests {
         caller_def.make_ret(entry, None);
         m2.define_function(caller_id, caller_def).unwrap();
 
-        let result = link("out", [m1, m2]).expect("link failed");
+        let result = link_modules("out", &[m1, m2]).expect("link_modules failed");
 
         // After linking, the call inside `caller` must point to the unified
         // output FuncId for `callee` – not the stale m2-local id.

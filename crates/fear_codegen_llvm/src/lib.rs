@@ -1,3 +1,4 @@
+#[cfg(feature = "llvm")]
 use inkwell::{
     AddressSpace, FloatPredicate, IntPredicate,
     builder::Builder,
@@ -8,17 +9,24 @@ use inkwell::{
     values::{BasicValue, BasicValueEnum, FloatValue, FunctionValue, IntValue, PhiValue},
 };
 
+#[cfg(feature = "llvm")]
 use std::collections::HashMap;
+#[cfg(feature = "llvm")]
 use target_lexicon::Triple;
-
+#[cfg(feature = "llvm")]
 use fear::prelude::*;
 
+#[cfg(feature = "llvm")]
+pub use inkwell;
+
+#[cfg(feature = "llvm")]
 #[derive(Debug)]
 pub struct LlvmTarget {
     pub triple: Triple,
     pub machine: TargetMachine,
 }
 
+#[cfg(feature = "llvm")]
 impl LlvmTarget {
     pub fn new(triple: Triple, machine: TargetMachine) -> Self {
         Self { triple, machine }
@@ -33,7 +41,8 @@ impl LlvmTarget {
     }
 }
 
-pub struct LlvmLowerer<'ctx> {
+#[cfg(feature = "llvm")]
+pub struct LlvmCodegen<'ctx> {
     pub target: &'ctx LlvmTarget,
     pub context: &'ctx Context,
 
@@ -46,7 +55,8 @@ pub struct LlvmLowerer<'ctx> {
     pub functions: HashMap<FuncId, FunctionValue<'ctx>>,
 }
 
-impl<'ctx> LlvmLowerer<'ctx> {
+#[cfg(feature = "llvm")]
+impl<'ctx> LlvmCodegen<'ctx> {
     pub fn new(name: &str, target: &'ctx LlvmTarget, ctx: &'ctx Context) -> Self {
         Target::initialize_all(&InitializationConfig::default());
 
@@ -69,6 +79,10 @@ impl<'ctx> LlvmLowerer<'ctx> {
             phis: HashMap::new(),
             functions: HashMap::new(),
         }
+    }
+
+    pub fn take_module(&mut self) -> Module<'ctx> {
+        std::mem::replace(&mut self.module, self.context.create_module(""))
     }
 
     pub fn get_module(&self) -> &Module<'ctx> {

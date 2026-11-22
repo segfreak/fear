@@ -1184,3 +1184,552 @@ impl Module {
         self.functions.iter_mut().map(|(id, f)| (*id, f))
     }
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_value(
+        func: &FunctionDef,
+        value: ValueId,
+        kind: InstKind,
+        ty: Type,
+        operands: &[ValueId],
+    ) {
+        let inst_id = func
+            .get_value_def(value)
+            .expect("value must have a definition");
+
+        let inst = func
+            .get_inst(inst_id)
+            .expect("instruction must exist");
+
+        assert_eq!(inst.kind, kind);
+        assert_eq!(inst.operands, operands);
+        assert_eq!(func.get_type_of(value), ty);
+    }
+
+    fn assert_last_inst(
+        func: &FunctionDef,
+        block: BlockId,
+        kind: InstKind,
+        operands: &[ValueId],
+    ) {
+        let block = func.get_block(block).unwrap();
+        let inst_id = *block.get_insts().last().unwrap();
+        let inst = func.get_inst(inst_id).unwrap();
+
+        assert_eq!(inst.kind, kind);
+        assert_eq!(inst.operands, operands);
+    }
+
+    fn setup() -> (FunctionDef, BlockId, ValueId, ValueId) {
+        let mut func = FunctionDef::new();
+        let block = func.get_entry();
+
+        let lhs = func.make_int_const(block, Type::Int64, 10);
+        let rhs = func.make_int_const(block, Type::Int64, 20);
+
+        (func, block, lhs, rhs)
+    }
+
+    #[test]
+    fn test_integer_constants() {
+        let mut func = FunctionDef::new();
+        let block = func.get_entry();
+
+        let value = func.make_int_const(block, Type::Int64, 42);
+
+        assert_value(
+            &func,
+            value,
+            InstKind::IConst(42),
+            Type::Int64,
+            &[],
+        );
+
+        assert_eq!(func.get_int_const(value), Some(42));
+    }
+
+    #[test]
+    fn test_float_constants() {
+        let mut func = FunctionDef::new();
+        let block = func.get_entry();
+
+        let value = func.make_float_const(block, Type::Float64, 3.14);
+
+        assert_value(
+            &func,
+            value,
+            InstKind::FConst(3.14f64.to_bits()),
+            Type::Float64,
+            &[],
+        );
+
+        assert_eq!(func.get_float_const(value), Some(3.14));
+
+        let bits = 0x4009_21FB_5444_2D18;
+        let value = func.make_float_const_from_bits(
+            block,
+            Type::Float64,
+            bits,
+        );
+
+        assert_value(
+            &func,
+            value,
+            InstKind::FConst(bits),
+            Type::Float64,
+            &[],
+        );
+
+        assert_eq!(func.get_float_const_bits(value), Some(bits));
+    }
+
+    #[test]
+    fn test_undef() {
+        let mut func = FunctionDef::new();
+        let block = func.get_entry();
+
+        let value = func.make_undef(block, Type::Int64);
+
+        assert_value(
+            &func,
+            value,
+            InstKind::Undef,
+            Type::Int64,
+            &[],
+        );
+    }
+
+    #[test]
+    fn test_select() {
+        let mut func = FunctionDef::new();
+        let block = func.get_entry();
+
+        let cond = func.add_param(Type::Int1);
+        let lhs = func.make_int_const(block, Type::Int64, 10);
+        let rhs = func.make_int_const(block, Type::Int64, 20);
+
+        let value = func.make_select(
+            block,
+            Type::Int64,
+            cond,
+            lhs,
+            rhs,
+        );
+
+        assert_value(
+            &func,
+            value,
+            InstKind::Select,
+            Type::Int64,
+            &[cond, lhs, rhs],
+        );
+    }
+
+    #[test]
+    fn test_integer_arithmetic() {
+        let (mut func, block, lhs, rhs) = setup();
+
+        let value = func.make_int_add(block, Type::Int64, lhs, rhs);
+        assert_value(&func, value, InstKind::Add, Type::Int64, &[lhs, rhs]);
+
+        let value = func.make_int_sub(block, Type::Int64, lhs, rhs);
+        assert_value(&func, value, InstKind::Sub, Type::Int64, &[lhs, rhs]);
+
+        let value = func.make_int_mul(block, Type::Int64, lhs, rhs);
+        assert_value(&func, value, InstKind::Mul, Type::Int64, &[lhs, rhs]);
+
+        let value = func.make_int_div(block, true, Type::Int64, lhs, rhs);
+        assert_value(
+            &func,
+            value,
+            InstKind::Div { signed: true },
+            Type::Int64,
+            &[lhs, rhs],
+        );
+
+        let value = func.make_int_div(block, false, Type::Int64, lhs, rhs);
+        assert_value(
+            &func,
+            value,
+            InstKind::Div { signed: false },
+            Type::Int64,
+            &[lhs, rhs],
+        );
+
+        let value = func.make_int_rem(block, true, Type::Int64, lhs, rhs);
+        assert_value(
+            &func,
+            value,
+            InstKind::Rem { signed: true },
+            Type::Int64,
+            &[lhs, rhs],
+        );
+
+        let value = func.make_int_rem(block, false, Type::Int64, lhs, rhs);
+        assert_value(
+            &func,
+            value,
+            InstKind::Rem { signed: false },
+            Type::Int64,
+            &[lhs, rhs],
+        );
+
+        let value = func.make_int_neg(block, Type::Int64, lhs);
+        assert_value(
+            &func,
+            value,
+            InstKind::Neg,
+            Type::Int64,
+            &[lhs],
+        );
+    }
+
+    #[test]
+    fn test_float_arithmetic() {
+        let mut func = FunctionDef::new();
+        let block = func.get_entry();
+
+        let lhs = func.make_float_const(block, Type::Float64, 1.5);
+        let rhs = func.make_float_const(block, Type::Float64, 2.5);
+
+        let value = func.make_float_add(block, Type::Float64, lhs, rhs);
+        assert_value(&func, value, InstKind::FAdd, Type::Float64, &[lhs, rhs]);
+
+        let value = func.make_float_sub(block, Type::Float64, lhs, rhs);
+        assert_value(&func, value, InstKind::FSub, Type::Float64, &[lhs, rhs]);
+
+        let value = func.make_float_mul(block, Type::Float64, lhs, rhs);
+        assert_value(&func, value, InstKind::FMul, Type::Float64, &[lhs, rhs]);
+
+        let value = func.make_float_div(block, Type::Float64, lhs, rhs);
+        assert_value(&func, value, InstKind::FDiv, Type::Float64, &[lhs, rhs]);
+
+        let value = func.make_float_rem(block, Type::Float64, lhs, rhs);
+        assert_value(&func, value, InstKind::FRem, Type::Float64, &[lhs, rhs]);
+
+        let value = func.make_float_neg(block, Type::Float64, lhs);
+        assert_value(
+            &func,
+            value,
+            InstKind::FNeg,
+            Type::Float64,
+            &[lhs],
+        );
+    }
+
+    #[test]
+    fn test_integer_comparison() {
+        let (mut func, block, lhs, rhs) = setup();
+
+        let value = func.make_int_cmp(block, IntCmp::Eq, lhs, rhs);
+
+        assert_value(
+            &func,
+            value,
+            InstKind::Cmp(IntCmp::Eq),
+            Type::Int1,
+            &[lhs, rhs],
+        );
+    }
+
+    #[test]
+    fn test_float_comparison() {
+        let mut func = FunctionDef::new();
+        let block = func.get_entry();
+
+        let lhs = func.make_float_const(block, Type::Float64, 1.0);
+        let rhs = func.make_float_const(block, Type::Float64, 2.0);
+
+        let value = func.make_float_cmp(block, FloatCmp::OEq, lhs, rhs);
+
+        assert_value(
+            &func,
+            value,
+            InstKind::FCmp(FloatCmp::OEq),
+            Type::Int1,
+            &[lhs, rhs],
+        );
+    }
+
+    #[test]
+    fn test_cast() {
+        let (mut func, block, value, _) = setup();
+
+        let result = func.make_cast(
+            block,
+            CastKind::Trunc,
+            Type::Int32,
+            value,
+        );
+
+        assert_value(
+            &func,
+            result,
+            InstKind::Cast(CastKind::Trunc),
+            Type::Int32,
+            &[value],
+        );
+    }
+
+    #[test]
+    fn test_bitwise_operations() {
+        let (mut func, block, lhs, rhs) = setup();
+
+        let value = func.make_bitnot(block, Type::Int64, lhs);
+        assert_value(&func, value, InstKind::Not, Type::Int64, &[lhs]);
+
+        let value = func.make_bitand(block, Type::Int64, lhs, rhs);
+        assert_value(&func, value, InstKind::And, Type::Int64, &[lhs, rhs]);
+
+        let value = func.make_bitor(block, Type::Int64, lhs, rhs);
+        assert_value(&func, value, InstKind::Or, Type::Int64, &[lhs, rhs]);
+
+        let value = func.make_bitxor(block, Type::Int64, lhs, rhs);
+        assert_value(&func, value, InstKind::Xor, Type::Int64, &[lhs, rhs]);
+    }
+
+    #[test]
+    fn test_shift_operations() {
+        let (mut func, block, lhs, rhs) = setup();
+
+        let value = func.make_lshl(block, Type::Int64, lhs, rhs);
+        assert_value(&func, value, InstKind::LShl, Type::Int64, &[lhs, rhs]);
+
+        let value = func.make_lshr(block, Type::Int64, lhs, rhs);
+        assert_value(&func, value, InstKind::LShr, Type::Int64, &[lhs, rhs]);
+
+        let value = func.make_ashr(block, Type::Int64, lhs, rhs);
+        assert_value(&func, value, InstKind::AShr, Type::Int64, &[lhs, rhs]);
+    }
+
+    #[test]
+    fn test_memory_operations() {
+        let mut func = FunctionDef::new();
+        let block = func.get_entry();
+
+        let ptr = func.make_alloca(block, Type::Int64);
+        assert_value(
+            &func,
+            ptr,
+            InstKind::Alloca(Type::Int64),
+            Type::Pointer,
+            &[],
+        );
+
+        let value = func.make_int_const(block, Type::Int64, 42);
+
+        let stored = func.make_store(block, false, ptr, value);
+        assert_eq!(stored, ValueId::MAX);
+        assert_last_inst(
+            &func,
+            block,
+            InstKind::Store { volatile: false },
+            &[ptr, value],
+        );
+
+        let loaded = func.make_load(block, false, Type::Int64, ptr);
+        assert_value(
+            &func,
+            loaded,
+            InstKind::Load { volatile: false },
+            Type::Int64,
+            &[ptr],
+        );
+
+        let volatile_load = func.make_load(block, true, Type::Int64, ptr);
+        assert_value(
+            &func,
+            volatile_load,
+            InstKind::Load { volatile: true },
+            Type::Int64,
+            &[ptr],
+        );
+
+        func.make_store(block, true, ptr, value);
+        assert_last_inst(
+            &func,
+            block,
+            InstKind::Store { volatile: true },
+            &[ptr, value],
+        );
+    }
+
+    #[test]
+    fn test_alloca_operations() {
+        let mut func = FunctionDef::new();
+        let block = func.get_entry();
+
+        let ptr = func.make_nalloca(block, Type::Int32, 16);
+
+        assert_value(
+            &func,
+            ptr,
+            InstKind::NAlloca(Type::Int32, 16),
+            Type::Pointer,
+            &[],
+        );
+    }
+
+    #[test]
+    fn test_pointer_operations() {
+        let mut func = FunctionDef::new();
+        let block = func.get_entry();
+
+        let base = func.add_param(Type::Pointer);
+        let offset = func.make_int_const(block, Type::Int64, 4);
+
+        let ptr = func.make_ptr_offset(block, base, offset);
+
+        assert_value(
+            &func,
+            ptr,
+            InstKind::PtrOffset,
+            Type::Pointer,
+            &[base, offset],
+        );
+
+        let ptr = func.make_element_ptr(
+            block,
+            Type::Int32,
+            base,
+            offset,
+        );
+
+        assert_value(
+            &func,
+            ptr,
+            InstKind::ElementPtr(Type::Int32),
+            Type::Pointer,
+            &[base, offset],
+        );
+    }
+
+    #[test]
+    fn test_call() {
+        let (mut func, block, lhs, rhs) = setup();
+
+        let result = func.make_call(block, Type::Int64, 7, vec![lhs, rhs]);
+
+        assert_value(
+            &func,
+            result,
+            InstKind::Call(7),
+            Type::Int64,
+            &[lhs, rhs],
+        );
+    }
+
+    #[test]
+    fn test_return() {
+        let (mut func, block, value, _) = setup();
+
+        func.make_ret(block, Some(value));
+
+        assert_last_inst(
+            &func,
+            block,
+            InstKind::Ret,
+            &[value],
+        );
+
+        let term = func.get_block(block).unwrap().get_terminator();
+        assert!(term.is_some());
+    }
+
+    #[test]
+    fn test_void_return() {
+        let mut func = FunctionDef::new();
+        let block = func.get_entry();
+
+        func.make_ret(block, None);
+
+        assert_last_inst(
+            &func,
+            block,
+            InstKind::Ret,
+            &[],
+        );
+
+        assert!(func.get_block(block).unwrap().get_terminator().is_some());
+    }
+
+    #[test]
+    fn test_jump() {
+        let mut func = FunctionDef::new();
+        let entry = func.get_entry();
+        let target = func.create_block();
+
+        let value = func.make_int_const(entry, Type::Int64, 42);
+
+        func.add_block_param(target, Type::Int64);
+        func.make_jump(entry, target, vec![value]);
+
+        assert_last_inst(
+            &func,
+            entry,
+            InstKind::Jump(target),
+            &[value],
+        );
+
+        assert_eq!(func.get_block(entry).unwrap().get_succs(), &[target]);
+        assert_eq!(func.get_block(target).unwrap().get_preds(), &[entry]);
+        assert!(func.get_block(entry).unwrap().get_terminator().is_some());
+    }
+
+    #[test]
+    fn test_conditional_jump() {
+        let mut func = FunctionDef::new();
+        let entry = func.get_entry();
+
+        let then_block = func.create_block();
+        let else_block = func.create_block();
+
+        let cond = func.add_param(Type::Int1);
+        let then_value = func.make_int_const(entry, Type::Int64, 10);
+        let else_value = func.make_int_const(entry, Type::Int64, 20);
+
+        func.add_block_param(then_block, Type::Int64);
+        func.add_block_param(else_block, Type::Int64);
+
+        func.make_jumpif(
+            entry,
+            cond,
+            then_block,
+            vec![then_value],
+            else_block,
+            vec![else_value],
+        );
+
+        assert_last_inst(
+            &func,
+            entry,
+            InstKind::JumpIf {
+                then_block,
+                else_block,
+            },
+            &[cond, then_value, else_value],
+        );
+
+        assert_eq!(
+            func.get_block(entry).unwrap().get_succs(),
+            &[then_block, else_block],
+        );
+
+        assert_eq!(
+            func.get_block(then_block).unwrap().get_preds(),
+            &[entry],
+        );
+
+        assert_eq!(
+            func.get_block(else_block).unwrap().get_preds(),
+            &[entry],
+        );
+
+        let term = func.get_block(entry).unwrap().get_terminator();
+        assert!(term.is_some());
+    }
+}
