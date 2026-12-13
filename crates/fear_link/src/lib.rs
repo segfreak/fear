@@ -140,7 +140,9 @@ impl Linker {
         for (name, &out_id) in &self.symbol_table {
             let func = &self.output.functions[&out_id];
             if func.get_definition().is_none() && func.linkage == Linkage::External {
-                self.warnings.push(LinkWarning::UndefinedSymbol { name: name.clone() });
+                self.warnings
+                    .push(LinkWarning::UndefinedSymbol { name: name.clone() });
+                log::warn!("undefined symbol {name}");
             }
         }
 

@@ -1,6 +1,15 @@
 use fear::prelude::OptLevel;
-use std::ffi::c_void;
+use std::{
+    collections::HashMap,
+    ffi::c_void,
+    path::Path,
+    sync::{Arc, RwLock},
+};
 use target_lexicon::Triple;
+
+use libloading::Library;
+
+type ExternalSymbols = Arc<RwLock<HashMap<String, usize>>>;
 
 use fear::prelude::*;
 
@@ -44,17 +53,24 @@ pub enum JitEngine {
 pub struct JitSession {
     engine: JitEngine,
     state: JitState,
+    symbols: ExternalSymbols,
+    libraries: Vec<Library>,
 }
 
 impl JitSession {
     pub fn new(config: JitConfig) -> Result<Self, JitError> {
+        let symbols: ExternalSymbols = Arc::new(RwLock::new(HashMap::new()));
+
         let engine = match config.backend {
             #[cfg(feature = "cranelift")]
-            Backend::Cranelift => {
-                JitEngine::Cranelift(cranelift_jit_impl::CraneliftJit::new(&config)?)
-            }
+            Backend::Cranelift => JitEngine::Cranelift(cranelift_jit_impl::CraneliftJit::new(
+                &config,
+                symbols.clone(),
+            )?),
             #[cfg(feature = "llvm")]
-            Backend::Llvm => JitEngine::Llvm(llvm_jit_impl::LlvmJit::new(&config)?),
+            Backend::Llvm => {
+                JitEngine::Llvm(llvm_jit_impl::LlvmJit::new(&config, symbols.clone())?)
+            }
             other => {
                 return Err(format!("backend {:?} does not support jit", other).into());
             }
@@ -63,13 +79,77 @@ impl JitSession {
         Ok(Self {
             engine,
             state: JitState::Building,
+            symbols,
+            libraries: Vec::new(),
         })
     }
 
-    pub fn module(&mut self, module: &Module) -> Result<(), JitError> {
+    fn ensure_building(&self) -> Result<(), JitError> {
         if self.state != JitState::Building {
             return Err("jit session not in building state".into());
         }
+        Ok(())
+    }
+
+    /// Loads a shared library and exports `names` from it to JIT'd code.
+    /// All names are resolved before any are registered, so a failure
+    /// leaves the session unchanged.
+    pub fn load_library<P: AsRef<Path>>(
+        &mut self,
+        path: P,
+        names: &[&str],
+    ) -> Result<(), JitError> {
+        self.ensure_building()?;
+
+        let path = path.as_ref();
+        let lib = unsafe { Library::new(path) }
+            .map_err(|e| format!("failed to load library `{}`: {e}", path.display()))?;
+
+        let mut resolved = Vec::with_capacity(names.len());
+        for &name in names {
+            let sym: libloading::Symbol<unsafe extern "C" fn()> = unsafe {
+                lib.get(name.as_bytes()).map_err(|e| {
+                    format!("failed to resolve `{name}` in `{}`: {e}", path.display())
+                })?
+            };
+            // Deref yields the function pointer, i.e. the symbol's address.
+            resolved.push((name.to_owned(), *sym as usize));
+        }
+
+        {
+            let mut table = self
+                .symbols
+                .write()
+                .map_err(|_| "external symbol table poisoned")?;
+            table.extend(resolved);
+        }
+
+        // Keep the library mapped for the lifetime of the session.
+        self.libraries.push(lib);
+        Ok(())
+    }
+
+    /// Binds `name` to a host address (function or data) visible to JIT'd code.
+    /// Rebinding an existing name replaces it.
+    pub fn bind_global_addr(&mut self, name: &str, addr: *const c_void) -> Result<(), JitError> {
+        self.ensure_building()?;
+
+        if name.is_empty() {
+            return Err("cannot bind empty symbol name".into());
+        }
+        if addr.is_null() {
+            return Err(format!("cannot bind `{name}` to a null address").into());
+        }
+
+        self.symbols
+            .write()
+            .map_err(|_| "external symbol table poisoned")?
+            .insert(name.to_owned(), addr as usize);
+        Ok(())
+    }
+
+    pub fn module(&mut self, module: &Module) -> Result<(), JitError> {
+        self.ensure_building()?;
 
         match &mut self.engine {
             #[cfg(feature = "cranelift")]
@@ -80,13 +160,7 @@ impl JitSession {
     }
 
     pub fn finalize(&mut self) -> Result<(), JitError> {
-        if self.state != JitState::Building {
-            return Err("jit session not in building state".into());
-        }
-
-        if self.state == JitState::Finalized {
-            return Err("jit session already finalized".into());
-        }
+        self.ensure_building()?;
 
         match &mut self.engine {
             #[cfg(feature = "cranelift")]
@@ -140,25 +214,33 @@ mod cranelift_jit_impl {
     impl CraneliftJit {
         fn create_codegen(
             config: &JitConfig,
+            symbols: ExternalSymbols,
         ) -> Result<CraneliftCodegen<cranelift_jit::JITModule>, JitError> {
             let mut flag_builder = settings::builder();
             flag_builder.set("is_pic", if config.pic { "true" } else { "false" })?;
             let flags = settings::Flags::new(flag_builder);
-            let isa = cranelift::codegen::isa::lookup(config.triple.clone())
-                .unwrap()
-                .finish(flags)
-                .unwrap();
-            Ok(CraneliftCodegen::new_jit(
+            let isa = cranelift::codegen::isa::lookup(config.triple.clone())?.finish(flags)?;
+
+            let lookup = move |name: &str| -> Option<*const u8> {
+                symbols
+                    .read()
+                    .ok()?
+                    .get(name)
+                    .map(|&addr| addr as *const u8)
+            };
+
+            Ok(CraneliftCodegen::new_jit_with_symbol_lookup(
                 config.triple.clone(),
                 isa,
                 default_libcall_names(),
+                Box::new(lookup),
             ))
         }
 
-        pub fn new(config: &JitConfig) -> Result<Self, JitError> {
+        pub fn new(config: &JitConfig, symbols: ExternalSymbols) -> Result<Self, JitError> {
             Ok(Self {
                 modules: Vec::new(),
-                codegen: Self::create_codegen(config)?,
+                codegen: Self::create_codegen(config, symbols)?,
             })
         }
 
@@ -213,10 +295,11 @@ mod llvm_jit_impl {
         target: LlvmTarget,
         context: Box<Context>,
         opt_level: inkwell::OptimizationLevel,
+        symbols: ExternalSymbols,
     }
 
     impl<'a> LlvmJit<'a> {
-        pub fn new(config: &JitConfig) -> Result<Self, JitError> {
+        pub fn new(config: &JitConfig, symbols: ExternalSymbols) -> Result<Self, JitError> {
             let reloc_mode = if config.pic {
                 RelocMode::PIC
             } else {
@@ -247,18 +330,15 @@ mod llvm_jit_impl {
                 target: LlvmTarget::new(config.triple.clone(), machine),
                 context,
                 opt_level: config.opt_level.to_llvm(),
+                symbols,
             })
         }
 
         pub fn module(&mut self, module: &Module) -> Result<(), JitError> {
-            // Context is owned by LlvmJit and outlives ExecutionEngine.
             let context: &'static Context = unsafe { &*(self.context.as_ref() as *const Context) };
 
-            // LlvmCodegen<'_>
             let mut codegen = LlvmCodegen::new(&module.name, &self.target, context);
-
             codegen.lower_module(module);
-
             let llvm_module = codegen.take_module();
 
             if let Some(engine) = &self.engine {
@@ -269,10 +349,30 @@ mod llvm_jit_impl {
                 let engine = llvm_module
                     .create_jit_execution_engine(self.opt_level)
                     .map_err(|e| format!("failed to create jit engine: {e}"))?;
-
                 self.engine = Some(unsafe {
                     std::mem::transmute::<ExecutionEngine<'_>, ExecutionEngine<'a>>(engine)
                 });
+            }
+
+            let engine = self.engine.as_ref().expect("engine just initialized");
+            let symbols = self
+                .symbols
+                .read()
+                .map_err(|_| "external symbol table poisoned")?;
+
+            for f in llvm_module.get_functions() {
+                if f.count_basic_blocks() == 0 {
+                    if let Some(&addr) = f.get_name().to_str().ok().and_then(|n| symbols.get(n)) {
+                        engine.add_global_mapping(&f, addr);
+                    }
+                }
+            }
+            for g in llvm_module.get_globals() {
+                if g.is_declaration() {
+                    if let Some(&addr) = g.get_name().to_str().ok().and_then(|n| symbols.get(n)) {
+                        engine.add_global_mapping(&g, addr);
+                    }
+                }
             }
 
             Ok(())
@@ -297,7 +397,6 @@ mod llvm_jit_impl {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -316,7 +415,13 @@ mod tests {
         let result = fd.make_int_add(entry, Type::Int64, lhs, rhs);
         fd.make_ret(entry, Some(result));
 
-        let func = Function::definition("add", FunctionSignature::new(vec![Type::Int64, Type::Int64], Type::Int64), Linkage::External, CallingConvention::default(), fd);
+        let func = Function::definition(
+            "add",
+            FunctionSignature::new(vec![Type::Int64, Type::Int64], Type::Int64),
+            Linkage::External,
+            CallingConvention::default(),
+            fd,
+        );
         module.add_function(func);
 
         module
@@ -334,12 +439,17 @@ mod tests {
         let result = fd.make_int_sub(entry, Type::Int64, lhs, rhs);
         fd.make_ret(entry, Some(result));
 
-        let func = Function::definition("sub", FunctionSignature::new(vec![Type::Int64, Type::Int64], Type::Int64), Linkage::External, CallingConvention::default(), fd);
+        let func = Function::definition(
+            "sub",
+            FunctionSignature::new(vec![Type::Int64, Type::Int64], Type::Int64),
+            Linkage::External,
+            CallingConvention::default(),
+            fd,
+        );
         module.add_function(func);
 
         module
     }
-
 
     #[test]
     fn jit_config_default() {
@@ -362,9 +472,7 @@ mod tests {
     fn jit_session_rejects_symbol_before_finalize() {
         let jit = JitSession::new(JitConfig::default()).unwrap();
 
-        let result = unsafe {
-            jit.symbol::<BinaryFn>("add")
-        };
+        let result = unsafe { jit.symbol::<BinaryFn>("add") };
 
         assert!(result.is_err());
     }
@@ -409,9 +517,7 @@ mod tests {
         jit.module(&module).unwrap();
         jit.finalize().unwrap();
 
-        let add: BinaryFn = unsafe {
-            jit.symbol("add").unwrap()
-        };
+        let add: BinaryFn = unsafe { jit.symbol("add").unwrap() };
 
         assert_eq!(unsafe { add(10, 20) }, 30);
         assert_eq!(unsafe { add(-10, 20) }, 10);
@@ -425,9 +531,7 @@ mod tests {
         jit.module(&make_add_module()).unwrap();
         jit.finalize().unwrap();
 
-        let result = unsafe {
-            jit.symbol::<BinaryFn>("unknown_function")
-        };
+        let result = unsafe { jit.symbol::<BinaryFn>("unknown_function") };
 
         assert!(result.is_err());
     }
@@ -441,13 +545,8 @@ mod tests {
 
         jit.finalize().unwrap();
 
-        let add: BinaryFn = unsafe {
-            jit.symbol("add").unwrap()
-        };
-
-        let sub: BinaryFn = unsafe {
-            jit.symbol("sub").unwrap()
-        };
+        let add: BinaryFn = unsafe { jit.symbol("add").unwrap() };
+        let sub: BinaryFn = unsafe { jit.symbol("sub").unwrap() };
 
         assert_eq!(unsafe { add(10, 20) }, 30);
         assert_eq!(unsafe { sub(20, 10) }, 10);
@@ -463,5 +562,37 @@ mod tests {
         let result = jit.module(&make_sub_module());
 
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn bind_global_addr_rejects_null_and_empty() {
+        let mut jit = JitSession::new(JitConfig::default()).unwrap();
+        assert!(jit.bind_global_addr("x", std::ptr::null()).is_err());
+        let v = 0u8;
+        assert!(
+            jit.bind_global_addr("", &v as *const u8 as *const c_void)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn bind_global_addr_rejected_after_finalize() {
+        let mut jit = JitSession::new(JitConfig::default()).unwrap();
+        jit.module(&make_add_module()).unwrap();
+        jit.finalize().unwrap();
+        let v = 0u8;
+        assert!(
+            jit.bind_global_addr("x", &v as *const u8 as *const c_void)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn load_library_missing_file_errors() {
+        let mut jit = JitSession::new(JitConfig::default()).unwrap();
+        assert!(
+            jit.load_library("/nonexistent/libnope.so", &["foo"])
+                .is_err()
+        );
     }
 }

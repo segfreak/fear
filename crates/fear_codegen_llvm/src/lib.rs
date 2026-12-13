@@ -10,11 +10,11 @@ use inkwell::{
 };
 
 #[cfg(feature = "llvm")]
+use fear::prelude::*;
+#[cfg(feature = "llvm")]
 use std::collections::HashMap;
 #[cfg(feature = "llvm")]
 use target_lexicon::Triple;
-#[cfg(feature = "llvm")]
-use fear::prelude::*;
 
 #[cfg(feature = "llvm")]
 pub use inkwell;

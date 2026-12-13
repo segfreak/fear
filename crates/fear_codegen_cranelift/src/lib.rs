@@ -5,7 +5,7 @@ use cranelift::codegen::ir::{BlockArg, Function, LibCall, UserFuncName};
 use cranelift::codegen::isa::{CallConv, TargetIsa};
 use cranelift_codegen::ir::InstBuilder;
 use cranelift_jit::{JITBuilder, JITModule};
-use cranelift_module::Linkage as CLinkage;
+use cranelift_module::{Linkage as CLinkage};
 use cranelift_object::{ObjectBuilder, ObjectModule, ObjectProduct};
 use target_lexicon::Triple;
 
@@ -152,6 +152,23 @@ impl CraneliftCodegen<JITModule> {
         libcall_names: Box<dyn Fn(LibCall) -> String + Send + Sync>,
     ) -> Self {
         let builder = JITBuilder::with_isa(isa, libcall_names);
+        let module = JITModule::new(builder);
+        Self {
+            triple,
+            module,
+            functions: HashMap::new(),
+            function_names: BiHashMap::new(),
+        }
+    }
+
+    pub fn new_jit_with_symbol_lookup(
+        triple: Triple,
+        isa: Arc<dyn TargetIsa>,
+        libcall_names: Box<dyn Fn(LibCall) -> String + Send + Sync>,
+        lookup: Box<dyn Fn(&str) -> Option<*const u8> + Send>,
+    ) -> Self {
+        let mut builder = JITBuilder::with_isa(isa, libcall_names);
+        builder.symbol_lookup_fn(lookup);
         let module = JITModule::new(builder);
         Self {
             triple,
