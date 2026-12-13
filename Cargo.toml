@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/exprtree_codegen_fear", "crates/fear", "crates/fear_compiler_api", "crates/fear_codegen_cranelift", "crates/fear_codegen_exprtree", "crates/fear_codegen_llvm", "crates/fear_exprtree", "crates/fear_link", "crates/fear_types"]
+members = ["crates/exprtree_codegen_fear", "crates/fear", "crates/fear_compiler_api", "crates/fear_codegen_cranelift", "crates/fear_codegen_exprtree", "crates/fear_codegen_llvm", "crates/fear_exprtree", "crates/fear_link", "crates/fear_types", "crates/fear_binary"]
 
 [workspace.package]
 version = "0.0.0"
