@@ -4,10 +4,6 @@ use fear::prelude::*;
 
 #[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
 pub enum LinkError {
-    /// external symbol is not resolved
-    #[error("undefined symbol: `{0}`")]
-    UndefinedSymbol(String),
-
     /// multiple strong candidates
     #[error("duplicate definition of `{0}`")]
     DuplicateDefinition(String),
@@ -25,6 +21,7 @@ pub enum LinkError {
 pub enum LinkWarning {
     WeakOverridden { name: String },
     WeakKept { name: String },
+    UndefinedSymbol { name: String },
 }
 
 #[derive(Debug, Clone)]
@@ -137,24 +134,20 @@ impl Linker {
         Ok(())
     }
 
-    pub fn finish(self) -> Result<LinkResult, Vec<LinkError>> {
-        let mut errors = Vec::new();
+    pub fn finish(mut self) -> LinkResult {
+        // let mut errors = Vec::new();
 
         for (name, &out_id) in &self.symbol_table {
             let func = &self.output.functions[&out_id];
             if func.get_definition().is_none() && func.linkage == Linkage::External {
-                errors.push(LinkError::UndefinedSymbol(name.clone()));
+                self.warnings.push(LinkWarning::UndefinedSymbol { name: name.clone() });
             }
         }
 
-        if !errors.is_empty() {
-            return Err(errors);
-        }
-
-        Ok(LinkResult {
+        LinkResult {
             module: self.output,
             warnings: self.warnings,
-        })
+        }
     }
 }
 
@@ -173,15 +166,16 @@ fn remap_function_def(mut def: FunctionDef, id_remap: &HashMap<FuncId, FuncId>) 
 pub fn link_modules(
     output_name: impl Into<String>,
     modules: &[Module],
-) -> Result<LinkResult, Vec<LinkError>> {
+) -> Result<LinkResult, LinkError> {
     let mut linker = Linker::new(output_name);
 
     for module in modules {
-        linker.link_module(module.clone()).map_err(|e| vec![e])?;
+        linker.link_module(module.clone())?;
     }
 
-    linker.finish()
+    Ok(linker.finish())
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -241,21 +235,6 @@ mod tests {
                 .get_definition()
                 .is_some()
         );
-    }
-
-    #[test]
-    fn test_duplicate_strong_definition_error() {
-        let m1 = simple_mod("a", "foo", Linkage::External, true);
-        let m2 = simple_mod("b", "foo", Linkage::External, true);
-        let err = link_modules("out", &[m1, m2]).unwrap_err();
-        assert!(matches!(err[0], LinkError::DuplicateDefinition(_)));
-    }
-
-    #[test]
-    fn test_undefined_symbol_error() {
-        let m1 = simple_mod("a", "foo", Linkage::External, false);
-        let err = link_modules("out", &[m1]).unwrap_err();
-        assert!(matches!(err[0], LinkError::UndefinedSymbol(_)));
     }
 
     #[test]

@@ -528,6 +528,7 @@ name = "fear_link"
 version = "0.0.0"
 dependencies = [
  "fear",
+ "log",
  "thiserror",
 ]
 
