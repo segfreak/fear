@@ -106,7 +106,18 @@ impl JitSession {
                 names.extend(
                     elf.dynsyms
                         .iter()
-                        .filter(|sym| sym.is_function() && sym.st_shndx != 0)
+                        .filter(|sym| {
+                            sym.is_function()
+                                && sym.st_shndx != 0
+                                && matches!(
+                                    sym.st_bind(),
+                                    goblin::elf::sym::STB_GLOBAL | goblin::elf::sym::STB_WEAK
+                                )
+                                && matches!(
+                                    sym.st_visibility(),
+                                    goblin::elf::sym::STV_DEFAULT | goblin::elf::sym::STV_PROTECTED
+                                )
+                        })
                         .filter_map(|sym| elf.dynstrtab.get_at(sym.st_name))
                         .map(String::from),
                 );
@@ -116,6 +127,7 @@ impl JitSession {
                 names.extend(
                     pe.exports
                         .iter()
+                        .filter(|export| export.name.is_some() && export.rva != 0)
                         .filter_map(|export| export.name)
                         .map(String::from),
                 );
@@ -315,6 +327,10 @@ mod cranelift_jit_impl {
         }
 
         pub fn new(config: &JitConfig, symbols: ExternalSymbols) -> Result<Self, JitError> {
+            for (name, address) in symbols.read().ok().unwrap().iter() {
+                log::debug!("{name}: {address:#x}");
+            }
+
             Ok(Self {
                 modules: Vec::new(),
                 codegen: Self::create_codegen(config, symbols)?,
