@@ -2,6 +2,7 @@ use fear::prelude::OptLevel;
 use std::{
     collections::HashMap,
     ffi::c_void,
+    fs::File,
     path::Path,
     sync::{Arc, RwLock},
 };
@@ -89,6 +90,82 @@ impl JitSession {
             return Err("jit session not in building state".into());
         }
         Ok(())
+    }
+
+    fn get_library_exports<P: AsRef<Path>>(path: P) -> Result<Vec<String>, JitError> {
+        use goblin::Object;
+        use memmap2::Mmap;
+
+        let file = File::open(path)?;
+        let mmap = unsafe { Mmap::map(&file)? };
+
+        let mut names = Vec::new();
+
+        match Object::parse(&mmap)? {
+            Object::Elf(elf) => {
+                names.extend(
+                    elf.dynsyms
+                        .iter()
+                        .filter(|sym| sym.is_function() && sym.st_shndx != 0)
+                        .filter_map(|sym| elf.dynstrtab.get_at(sym.st_name))
+                        .map(String::from),
+                );
+            }
+
+            Object::PE(pe) => {
+                names.extend(
+                    pe.exports
+                        .iter()
+                        .filter_map(|export| export.name)
+                        .map(String::from),
+                );
+            }
+
+            // Object::Mach(Mach::Binary(mach)) => {
+            //     if let Ok(exports) = mach.exports() {
+            //         names.extend(exports.iter().map(|export| export.name().to_string()));
+            //     }
+            // }
+
+            // Object::Mach(Mach::Fat(mach)) => {
+            //     for entry in mach.iter_arches() {
+            //         let entry = entry?;
+
+            //         let Object::Mach(Mach::Binary(mach)) =
+            //             Object::parse(&mmap[entry.offset as usize..])?
+            //         else {
+            //             continue;
+            //         };
+
+            //         if let Ok(exports) = mach.exports() {
+            //             names.extend(exports.iter().map(|export| export.name().to_string()));
+            //         }
+            //     }
+            // }
+            obj => {
+                todo!("{:?}", obj)
+            }
+        }
+
+        names.sort();
+        names.dedup();
+
+        Ok(names)
+    }
+
+    /// Loads a shared library and exports all names from it to JIT'd code.
+    /// All names are resolved before any are registered, so a failure
+    /// leaves the session unchanged.
+    pub fn load_entire_library<P: AsRef<Path>>(&mut self, path: P) -> Result<(), JitError> {
+        self.ensure_building()?;
+
+        let path = path.as_ref();
+        let exports = Self::get_library_exports(path)?;
+
+        let refs: Vec<&str> = exports.iter().map(String::as_str).collect();
+        let refs: &[&str] = &refs;
+
+        self.load_library(path, refs)
     }
 
     /// Loads a shared library and exports `names` from it to JIT'd code.

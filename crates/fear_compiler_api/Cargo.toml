@@ -34,6 +34,8 @@ cranelift-module = { version = "0.132.0" }
 cranelift-jit = { version = "0.132.0" }
 
 libloading = "0.8"
+goblin = "0.10"
+memmap2 = "0.9"
 
 log = { workspace = true }
 serde = { workspace = true }
