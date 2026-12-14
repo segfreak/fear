@@ -1,5 +1,6 @@
 use clap::ValueEnum;
 use enum_display::EnumDisplay;
+use enum_display::EnumDisplay;
 use fear::prelude::*;
 use std::io::Write;
 use target_lexicon::Triple;

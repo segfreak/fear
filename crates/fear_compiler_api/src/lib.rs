@@ -1,11 +1,16 @@
-use crate::aot::OutputType;
-
+#[cfg(feature = "aot")]
 pub mod aot;
+
+#[cfg(feature = "jit")]
 pub mod jit;
 
 use fear::prelude::*;
 
+#[cfg(feature = "aot")]
+use aot::OutputType;
+
 #[cfg(feature = "llvm")]
+#[allow(unused)]
 pub(crate) trait ToLlvmOptLevel {
     fn to_llvm(self) -> fear_codegen_llvm::inkwell::OptimizationLevel;
 }
@@ -22,6 +27,7 @@ impl ToLlvmOptLevel for OptLevel {
 }
 
 #[cfg(feature = "cranelift")]
+#[allow(unused)]
 pub(crate) trait ToCraneliftOptLevel {
     fn to_cranelift(self) -> cranelift::codegen::settings::OptLevel;
 }
@@ -83,6 +89,7 @@ impl Backend {
         }
     }
 
+    #[cfg(feature = "aot")]
     pub fn new_for_aot(output_type: OutputType) -> Option<Self> {
         match output_type {
             OutputType::Text => Some(Self::Dummy),
@@ -118,6 +125,7 @@ impl Backend {
         }
     }
 
+    #[cfg(feature = "aot")]
     pub fn supported_output_types(&self) -> &[OutputType] {
         match self {
             #[cfg(feature = "llvm")]

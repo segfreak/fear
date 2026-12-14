@@ -324,7 +324,7 @@ mod cranelift_jit_impl {
                     .map(|&addr| addr as *const u8);
 
                 log::debug!("lookup {} = {:?}", name, addr);
-
+                
                 addr
             };
 

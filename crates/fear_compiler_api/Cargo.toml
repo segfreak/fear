@@ -6,6 +6,8 @@ license.workspace = true
 
 [features]
 default   = ["cranelift", "llvm23-1"]
+jit = []
+aot = []
 cranelift = ["fear_codegen_cranelift"]
 # marker
 llvm      = []
