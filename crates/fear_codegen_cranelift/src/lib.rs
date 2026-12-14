@@ -1,16 +1,24 @@
+
+
 use std::sync::Arc;
 
 use bimap::BiHashMap;
 use cranelift::codegen::ir::{BlockArg, Function, LibCall, UserFuncName};
 use cranelift::codegen::isa::{CallConv, TargetIsa};
 use cranelift_codegen::ir::InstBuilder;
-use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{Linkage as CLinkage};
-use cranelift_object::{ObjectBuilder, ObjectModule, ObjectProduct};
 use target_lexicon::Triple;
 
 use fear::prelude::*;
 use std::collections::HashMap;
+
+pub use cranelift;
+
+#[cfg(feature = "aot")]
+use cranelift_object::{ObjectBuilder, ObjectModule, ObjectProduct};
+
+#[cfg(feature = "jit")]
+use cranelift_jit::{JITBuilder, JITModule};
 
 fn select_int(width: u8) -> cranelift::prelude::types::Type {
     match width {
@@ -99,6 +107,7 @@ pub struct CraneliftCodegen<M: cranelift_module::Module> {
     function_names: BiHashMap<FuncId, String>,
 }
 
+#[cfg(feature = "jit")]
 impl std::fmt::Debug for CraneliftCodegen<JITModule> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CraneliftCodegen<JITModule>")
@@ -108,7 +117,7 @@ impl std::fmt::Debug for CraneliftCodegen<JITModule> {
             .finish()
     }
 }
-
+#[cfg(feature = "aot")]
 impl std::fmt::Debug for CraneliftCodegen<ObjectModule> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CraneliftCodegen<ObjectModule>")
@@ -119,6 +128,7 @@ impl std::fmt::Debug for CraneliftCodegen<ObjectModule> {
     }
 }
 
+#[cfg(feature = "aot")]
 impl CraneliftCodegen<ObjectModule> {
     pub fn new_aot(
         name: &str,
@@ -145,6 +155,7 @@ impl CraneliftCodegen<ObjectModule> {
     }
 }
 
+#[cfg(feature = "jit")]
 impl CraneliftCodegen<JITModule> {
     pub fn new_jit(
         triple: Triple,

@@ -9,6 +9,9 @@ use fear::prelude::*;
 #[cfg(feature = "aot")]
 use aot::OutputType;
 
+#[cfg(feature = "cranelift")]
+use fear_codegen_cranelift::cranelift;
+
 #[cfg(feature = "llvm")]
 #[allow(unused)]
 pub(crate) trait ToLlvmOptLevel {

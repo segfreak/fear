@@ -499,9 +499,6 @@ name = "fear_compiler_api"
 version = "0.0.0"
 dependencies = [
  "clap",
- "cranelift",
- "cranelift-jit",
- "cranelift-module",
  "enum-display",
  "fear",
  "fear_codegen_cranelift",
