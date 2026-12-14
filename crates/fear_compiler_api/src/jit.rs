@@ -295,26 +295,26 @@ impl JitSession {
 #[cfg(feature = "cranelift")]
 mod cranelift_jit_impl {
     use super::*;
-    use cranelift::codegen::settings::{self, Configurable};
-    use cranelift_module::default_libcall_names;
+    use crate::cranelift::codegen::settings::{self, Configurable};
+    use crate::cranelift_module::default_libcall_names;
     use fear_codegen_cranelift::CraneliftCodegen;
     use fear_link::link_modules;
 
     #[derive(Debug)]
     pub struct CraneliftJit {
         modules: Vec<Module>,
-        codegen: CraneliftCodegen<cranelift_jit::JITModule>,
+        codegen: CraneliftCodegen<fear_codegen_cranelift::JITModule>,
     }
 
     impl CraneliftJit {
         fn create_codegen(
             config: &JitConfig,
             symbols: ExternalSymbols,
-        ) -> Result<CraneliftCodegen<cranelift_jit::JITModule>, JitError> {
+        ) -> Result<CraneliftCodegen<fear_codegen_cranelift::JITModule>, JitError> {
             let mut flag_builder = settings::builder();
             flag_builder.set("is_pic", if config.pic { "true" } else { "false" })?;
             let flags = settings::Flags::new(flag_builder);
-            let isa = cranelift::codegen::isa::lookup(config.triple.clone())?.finish(flags)?;
+            let isa = crate::cranelift::codegen::isa::lookup(config.triple.clone())?.finish(flags)?;
 
             let lookup = move |name: &str| -> Option<*const u8> {
                 let addr = symbols

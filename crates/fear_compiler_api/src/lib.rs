@@ -10,7 +10,10 @@ use fear::prelude::*;
 use aot::OutputType;
 
 #[cfg(feature = "cranelift")]
-use fear_codegen_cranelift::cranelift;
+pub(crate) use fear_codegen_cranelift::cranelift;
+
+#[cfg(feature = "cranelift")]
+pub(crate) use fear_codegen_cranelift::cranelift_module;
 
 #[cfg(feature = "llvm")]
 #[allow(unused)]

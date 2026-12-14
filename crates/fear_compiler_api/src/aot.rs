@@ -1,6 +1,5 @@
 use clap::ValueEnum;
 use enum_display::EnumDisplay;
-use enum_display::EnumDisplay;
 use fear::prelude::*;
 use std::io::Write;
 use target_lexicon::Triple;
@@ -234,15 +233,15 @@ pub fn compile_module<W: Write>(
             #[cfg(feature = "cranelift")]
             {
                 use crate::ToCraneliftOptLevel;
-                use cranelift::codegen::settings::{self, Configurable};
-                use cranelift_module::default_libcall_names;
+                use crate::cranelift::codegen::settings::{self, Configurable};
+                use crate::cranelift_module::default_libcall_names;
                 use fear_codegen_cranelift::CraneliftCodegen;
 
                 if let Some(cpu) = &config.cpu {
                     log::warn!("cpu handling is not implemented in cranelift backend. ignoring");
                 }
 
-                let mut flag_builder = cranelift::codegen::settings::builder();
+                let mut flag_builder = crate::cranelift::codegen::settings::builder();
                 flag_builder
                     .set("use_colocated_libcalls", "false")
                     .map_err(|e| format!("cranelift config error: {:?}", e))?;
@@ -259,8 +258,8 @@ pub fn compile_module<W: Write>(
                     .set("opt_level", &opt_level.to_string())
                     .map_err(|e| format!("cranelift config error: {:?}", e))?;
 
-                let flags = cranelift::codegen::settings::Flags::new(flag_builder);
-                let isa = cranelift::codegen::isa::lookup(config.triple.clone())
+                let flags = crate::cranelift::codegen::settings::Flags::new(flag_builder);
+                let isa = crate::cranelift::codegen::isa::lookup(config.triple.clone())
                     .map_err(|e| format!("unsupported target triple: {}", e))?
                     .finish(flags)
                     .map_err(|e| format!("failed to initialize cranelift isa: {}", e))?;

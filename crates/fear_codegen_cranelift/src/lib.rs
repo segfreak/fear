@@ -13,12 +13,18 @@ use fear::prelude::*;
 use std::collections::HashMap;
 
 pub use cranelift;
-
-#[cfg(feature = "aot")]
-use cranelift_object::{ObjectBuilder, ObjectModule, ObjectProduct};
+pub use cranelift_module;
 
 #[cfg(feature = "jit")]
-use cranelift_jit::{JITBuilder, JITModule};
+pub use cranelift_jit::JITModule;
+#[cfg(feature = "aot")]
+pub use cranelift_object::ObjectModule;
+
+#[cfg(feature = "aot")]
+use cranelift_object::{ObjectBuilder, ObjectProduct};
+
+#[cfg(feature = "jit")]
+use cranelift_jit::{JITBuilder};
 
 fn select_int(width: u8) -> cranelift::prelude::types::Type {
     match width {
