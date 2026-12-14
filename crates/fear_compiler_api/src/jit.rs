@@ -93,6 +93,8 @@ impl JitSession {
     }
 
     fn get_library_exports<P: AsRef<Path>>(path: P) -> Result<Vec<String>, JitError> {
+        log::trace!("get_library_exports({})", path.as_ref().to_string_lossy());
+
         use goblin::Object;
         use memmap2::Mmap;
 
@@ -169,6 +171,8 @@ impl JitSession {
     /// All names are resolved before any are registered, so a failure
     /// leaves the session unchanged.
     pub fn load_entire_library<P: AsRef<Path>>(&mut self, path: P) -> Result<(), JitError> {
+        log::trace!("load_entire_library({})", path.as_ref().to_string_lossy());
+
         self.ensure_building()?;
 
         let path = path.as_ref();
@@ -188,6 +192,8 @@ impl JitSession {
         path: P,
         names: &[&str],
     ) -> Result<(), JitError> {
+        log::trace!("load_library({}, {:?})", path.as_ref().to_string_lossy(), names);
+
         self.ensure_building()?;
 
         let path = path.as_ref();
