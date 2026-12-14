@@ -317,11 +317,15 @@ mod cranelift_jit_impl {
             let isa = cranelift::codegen::isa::lookup(config.triple.clone())?.finish(flags)?;
 
             let lookup = move |name: &str| -> Option<*const u8> {
-                symbols
+                let addr = symbols
                     .read()
                     .ok()?
                     .get(name)
-                    .map(|&addr| addr as *const u8)
+                    .map(|&addr| addr as *const u8);
+
+                log::debug!("lookup {} = {:?}", name, addr);
+
+                addr
             };
 
             Ok(CraneliftCodegen::new_jit_with_symbol_lookup(
