@@ -67,32 +67,33 @@ pub enum Backend {
 impl Backend {
     #[allow(unreachable_code)]
     pub fn first_available() -> Self {
-        #[cfg(feature = "cranelift")]
-        {
-            return Backend::Cranelift;
-        }
-
         #[cfg(feature = "llvm")]
         {
             return Backend::Llvm;
+        }
+
+        #[cfg(feature = "cranelift")]
+        {
+            return Backend::Cranelift;
         }
 
         Backend::Dummy
     }
 
     pub fn new_for_jit() -> Option<Self> {
+        let supports_cranelift_arch = cfg!(any(
+            target_arch = "x86_64",
+            target_arch = "aarch64",
+            target_arch = "riscv64",
+            target_arch = "s390x"
+        ));
+
         #[cfg(feature = "cranelift")]
-        {
-            Some(Self::Cranelift)
+        if supports_cranelift_arch {
+            return Some(Backend::Cranelift);
         }
-        #[cfg(all(not(feature = "cranelift"), feature = "llvm"))]
-        {
-            Some(Self::Llvm)
-        }
-        #[cfg(all(not(feature = "cranelift"), not(feature = "llvm")))]
-        {
-            None
-        }
+
+        Some(Self::first_available()).filter(|b| *b != Backend::Dummy)
     }
 
     #[cfg(feature = "aot")]
