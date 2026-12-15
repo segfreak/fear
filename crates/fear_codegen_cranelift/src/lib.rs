@@ -316,7 +316,7 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
     fn declare_global(&mut self, gid: GlobalId, global: &fear::Global) {
         let data_id = self
             .module
-            .declare_data(&global.symbol, map_global_linkage(global), true, false)
+            .declare_data(&global.symbol, map_global_linkage(global), global.writable, global.tls)
             .unwrap();
 
         self.globals.insert(gid, data_id);
@@ -385,6 +385,13 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
             func_refs.insert(cl_callee_fid, fref);
         }
 
+        let mut global_refs: HashMap<GlobalId, cranelift::codegen::ir::GlobalValue> =
+            HashMap::new();
+        for (&gid, &data_id) in &self.globals {
+            let gv = self.module.declare_data_in_func(data_id, &mut cl_func);
+            global_refs.insert(gid, gv);
+        }
+
         let mut fctx = cranelift::prelude::FunctionBuilderContext::new();
         let mut fx = cranelift::prelude::FunctionBuilder::new(&mut cl_func, &mut fctx);
 
@@ -440,6 +447,7 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
                     &blocks,
                     &self.functions,
                     &func_refs,
+                    &global_refs,
                     &self.triple,
                 );
             }
@@ -513,6 +521,7 @@ fn compile_inst(
     blocks: &HashMap<BlockId, cranelift::prelude::Block>,
     functions: &HashMap<FuncId, cranelift_module::FuncId>,
     func_refs: &HashMap<cranelift_module::FuncId, cranelift::codegen::ir::FuncRef>,
+    global_refs: &HashMap<GlobalId, cranelift::codegen::ir::GlobalValue>,
     triple: &Triple,
 ) {
     log::trace!(
@@ -539,7 +548,13 @@ fn compile_inst(
         }
 
         InstKind::GlobalAddr(glob) => {
-            todo!()
+            let gv = *global_refs
+                .get(glob)
+                .unwrap_or_else(|| panic!("unknown GlobalId {:?} in GlobalAddr", glob));
+
+            let ptr = fx.ins().global_value(map_type(triple, Type::Pointer), gv);
+
+            values.insert(inst.result.unwrap(), ptr);
         }
 
         InstKind::Add => bin_int(def, inst, values, fx, triple, |fx, a, b| {
