@@ -6,7 +6,9 @@ use inkwell::{
     module::Module,
     targets::{InitializationConfig, Target, TargetMachine, TargetTriple},
     types::{AnyTypeEnum, BasicMetadataTypeEnum, BasicTypeEnum, FloatType, FunctionType, IntType},
-    values::{BasicValue, BasicValueEnum, FloatValue, FunctionValue, IntValue, PhiValue},
+    values::{
+        BasicValue, BasicValueEnum, FloatValue, FunctionValue, GlobalValue, IntValue, PhiValue,
+    },
 };
 
 #[cfg(feature = "llvm")]
@@ -53,6 +55,7 @@ pub struct LlvmCodegen<'ctx> {
     pub blocks: HashMap<BlockId, inkwell::basic_block::BasicBlock<'ctx>>,
     pub phis: HashMap<ValueId, PhiValue<'ctx>>,
     pub functions: HashMap<FuncId, FunctionValue<'ctx>>,
+    pub globals: HashMap<GlobalId, GlobalValue<'ctx>>,
 }
 
 #[cfg(feature = "llvm")]
@@ -78,6 +81,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
             blocks: HashMap::new(),
             phis: HashMap::new(),
             functions: HashMap::new(),
+            globals: HashMap::new(),
         }
     }
 
@@ -222,15 +226,57 @@ impl<'ctx> LlvmCodegen<'ctx> {
         self.target.get_machine()
     }
 
+    fn declare_global(&mut self, id: GlobalId, global: &Global) {
+        let llvm_ty = match &global.value {
+            Some(GlobalInitializer::Bytes(bytes)) => {
+                self.context.i8_type().array_type(bytes.len() as u32).into()
+            }
+            Some(GlobalInitializer::CString(string)) => {
+                let len = string.as_bytes().len() + 1;
+                self.context.i8_type().array_type(len as u32).into()
+            }
+            _ => self.map_type(global.ty),
+        };
+
+        let llvm_global = self.module.add_global(llvm_ty, None, &global.symbol);
+
+        llvm_global.set_linkage(self.map_linkage(&global.linkage));
+
+        if let Some(value) = &global.value {
+            match value {
+                GlobalInitializer::Bytes(bytes) => {
+                    let values: Vec<_> = bytes
+                        .iter()
+                        .map(|&byte| self.context.i8_type().const_int(byte as u64, false))
+                        .collect();
+
+                    let initializer = self.context.i8_type().const_array(&values);
+
+                    llvm_global.set_initializer(&initializer);
+                }
+
+                GlobalInitializer::CString(string) => {
+                    let initializer = self.context.const_string(string.as_bytes(), false);
+
+                    llvm_global.set_initializer(&initializer);
+                }
+            }
+        }
+
+        self.globals.insert(id, llvm_global);
+    }
+
     pub fn lower_module(&mut self, m: &fear::Module) {
+        for (&gid, global) in &m.globals {
+            self.declare_global(gid, global);
+        }
+
         for (fid, func) in m.iter_functions() {
-            log::debug!("declaring function '{}' (fid={})", func.name, fid);
             self.declare_function(m, fid);
         }
 
         for (fid, func) in m.iter_functions() {
             if func.get_definition().is_some() {
-                log::debug!("lowering function '{}' (fid={})", func.name, fid);
                 self.lower_function(m, fid);
             }
         }
@@ -428,6 +474,17 @@ impl<'ctx> LlvmCodegen<'ctx> {
                     _ => panic!("FConst with non-float type"),
                 };
                 self.values.insert(inst.result.unwrap(), val);
+            }
+
+            InstKind::GlobalAddr(gid) => {
+                let global = self
+                    .globals
+                    .get(gid)
+                    .copied()
+                    .unwrap_or_else(|| panic!("unknown global: {:?}", gid));
+
+                self.values
+                    .insert(inst.result.unwrap(), global.as_pointer_value().into());
             }
 
             InstKind::Add => self.bin_int(def, inst, |b, l, r| b.build_int_add(l, r, "").unwrap()),
