@@ -265,6 +265,10 @@ impl FunctionDef {
         )
     }
 
+    pub fn make_global_addr(&mut self, block: BlockId, glob: GlobalId) -> ValueId {
+        self.append_inst(block, InstKind::GlobalAddr(glob), Type::Pointer, vec![])
+    }
+
     pub fn make_alloca(&mut self, block: BlockId, ty: Type) -> ValueId {
         self.append_inst(block, InstKind::Alloca(ty), Type::Pointer, vec![])
     }

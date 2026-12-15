@@ -21,7 +21,7 @@ pub fn reduce_expr(expr: Expr, triple: &Triple, changed: &mut bool) -> Expr {
         | ExprKind::FConst(_)
         | ExprKind::Undef
         | ExprKind::Alloca(_)
-        | ExprKind::NAlloca(_, _) => expr.kind,
+        | ExprKind::NAlloca(_, _)| ExprKind::GlobalAddr(_) => expr.kind,
 
         ExprKind::Neg(a) => {
             let a = reduce_expr(*a, triple, changed);

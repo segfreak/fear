@@ -1,0 +1,25 @@
+[package]
+name = "fear_tools"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+
+[dependencies]
+clap.workspace = true
+target-lexicon.workspace = true
+
+fear.workspace = true
+fear_link.workspace = true
+fear_binary.workspace = true
+
+fear_exprtree.workspace = true
+fear_codegen_exprtree.workspace = true
+exprtree_codegen_fear.workspace = true
+
+
+fear_compiler_api.workspace = true
+pretty_env_logger = "0.6.0"
+log.workspace = true

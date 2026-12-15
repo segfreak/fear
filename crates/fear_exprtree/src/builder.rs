@@ -381,6 +381,17 @@ impl FunctionDef {
             },
         )
     }
+
+    pub fn make_global_addr(&mut self, block: BlockId, glob: GlobalId) -> Expr {
+        self.append_expr(
+            block,
+            Expr {
+                ty: Type::Pointer,
+                kind: ExprKind::GlobalAddr(glob),
+            },
+        )
+    }
+
     pub fn make_ret(&mut self, block: BlockId, value: &Expr) {
         self.blocks.get_mut(&block).unwrap().terminator = Some(Terminator::Ret(value.clone()));
     }

@@ -1,12 +1,10 @@
-
-
 use std::sync::Arc;
 
 use bimap::BiHashMap;
 use cranelift::codegen::ir::{BlockArg, Function, LibCall, UserFuncName};
 use cranelift::codegen::isa::{CallConv, TargetIsa};
 use cranelift_codegen::ir::InstBuilder;
-use cranelift_module::{Linkage as CLinkage};
+use cranelift_module::{DataDescription, DataId, Linkage as CLinkage};
 use target_lexicon::Triple;
 
 use fear::prelude::*;
@@ -24,7 +22,7 @@ pub use cranelift_object::ObjectModule;
 use cranelift_object::{ObjectBuilder, ObjectProduct};
 
 #[cfg(feature = "jit")]
-use cranelift_jit::{JITBuilder};
+use cranelift_jit::JITBuilder;
 
 fn select_int(width: u8) -> cranelift::prelude::types::Type {
     match width {
@@ -50,6 +48,22 @@ fn map_type(triple: &Triple, ty: Type) -> cranelift::prelude::types::Type {
         //
         Type::Pointer => select_int(ty.get_bitwidth(triple) as u8),
         Type::Void => panic!("cranelift has no void type"),
+    }
+}
+
+fn map_global_linkage(global: &fear::Global) -> CLinkage {
+    match (&global.linkage, global.value.is_some()) {
+        (Linkage::External, true) => CLinkage::Export,
+        (Linkage::External, false) => CLinkage::Import,
+
+        (Linkage::Internal, true) => CLinkage::Local,
+        (Linkage::Internal, false) => {
+            log::warn!("undefined internal global");
+            CLinkage::Import
+        }
+
+        (Linkage::Weak, true) => CLinkage::Preemptible,
+        (Linkage::Weak, false) => CLinkage::Import,
     }
 }
 
@@ -111,6 +125,8 @@ pub struct CraneliftCodegen<M: cranelift_module::Module> {
 
     functions: HashMap<FuncId, cranelift_module::FuncId>,
     function_names: BiHashMap<FuncId, String>,
+
+    globals: HashMap<GlobalId, DataId>,
 }
 
 #[cfg(feature = "jit")]
@@ -149,6 +165,7 @@ impl CraneliftCodegen<ObjectModule> {
             module,
             functions: HashMap::new(),
             function_names: BiHashMap::new(),
+            globals: HashMap::new(),
         }
     }
 
@@ -175,6 +192,7 @@ impl CraneliftCodegen<JITModule> {
             module,
             functions: HashMap::new(),
             function_names: BiHashMap::new(),
+            globals: HashMap::new(),
         }
     }
 
@@ -192,6 +210,7 @@ impl CraneliftCodegen<JITModule> {
             module,
             functions: HashMap::new(),
             function_names: BiHashMap::new(),
+            globals: HashMap::new(),
         }
     }
 
@@ -268,15 +287,69 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
         s
     }
 
+    fn encode_global(global: &fear::Global, triple: &Triple) -> Box<[u8]> {
+        let size = global.ty.get_size(triple) as usize;
+
+        let mut bytes = match global.value.as_ref().unwrap() {
+            fear::GlobalInitializer::Bytes(data) => data.clone(),
+
+            fear::GlobalInitializer::CString(value) => {
+                let mut data = value.as_bytes().to_vec();
+
+                if !data.ends_with(&[0]) {
+                    data.push(0);
+                }
+
+                data
+            }
+        };
+
+        assert!(
+            bytes.len() <= size,
+            "global initializer exceeds declared type size"
+        );
+
+        bytes.resize(size, 0);
+        bytes.into_boxed_slice()
+    }
+
+    fn declare_global(&mut self, gid: GlobalId, global: &fear::Global) {
+        let data_id = self
+            .module
+            .declare_data(&global.symbol, map_global_linkage(global), true, false)
+            .unwrap();
+
+        self.globals.insert(gid, data_id);
+
+        if global.value.is_none() {
+            return;
+        }
+
+        let mut desc = DataDescription::new();
+
+        desc.define(Self::encode_global(global, &self.triple));
+
+        let size = global.ty.get_size(&self.triple) as u64;
+        let align = size.max(1).next_power_of_two().min(16);
+
+        desc.set_align(align);
+
+        self.module.define_data(data_id, &desc).unwrap();
+
+        log::debug!("declared global '{}' (gid={})", global.symbol, gid);
+    }
+
     pub fn lower_module(&mut self, m: &fear::Module) {
-        for (fid, func) in m.iter_functions() {
-            log::debug!("declaring function '{}' (fid={})", func.name, fid);
+        for (&gid, global) in m.globals.iter() {
+            self.declare_global(gid, global);
+        }
+
+        for (fid, _func) in m.iter_functions() {
             self.declare_function(m, fid);
         }
 
         for (fid, func) in m.iter_functions() {
             if func.get_definition().is_some() {
-                log::debug!("lowering function '{}' (fid={})", func.name, fid);
                 self.lower_function(m, fid);
             }
         }
@@ -463,6 +536,10 @@ fn compile_inst(
                 _ => panic!("FConst with non-float type"),
             };
             values.insert(inst.result.unwrap(), val);
+        }
+
+        InstKind::GlobalAddr(glob) => {
+            todo!()
         }
 
         InstKind::Add => bin_int(def, inst, values, fx, triple, |fx, a, b| {

@@ -3,14 +3,12 @@ use std::collections::HashMap;
 use fear_exprtree::*;
 use fear_types::*;
 
-// impl From<FunctionDef> for fear::FunctionDef {
-//     fn from(value: FunctionDef) -> Self {
-//         let mut dst: fear::FunctionDef = fear::FunctionDef::new();
-//         let mut lowerer = FearCodegen::new();
-//         lowerer.raise_function(&value, &mut dst);
-//         dst
-//     }
-// }
+pub fn codegen(def: &FunctionDef) -> fear::FunctionDef {
+    let mut fcg = FearCodegen::new();
+    let mut fcf = fear::FunctionDef::new();
+    fcg.raise_function(def, &mut fcf);
+    fcf
+}
 
 #[derive(Debug, Default)]
 pub struct FearCodegen {
@@ -126,6 +124,7 @@ impl FearCodegen {
             ExprKind::Var(v) => self.value_map[v],
             ExprKind::Const(c) => dst.make_int_const(block, ty, *c),
             ExprKind::FConst(c) => dst.make_float_const_from_bits(block, ty, *c),
+            ExprKind::GlobalAddr(glob) => dst.make_global_addr(block, *glob),
 
             ExprKind::Call(func, params) => {
                 let params = params

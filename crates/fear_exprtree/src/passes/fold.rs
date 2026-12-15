@@ -16,7 +16,7 @@ pub fn fold_expr(expr: Expr, changed: &mut bool) -> Expr {
         | ExprKind::Const(_)
         | ExprKind::FConst(_)
         | ExprKind::Alloca(_)
-        | ExprKind::NAlloca(_, _) => expr.kind,
+        | ExprKind::NAlloca(_, _)| ExprKind::GlobalAddr(_) => expr.kind,
 
         ExprKind::Neg(a) => {
             let a = fold_expr(*a, changed);

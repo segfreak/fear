@@ -150,7 +150,7 @@ fn rewrite(
         | ExprKind::FConst(_)
         | ExprKind::Var(_)
         | ExprKind::Alloca(_)
-        | ExprKind::NAlloca(_, _) => expr,
+        | ExprKind::NAlloca(_, _)| ExprKind::GlobalAddr(_) => expr,
 
         ExprKind::Undef => expr,
 

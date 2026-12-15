@@ -168,7 +168,7 @@ fn expand_expr(
     changed: &mut bool,
 ) -> Expr {
     let kind = match expr.kind {
-        ExprKind::Const(_) | ExprKind::FConst(_) => expr.kind,
+        ExprKind::Const(_) | ExprKind::FConst(_)| ExprKind::GlobalAddr(_) => expr.kind,
 
         ExprKind::Var(v) => {
             if should_inline(func, v, uses, params) {

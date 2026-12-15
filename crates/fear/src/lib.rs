@@ -154,6 +154,9 @@ pub enum InstKind {
 
     /// select {cond} {then_value}, {else_value}
     Select,
+
+    // globaddr {global}
+    GlobalAddr(GlobalId),
 }
 
 impl InstKind {
@@ -163,6 +166,7 @@ impl InstKind {
         match self {
             IConst(_) | FConst(_) => 0,
             Undef => 0,
+            GlobalAddr(_) => 0,
 
             // binary instructions
             Add
@@ -202,6 +206,7 @@ impl InstKind {
 
     pub fn get_cost(&self) -> u8 {
         match self {
+            Self::GlobalAddr(_) => 0,
             Self::Undef => 0,     // Purely a compiler placeholder, emits zero instructions.
             Self::IConst(_) => 0, // Almost always encoded as an immediate or zeroed via XOR.
             Self::FConst(_) => 1, // May force a constant pool load on RISC architectures.
@@ -1093,12 +1098,42 @@ impl Function {
     }
 }
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub enum GlobalInitializer {
+    Bytes(Vec<u8>),
+    CString(String),
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct Global {
+    pub ty: Type,
+    pub symbol: String,
+    pub linkage: Linkage,
+    pub writable: bool,
+    pub tls: bool,
+    pub value: Option<GlobalInitializer>,
+}
+
+impl Global {
+    pub fn is_declaration(&self) -> bool {
+        self.value.is_none()
+    }
+
+    pub fn is_definition(&self) -> bool {
+        self.value.is_some()
+    }
+}
+
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Module {
     pub name: String,
     pub functions: HashMap<FuncId, Function>,
+    pub globals: HashMap<GlobalId, Global>,
+
+    global_names: HashMap<String, GlobalId>,
 
     next_function: FuncId,
+    next_global: GlobalId,
 }
 
 impl Module {
@@ -1106,8 +1141,31 @@ impl Module {
         Self {
             name: name.into(),
             functions: HashMap::new(),
+            globals: HashMap::new(),
+            global_names: HashMap::new(),
+
             next_function: 0,
+            next_global: 0,
         }
+    }
+
+    pub fn add_global(&mut self, glob: Global) -> GlobalId {
+        let id = self.next_global;
+        self.next_global += 1;
+
+        self.globals.insert(id, glob.clone());
+        self.global_names.insert(glob.symbol, id);
+        id
+    }
+
+    pub fn get_global(&self, glob: GlobalId) -> Option<&Global> {
+        self.globals.get(&glob)
+    }
+
+    pub fn lookup_global(&self, symbol: &str) -> Option<&Global> {
+        self.globals
+            .values()
+            .find(|global| global.symbol == symbol)
     }
 
     pub fn add_function(&mut self, func: Function) -> FuncId {

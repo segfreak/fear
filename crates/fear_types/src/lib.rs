@@ -6,6 +6,7 @@ pub type ValueId = u32;
 pub type InstId = u32;
 pub type BlockId = u32;
 pub type FuncId = u32;
+pub type GlobalId = u32;
 
 #[repr(C)]
 #[derive(

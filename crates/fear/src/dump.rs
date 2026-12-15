@@ -1,5 +1,7 @@
 use crate::*;
 
+use std::fmt::Write;
+
 impl FunctionDef {
     fn fmt_args(args: &[ValueId]) -> String {
         args.iter()
@@ -145,6 +147,11 @@ impl FunctionDef {
                 "select.{} %{}, %{}, %{}",
                 ty, inst.operands[0], inst.operands[1], inst.operands[2]
             ),
+
+            InstKind::GlobalAddr(globid) => {
+                let glob = module.get_global(*globid).unwrap();
+                format!("globaddr {} !{globid}", glob.ty)
+            }
         }
     }
 
@@ -244,7 +251,7 @@ impl Module {
                     .join(", ");
 
                 s.push_str(&format!(
-                    "__abi({}) declare {} {}({}) -> {}\n",
+                    "declare [abi({})] {} {}({}) -> {};\n\n",
                     func.calling_convention,
                     func.linkage,
                     func.name,
@@ -264,7 +271,7 @@ impl Module {
             .join(", ");
 
         s.push_str(&format!(
-            "__abi({}) define {} {}({}) -> {} {{\n",
+            "define [abi({})] {} {}({}) -> {} {{\n",
             func.calling_convention, func.linkage, func.name, params, func.signature.returns
         ));
 
@@ -286,7 +293,11 @@ impl Module {
     pub fn dump(&self) -> String {
         let mut s = String::new();
 
-        s.push_str(&format!("# module \"{}\"\n\n", self.name));
+        let _ = writeln!(s, "# module \"{}\"\n", self.name);
+
+        for (id, glob) in &self.globals {
+            writeln!(s, "!{id} [type({}), symbol({}), writable({}), tls({})] = {:?}", glob.ty, glob.symbol, glob.writable, glob.tls, glob.value).unwrap();
+        }
 
         for func in self.functions.keys() {
             s.push_str(&self.dump_function(*func));

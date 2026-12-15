@@ -16,7 +16,7 @@ pub fn canonicalize_expr(expr: Expr, changed: &mut bool) -> Expr {
         | ExprKind::Const(_)
         | ExprKind::FConst(_)
         | ExprKind::Alloca(_)
-        | ExprKind::NAlloca(_, _) => expr.kind,
+        | ExprKind::NAlloca(_, _) | ExprKind::GlobalAddr(_) => expr.kind,
 
         ExprKind::Undef => expr.kind,
 

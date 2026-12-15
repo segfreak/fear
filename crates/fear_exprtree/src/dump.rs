@@ -153,6 +153,7 @@ impl FunctionDef {
                 Self::fmt_expr(t),
                 Self::fmt_expr(e)
             ),
+            ExprKind::GlobalAddr(glob) => format!("(globaladdr {glob})")
         }
     }
 

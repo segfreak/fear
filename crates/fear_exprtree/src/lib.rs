@@ -87,6 +87,8 @@ pub enum ExprKind {
         /* then value */ Box<Expr>,
         /* else value */ Box<Expr>,
     ),
+
+    GlobalAddr(GlobalId),
 }
 
 impl From<ValueId> for ExprKind {
@@ -98,8 +100,7 @@ impl From<ValueId> for ExprKind {
 impl ExprKind {
     pub fn get_operands(&self) -> Vec<Expr> {
         match self {
-            Self::Var(_) => vec![],
-            Self::Const(_) | Self::FConst(_) => vec![],
+            Self::Var(_) | Self::Const(_) | Self::FConst(_) | Self::GlobalAddr(_) => vec![],
 
             Self::Add(a, b)
             | Self::Sub(a, b)
@@ -155,8 +156,7 @@ impl ExprKind {
 
     pub fn get_operands_mut(&mut self) -> Vec<&mut Expr> {
         match self {
-            Self::Var(_) => vec![],
-            Self::Const(_) | Self::FConst(_) => vec![],
+            Self::Var(_) | Self::Const(_) | Self::FConst(_) | Self::GlobalAddr(_) => vec![],
 
             Self::Add(a, b)
             | Self::Sub(a, b)
@@ -261,7 +261,7 @@ impl ExprKind {
     pub fn get_cost(&self) -> u32 {
         match self {
             Self::Var(_) | Self::Const(_) | Self::FConst(_) => 0,
-            Self::Undef => 0,
+            Self::Undef | Self::GlobalAddr(_) => 0,
 
             Self::Add(a, b) | Self::Sub(a, b) => 1 + a.get_cost() + b.get_cost(),
             Self::BitShl(a, b)

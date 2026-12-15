@@ -6,6 +6,13 @@ mod ssa {
 
 use fear_exprtree::prelude::*;
 
+pub fn codegen(def: &ssa::FunctionDef) -> FunctionDef {
+    let mut etg = ExprTreeCodegen::new();
+    let mut etf: FunctionDef = FunctionDef::new();
+    etg.raise_function(def, &mut etf);
+    etf
+}
+
 #[derive(Debug, Default)]
 pub struct ExprTreeCodegen {
     value_map: HashMap<ssa::ValueId, ValueId>,
@@ -99,6 +106,7 @@ impl ExprTreeCodegen {
             ssa::InstKind::FConst(bits) => {
                 dst.make_fconst(block, src.get_type_of(inst.result.unwrap()), *bits)
             }
+            ssa::InstKind::GlobalAddr(glob) => dst.make_global_addr(block, *glob),
 
             ssa::InstKind::Add => {
                 dst.make_add(block, ty, &self.v(ops[0], dst), &self.v(ops[1], dst))
