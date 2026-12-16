@@ -192,7 +192,11 @@ impl JitSession {
         path: P,
         names: &[&str],
     ) -> Result<(), JitError> {
-        log::trace!("load_library({}, {:?})", path.as_ref().to_string_lossy(), names);
+        log::trace!(
+            "load_library({}, {:?})",
+            path.as_ref().to_string_lossy(),
+            names
+        );
 
         self.ensure_building()?;
 
@@ -314,7 +318,8 @@ mod cranelift_jit_impl {
             let mut flag_builder = settings::builder();
             flag_builder.set("is_pic", if config.pic { "true" } else { "false" })?;
             let flags = settings::Flags::new(flag_builder);
-            let isa = crate::cranelift::codegen::isa::lookup(config.triple.clone())?.finish(flags)?;
+            let isa =
+                crate::cranelift::codegen::isa::lookup(config.triple.clone())?.finish(flags)?;
 
             let lookup = move |name: &str| -> Option<*const u8> {
                 let addr = symbols
@@ -324,7 +329,7 @@ mod cranelift_jit_impl {
                     .map(|&addr| addr as *const u8);
 
                 log::debug!("lookup {} = {:?}", name, addr);
-                
+
                 addr
             };
 
@@ -502,6 +507,8 @@ mod llvm_jit_impl {
 
 #[cfg(test)]
 mod tests {
+    use std::ffi::{CStr, c_char};
+
     use super::*;
 
     type BinaryFn = unsafe extern "C" fn(i64, i64) -> i64;
@@ -697,5 +704,52 @@ mod tests {
             jit.load_library("/nonexistent/libnope.so", &["foo"])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn test_globals() {
+        let m = fear::tests::build_global_test(&Triple::host());
+
+        let mut jit = JitSession::new(JitConfig::default()).unwrap();
+        jit.module(&m);
+        jit.finalize();
+
+        let get_counter = m.lookup_function("get_counter").unwrap();
+        let set_counter = m.lookup_function("set_counter").unwrap();
+        let increment_counter = m.lookup_function("increment_counter").unwrap();
+        let get_constant = m.lookup_function("get_constant").unwrap();
+        let get_message = m.lookup_function("get_message").unwrap();
+
+        unsafe {
+            let get_counter = jit
+                .symbol::<unsafe extern "C" fn() -> i32>("get_counter")
+                .unwrap();
+            let set_counter = jit
+                .symbol::<unsafe extern "C" fn(i32)>("set_counter")
+                .unwrap();
+            let increment_counter = jit
+                .symbol::<unsafe extern "C" fn() -> i32>("increment_counter")
+                .unwrap();
+            let get_constant = jit
+                .symbol::<unsafe extern "C" fn() -> i32>("get_constant")
+                .unwrap();
+            let get_message = jit
+                .symbol::<unsafe extern "C" fn() -> *const c_char>("get_message")
+                .unwrap();
+
+            unsafe {
+                set_counter(10);
+                assert_eq!(get_counter(), 10);
+                assert_eq!(increment_counter(), 11);
+
+                let constant = get_constant();
+
+                let msg_ptr = get_message();
+                assert!(!msg_ptr.is_null());
+
+                let msg = CStr::from_ptr(msg_ptr).to_str().expect("Invalid UTF-8");
+                assert_eq!(msg, "Hello from fear!");
+            }
+        }
     }
 }

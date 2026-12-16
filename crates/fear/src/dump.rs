@@ -149,8 +149,7 @@ impl FunctionDef {
             ),
 
             InstKind::GlobalAddr(globid) => {
-                let glob = module.get_global(*globid).unwrap();
-                format!("globaddr {} !{globid}", glob.ty)
+                format!("globaddr !{globid}")
             }
         }
     }
@@ -296,7 +295,12 @@ impl Module {
         let _ = writeln!(s, "# module \"{}\"\n", self.name);
 
         for (id, glob) in &self.globals {
-            writeln!(s, "!{id} [type({}), symbol({}), writable({}), tls({})] = {:?}", glob.ty, glob.symbol, glob.writable, glob.tls, glob.value).unwrap();
+            writeln!(
+                s,
+                "!{id} [symbol({}), writable({}), tls({})] = {:?}",
+                glob.symbol, glob.writable, glob.tls, glob.value
+            )
+            .unwrap();
         }
 
         for func in self.functions.keys() {

@@ -77,13 +77,16 @@ pub enum VerifyError {
 
     #[error("bad entry parameters in fn{0}")]
     BadEntryParams(FuncId),
+
+    #[error("undefined global !{0}")]
+    UndefinedGlobal(GlobalId),
 }
 
 impl Module {
     pub fn verify(&self) -> Result<(), HashMap<FuncId, VerifyError>> {
         let mut errs = HashMap::<FuncId, VerifyError>::new();
         for (id, f) in self.iter_functions() {
-            if let Err(e) = self.verify_function(id, f) {
+            if let Err(e) = self.verify_function( f) {
                 errs.insert(id, e.clone());
                 log::error!("verify error in {}: {}", f.name, e);
             }
@@ -92,7 +95,10 @@ impl Module {
         if errs.is_empty() { Ok(()) } else { Err(errs) }
     }
 
-    fn verify_function(&self, _id: FuncId, fun: &Function) -> Result<(), VerifyError> {
+    fn verify_function(
+        &self,
+        fun: &Function,
+    ) -> Result<(), VerifyError> {
         let sig = fun.signature.clone();
         let f = fun.get_definition().unwrap();
 
@@ -140,6 +146,12 @@ impl Module {
 
             #[allow(clippy::collapsible_match)]
             match inst.kind {
+                InstKind::GlobalAddr(glob) => {
+                    if let None = self.get_global(glob) {
+                        return Err(VerifyError::UndefinedGlobal(glob));
+                    }
+                }
+
                 InstKind::Add
                 | InstKind::Sub
                 | InstKind::Mul

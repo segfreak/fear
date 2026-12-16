@@ -100,6 +100,21 @@ impl Type {
         }
     }
 
+    pub fn get_align(&self, triple: &Triple) -> usize {
+        match self {
+            // naturally aligned types
+            Self::Void
+            | Self::Int1
+            | Self::Int8
+            | Self::Int16
+            | Self::Int32
+            | Self::Int64
+            | Self::Float32
+            | Self::Float64
+            | Self::Pointer => self.get_size(triple),
+        }
+    }
+
     // Get size in bits
     pub fn get_bitwidth(&self, triple: &Triple) -> usize {
         self.get_size(triple) * 8

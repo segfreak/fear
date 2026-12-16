@@ -227,39 +227,39 @@ impl<'ctx> LlvmCodegen<'ctx> {
     }
 
     fn declare_global(&mut self, id: GlobalId, global: &Global) {
+        let i8_ty = self.context.i8_type();
+
         let llvm_ty = match &global.value {
-            Some(GlobalInitializer::Bytes(bytes)) => {
-                self.context.i8_type().array_type(bytes.len() as u32).into()
-            }
+            Some(GlobalInitializer::Bytes(bytes)) => i8_ty.array_type(bytes.len() as u32),
             Some(GlobalInitializer::CString(string)) => {
                 let len = string.as_bytes().len() + 1;
-                self.context.i8_type().array_type(len as u32).into()
+                i8_ty.array_type(len as u32)
             }
-            _ => self.map_type(global.ty),
+            None => i8_ty.array_type(global.size as u32),
         };
 
         let llvm_global = self.module.add_global(llvm_ty, None, &global.symbol);
 
         llvm_global.set_linkage(self.map_linkage(&global.linkage));
+        llvm_global.set_alignment(global.align as u32);
+        llvm_global.set_constant(!global.writable);
+        llvm_global.set_thread_local(global.tls);
 
-        if let Some(value) = &global.value {
-            match value {
-                GlobalInitializer::Bytes(bytes) => {
-                    let values: Vec<_> = bytes
-                        .iter()
-                        .map(|&byte| self.context.i8_type().const_int(byte as u64, false))
-                        .collect();
-
-                    let initializer = self.context.i8_type().const_array(&values);
-
-                    llvm_global.set_initializer(&initializer);
-                }
-
-                GlobalInitializer::CString(string) => {
-                    let initializer = self.context.const_string(string.as_bytes(), false);
-
-                    llvm_global.set_initializer(&initializer);
-                }
+        match &global.value {
+            Some(GlobalInitializer::Bytes(bytes)) => {
+                let values: Vec<_> = bytes
+                    .iter()
+                    .map(|&byte| i8_ty.const_int(byte as u64, false))
+                    .collect();
+                let initializer = i8_ty.const_array(&values);
+                llvm_global.set_initializer(&initializer);
+            }
+            Some(GlobalInitializer::CString(string)) => {
+                let initializer = self.context.const_string(string.as_bytes(), true);
+                llvm_global.set_initializer(&initializer);
+            }
+            None => {
+                llvm_global.set_initializer(&llvm_ty.const_zero());
             }
         }
 
@@ -271,7 +271,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
             self.declare_global(gid, global);
         }
 
-        for (fid, func) in m.iter_functions() {
+        for (fid, _func) in m.iter_functions() {
             self.declare_function(m, fid);
         }
 

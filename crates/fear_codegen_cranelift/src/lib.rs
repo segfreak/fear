@@ -287,8 +287,8 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
         s
     }
 
-    fn encode_global(global: &fear::Global, triple: &Triple) -> Box<[u8]> {
-        let size = global.ty.get_size(triple) as usize;
+    fn encode_global(global: &fear::Global, _triple: &Triple) -> Box<[u8]> {
+        let size = global.size;
 
         let mut bytes = match global.value.as_ref().unwrap() {
             fear::GlobalInitializer::Bytes(data) => data.clone(),
@@ -316,7 +316,12 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
     fn declare_global(&mut self, gid: GlobalId, global: &fear::Global) {
         let data_id = self
             .module
-            .declare_data(&global.symbol, map_global_linkage(global), global.writable, global.tls)
+            .declare_data(
+                &global.symbol,
+                map_global_linkage(global),
+                global.writable,
+                global.tls,
+            )
             .unwrap();
 
         self.globals.insert(gid, data_id);
@@ -329,10 +334,7 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
 
         desc.define(Self::encode_global(global, &self.triple));
 
-        let size = global.ty.get_size(&self.triple) as u64;
-        let align = size.max(1).next_power_of_two().min(16);
-
-        desc.set_align(align);
+        desc.set_align(global.align as u64);
 
         self.module.define_data(data_id, &desc).unwrap();
 
@@ -948,4 +950,75 @@ fn un_float<F>(
     let a = get_float_or_const(def, inst.operands[0], values, fx);
     let res = f(fx, a);
     values.insert(inst.result.unwrap(), res);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::{CStr, c_char};
+
+    use cranelift_codegen::settings;
+    use cranelift_module::default_libcall_names;
+    use target_lexicon::Triple;
+
+    #[test]
+    fn foo() {
+        let m = fear::tests::build_global_test(&Triple::host());
+
+        let isa_builder = cranelift_native::builder().expect("unsupported host");
+
+        let isa = isa_builder
+            .finish(settings::Flags::new(settings::builder()))
+            .expect("failed to create host isa");
+
+        let mut cg = crate::CraneliftCodegen::new_jit(Triple::host(), isa, default_libcall_names());
+        cg.lower_module(&m);
+        cg.finalize();
+
+        let get_counter = m.lookup_function("get_counter").unwrap();
+        let set_counter = m.lookup_function("set_counter").unwrap();
+        let increment_counter = m.lookup_function("increment_counter").unwrap();
+        let get_constant = m.lookup_function("get_constant").unwrap();
+        let get_message = m.lookup_function("get_message").unwrap();
+
+        let get_counter_ptr = cg.get_function_ptr(get_counter);
+        let set_counter_ptr = cg.get_function_ptr(set_counter);
+        let increment_counter_ptr = cg.get_function_ptr(increment_counter);
+        let get_constant_ptr = cg.get_function_ptr(get_constant);
+        let get_message_ptr = cg.get_function_ptr(get_message);
+
+        unsafe {
+            // i32 get_counter()
+            let get_counter_fn: unsafe extern "C" fn() -> i32 =
+                std::mem::transmute(get_counter_ptr);
+
+            // void set_counter(i32 value)
+            let set_counter_fn: unsafe extern "C" fn(i32) = std::mem::transmute(set_counter_ptr);
+
+            // i32 increment_counter()
+            let increment_counter_fn: unsafe extern "C" fn() -> i32 =
+                std::mem::transmute(increment_counter_ptr);
+
+            // i32 get_constant()
+            let get_constant_fn: unsafe extern "C" fn() -> i32 =
+                std::mem::transmute(get_constant_ptr);
+
+            // i8* get_message()
+            let get_message_fn: unsafe extern "C" fn() -> *const c_char =
+                std::mem::transmute(get_message_ptr);
+
+            unsafe {
+                set_counter_fn(10);
+                assert_eq!(get_counter_fn(), 10);
+                assert_eq!(increment_counter_fn(), 11);
+
+                let constant = get_constant_fn();
+
+                let msg_ptr = get_message_fn();
+                assert!(!msg_ptr.is_null());
+                
+                let msg = CStr::from_ptr(msg_ptr).to_str().expect("Invalid UTF-8");
+                assert_eq!(msg, "Hello from fear!");
+            }
+        }
+    }
 }

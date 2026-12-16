@@ -207,10 +207,10 @@ impl InstKind {
     pub fn get_cost(&self) -> u8 {
         match self {
             Self::GlobalAddr(_) => 0,
-            Self::Undef => 0,     // Purely a compiler placeholder, emits zero instructions.
+            Self::Undef => 0, // Purely a compiler placeholder, emits zero instructions.
             Self::IConst(_) => 0, // Almost always encoded as an immediate or zeroed via XOR.
             Self::FConst(_) => 1, // May force a constant pool load on RISC architectures.
-            Self::Jump(_) => 1,   // Unconditional branch; hardware front-end swallows this easily.
+            Self::Jump(_) => 1, // Unconditional branch; hardware front-end swallows this easily.
 
             Self::Add | Self::Sub | Self::Neg => 2,
             Self::Not | Self::And | Self::Or | Self::Xor => 2,
@@ -1106,7 +1106,8 @@ pub enum GlobalInitializer {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct Global {
-    pub ty: Type,
+    pub size: usize,
+    pub align: usize,
     pub symbol: String,
     pub linkage: Linkage,
     pub writable: bool,
@@ -1163,9 +1164,7 @@ impl Module {
     }
 
     pub fn lookup_global(&self, symbol: &str) -> Option<&Global> {
-        self.globals
-            .values()
-            .find(|global| global.symbol == symbol)
+        self.globals.values().find(|global| global.symbol == symbol)
     }
 
     pub fn add_function(&mut self, func: Function) -> FuncId {
@@ -1243,8 +1242,9 @@ impl Module {
     }
 }
 
-#[cfg(test)]
-mod tests {
+pub mod tests {
+    use target_lexicon::Triple;
+
     use super::*;
 
     fn assert_value(
@@ -1704,5 +1704,159 @@ mod tests {
 
         let term = func.get_block(entry).unwrap().get_terminator();
         assert!(term.is_some());
+    }
+
+    pub fn build_global_test(triple: &Triple) -> Module {
+        let mut module = Module::new("global_test");
+
+        let counter = module.add_global(Global {
+            symbol: "counter".into(),
+            size: Type::Int32.get_size(triple),
+            align: Type::Int32.get_align(triple),
+            value: Some(GlobalInitializer::Bytes(vec![42, 0, 0, 0])),
+            linkage: Linkage::Internal,
+            writable: true,
+            tls: false,
+        });
+
+        let constant = module.add_global(Global {
+            symbol: "constant".into(),
+            size: Type::Int32.get_size(triple),
+            align: Type::Int32.get_align(triple),
+            value: Some(GlobalInitializer::Bytes(vec![100, 0, 0, 0])),
+            linkage: Linkage::Internal,
+            writable: false,
+            tls: false,
+        });
+
+        let message = module.add_global(Global {
+            symbol: "message".into(),
+            size: 17,
+            align: 1,
+            value: Some(GlobalInitializer::CString("Hello from fear!".into())),
+            linkage: Linkage::Internal,
+            writable: false,
+            tls: false,
+        });
+
+        // i32 get_counter()
+        let get_counter = module.declare_function(
+            "get_counter",
+            FunctionSignature::new(vec![], Type::Int32),
+            Linkage::default(),
+            CallingConvention::default(),
+        );
+
+        {
+            let mut def = FunctionDef::new();
+
+            let entry = def.get_entry();
+
+            let ptr = def.make_global_addr(entry, counter);
+            let value = def.make_load(entry, false, Type::Int32, ptr);
+
+            def.make_ret(entry, Some(value));
+
+            module.define_function(get_counter, def).unwrap();
+        }
+
+        // void set_counter(i32 value)
+        let set_counter = module.declare_function(
+            "set_counter",
+            FunctionSignature::new(vec![Type::Int32], Type::Void),
+            Linkage::default(),
+            CallingConvention::default(),
+        );
+
+        {
+            let mut def = FunctionDef::new();
+
+            let entry = def.get_entry();
+
+            let value = def.add_param(Type::Int32);
+
+            let ptr = def.make_global_addr(entry, counter);
+            def.make_store(entry, false, ptr, value);
+
+            def.make_ret(entry, None);
+
+            module.define_function(set_counter, def).unwrap();
+        }
+
+        // i32 increment_counter()
+        let increment_counter = module.declare_function(
+            "increment_counter",
+            FunctionSignature::new(vec![], Type::Int32),
+            Linkage::default(),
+            CallingConvention::default(),
+        );
+
+        {
+            let mut def = FunctionDef::new();
+            let entry = def.get_entry();
+
+            let ptr = def.make_global_addr(entry, counter);
+            let old = def.make_load(entry, false, Type::Int32, ptr);
+
+            let one = def.make_int_const(entry, Type::Int32, 1);
+            let new = def.make_int_add(entry, Type::Int32, old, one);
+
+            def.make_store(entry, false, ptr, new);
+            def.make_ret(entry, Some(new));
+
+            module.define_function(increment_counter, def).unwrap();
+        }
+
+        // i32 get_constant()
+        let get_constant = module.declare_function(
+            "get_constant",
+            FunctionSignature::new(vec![], Type::Int32),
+            Linkage::default(),
+            CallingConvention::default(),
+        );
+
+        {
+            let mut def = FunctionDef::new();
+            let entry = def.get_entry();
+
+            let ptr = def.make_global_addr(entry, constant);
+            let value = def.make_load(entry, false, Type::Int32, ptr);
+
+            def.make_ret(entry, Some(value));
+
+            module.define_function(get_constant, def).unwrap();
+        }
+
+        // ptr get_message()
+        let get_message = module.declare_function(
+            "get_message",
+            FunctionSignature::new(vec![], Type::Pointer),
+            Linkage::default(),
+            CallingConvention::default(),
+        );
+
+        {
+            let mut def = FunctionDef::new();
+            let entry = def.get_entry();
+
+            let ptr = def.make_global_addr(entry, message);
+
+            def.make_ret(entry, Some(ptr));
+
+            module.define_function(get_message, def).unwrap();
+        }
+
+        module
+    }
+
+    #[test]
+    fn test_global() {
+        let triple = Triple::host();
+
+        let mut m = build_global_test(&triple);
+
+        m.verify().unwrap();
+        m.optimize(OptLevel::Default, &triple);
+        m.verify().unwrap();
     }
 }
