@@ -26,6 +26,17 @@ pub struct JitConfig {
     pub pic: bool,
 }
 
+impl JitConfig {
+    pub fn new(backend: Backend, triple: Triple, opt_level: OptLevel, pic: bool) -> Self {
+        Self {
+            backend,
+            triple,
+            opt_level,
+            pic,
+        }
+    }
+}
+
 impl Default for JitConfig {
     fn default() -> Self {
         Self {
