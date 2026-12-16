@@ -479,6 +479,7 @@ name = "fear_binary"
 version = "0.0.0"
 dependencies = [
  "bincode",
+ "clap",
  "serde",
  "zstd",
 ]
@@ -557,6 +558,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "fear_text"
+version = "0.0.0"
+dependencies = [
+ "fear",
+]
+
+[[package]]
 name = "fear_tools"
 version = "0.0.0"
 dependencies = [
@@ -568,6 +576,7 @@ dependencies = [
  "fear_compiler_api",
  "fear_exprtree",
  "fear_link",
+ "fear_text",
  "log",
  "pretty_env_logger",
  "target-lexicon",

@@ -1,12 +1,17 @@
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
+use clap::ValueEnum;
 
-const MAGIC: &[u8; 4] = b"FEAR";
+pub const MAGIC: &[u8; 4] = b"FEAR";
 const FORMAT_VERSION: u16 = 1;
 
+pub const fn format_version() -> u16 {
+    FORMAT_VERSION
+}
+
 #[repr(u8)]
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, ValueEnum)]
 pub enum Compression {
     None = 0,
     #[default]

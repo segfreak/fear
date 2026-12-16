@@ -1,28 +1,37 @@
 use clap::*;
 use fear::prelude::*;
-use fear_tools::styles;
+use fear_tools::{read_module, styles};
 use std::path::PathBuf;
+
 
 #[derive(Parser, Debug)]
 #[command(
-    name = "fearopt",
+    name = "fear-link",
     author,
     version,
-    about = "Fear binary-module linker",
+    about = "FEAR module linker",
+    long_about = "Links one or more FEAR modules (.fbm or .ftm) together, resolving \
+                  cross-module symbol references into a single combined FEAR binary module (.fbm).",
     styles = styles(),
     propagate_version = true,
     arg_required_else_help = true,
 )]
 struct Cli {
-    #[arg(help = "Input Fear Binary IR modules (.bin)")]
+    /// Input FEAR modules (.fbm or .ftm).
+    ///
+    /// Paths to one or more binary or textual FEAR IR modules to link together.
+    /// Modules are linked in the order specified on the command line.
+    #[arg(value_name = "FILES", required = true)]
     input: Vec<PathBuf>,
 
-    #[arg(
-        short = 'o',
-        help = "Output file path (defaults to stdout for text, file for objects)"
-    )]
+    /// Output FEAR binary module (.fbm).
+    ///
+    /// Specifies the destination file path. If omitted, defaults to the first
+    /// input filename with its extension replaced by `.fbm`.
+    #[arg(short = 'o', long = "output", value_name = "FILE")]
     output_path: Option<PathBuf>,
 }
+
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     pretty_env_logger::init();
@@ -31,20 +40,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut modules = Vec::new();
     for path in &cli.input {
-        let m = fear_binary::load_from_file::<Module>(path).map_err(|e| {
-            format!(
-                "failed to load module file '{}': {}",
-                path.to_string_lossy(),
-                e
-            )
-        })?;
-        modules.push(m);
+        let module = read_module(path)?;
+        modules.push(module);
     }
 
     let out_path = cli
         .output_path
         .clone()
-        .unwrap_or_else(|| cli.input[0].with_extension("bin"));
+        .unwrap_or_else(|| cli.input[0].with_extension("fbm"));
 
     let output_module_name = out_path
         .file_stem()

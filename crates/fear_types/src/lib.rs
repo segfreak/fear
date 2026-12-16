@@ -189,6 +189,7 @@ impl TryFrom<&str> for Linkage {
             "external" => Ok(Self::External),
             "internal" => Ok(Self::Internal),
             "weak" => Ok(Self::Weak),
+            "default" => Ok(Self::default()),
             _ => Err(format!("Unknown linkage type: '{value}'")),
         }
     }
@@ -221,6 +222,7 @@ impl TryFrom<&str> for CallingConvention {
             "c" => Ok(Self::C),
             "sysv" => Ok(Self::SystemV),
             "msabi" => Ok(Self::MicrosoftAbi),
+            "default" => Ok(Self::default()),
             _ => Err(format!("Unknown calling convention: '{value}'")),
         }
     }
@@ -234,13 +236,13 @@ pub enum IntCmp {
     Eq,
     #[display("ne")]
     Ne,
-    #[display("lt")]
+    #[display("slt")]
     Lt,
-    #[display("le")]
+    #[display("sle")]
     Le,
-    #[display("gt")]
+    #[display("sgt")]
     Gt,
-    #[display("ge")]
+    #[display("sge")]
     Ge,
     #[display("ult")]
     ULt,
@@ -259,10 +261,10 @@ impl TryFrom<&str> for IntCmp {
         match value {
             "eq" => Ok(Self::Eq),
             "ne" => Ok(Self::Ne),
-            "lt" => Ok(Self::Lt),
-            "le" => Ok(Self::Le),
-            "gt" => Ok(Self::Gt),
-            "ge" => Ok(Self::Ge),
+            "slt" => Ok(Self::Lt),
+            "sle" => Ok(Self::Le),
+            "sgt" => Ok(Self::Gt),
+            "sge" => Ok(Self::Ge),
             "ult" => Ok(Self::ULt),
             "ule" => Ok(Self::ULe),
             "ugt" => Ok(Self::UGt),
@@ -384,3 +386,26 @@ impl TryFrom<&str> for CastKind {
         }
     }
 }
+
+macro_rules! impl_from_str {
+    ($($ty:ty),* $(,)?) => {
+        $(
+            impl std::str::FromStr for $ty {
+                type Err = String;
+
+                fn from_str(s: &str) -> Result<Self, Self::Err> {
+                    Self::try_from(s)
+                }
+            }
+        )*
+    };
+}
+
+impl_from_str!(
+    Type,
+    Linkage,
+    CallingConvention,
+    IntCmp,
+    FloatCmp,
+    CastKind,
+);

@@ -1,0 +1,1227 @@
+use fear::prelude::*;
+use std::{
+    collections::{HashMap, HashSet}, fmt::{self, Write as _}, fs::File, io::{self, BufReader, BufWriter, Read, Write}, path::Path, str::FromStr,
+};
+
+macro_rules! w {
+    ($o:expr, $($a:tt)*) => { write!($o, $($a)*).unwrap() };
+}
+
+fn sig_params(sig: &FunctionSignature) -> Vec<Type> {
+    sig.params.clone()
+}
+
+fn sig_ret(sig: &FunctionSignature) -> Type {
+    sig.returns
+}
+
+fn make_sig(params: Vec<Type>, ret: Type) -> FunctionSignature {
+    FunctionSignature::new(params, ret)
+}
+#[derive(Debug)]
+pub struct ParseError {
+    pub line: usize,
+    pub msg: String,
+}
+
+impl fmt::Display for ParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "line {}: {}", self.line, self.msg)
+    }
+}
+
+impl std::error::Error for ParseError {}
+
+type R<T> = Result<T, ParseError>;
+
+fn escape(s: &str) -> String {
+    let mut o = String::new();
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '\n' => o.push_str("\\n"),
+            '\r' => o.push_str("\\r"),
+            '\t' => o.push_str("\\t"),
+            c if (c as u32) < 0x20 => w!(o, "\\x{:02x}", c as u32),
+            c => o.push(c),
+        }
+    }
+    o
+}
+
+fn sym(name: &str) -> String {
+    let plain = !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$'));
+    if plain {
+        format!("@{name}")
+    } else {
+        format!("@\"{}\"", escape(name))
+    }
+}
+
+struct Names {
+    funcs: HashMap<FuncId, String>,
+    globals: HashMap<GlobalId, String>,
+}
+
+fn vlist(vs: &[ValueId]) -> String {
+    vs.iter()
+        .map(|v| format!("%{v}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn target(b: BlockId, args: &[ValueId]) -> String {
+    if args.is_empty() {
+        format!("bb{b}")
+    } else {
+        format!("bb{b}({})", vlist(args))
+    }
+}
+
+fn binop_name(kind: &InstKind) -> Option<&'static str> {
+    use InstKind::*;
+    Some(match kind {
+        Add => "add",
+        Sub => "sub",
+        Mul => "mul",
+        Div { signed: true } => "sdiv",
+        Div { signed: false } => "udiv",
+        Rem { signed: true } => "srem",
+        Rem { signed: false } => "urem",
+        FAdd => "fadd",
+        FSub => "fsub",
+        FMul => "fmul",
+        FDiv => "fdiv",
+        FRem => "frem",
+        And => "and",
+        Or => "or",
+        Xor => "xor",
+        LShl => "shl",
+        LShr => "lshr",
+        AShr => "ashr",
+        _ => return None,
+    })
+}
+
+fn unop_name(kind: &InstKind) -> Option<&'static str> {
+    use InstKind::*;
+    Some(match kind {
+        Neg => "neg",
+        FNeg => "fneg",
+        Not => "not",
+        _ => return None,
+    })
+}
+
+fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
+    use InstKind::*;
+
+    w!(o, "  ");
+    let res_ty = inst
+        .result
+        .map(|r| def.get_type_of(r))
+        .unwrap_or(Type::Void);
+
+    if let Some(r) = inst.result {
+        w!(o, "%{r} = ");
+    }
+
+    let ops = &inst.operands;
+
+    if let Some(n) = binop_name(&inst.kind) {
+        w!(o, "{n} {res_ty} {}", vlist(ops));
+        o.push('\n');
+        return;
+    }
+    if let Some(n) = unop_name(&inst.kind) {
+        w!(o, "{n} {res_ty} {}", vlist(ops));
+        o.push('\n');
+        return;
+    }
+
+    match &inst.kind {
+        IConst(v) => w!(o, "iconst {res_ty} {v}"),
+        FConst(b) => w!(o, "fconst {res_ty} {b:#018x}"),
+        Undef => w!(o, "undef {res_ty}"),
+        Cmp(k) => w!(o, "cmp {k} {}", vlist(ops)),
+        FCmp(k) => w!(o, "fcmp {k} {}", vlist(ops)),
+        Alloca(t) => w!(o, "alloca {t}"),
+        NAlloca(t, n) => w!(o, "nalloca {t}, {n}"),
+        Load { volatile } => {
+            let m = if *volatile { "load.volatile" } else { "load" };
+            w!(o, "{m} {res_ty} {}", vlist(ops));
+        }
+        Store { volatile } => {
+            let m = if *volatile { "store.volatile" } else { "store" };
+            w!(o, "{m} {}", vlist(ops));
+        }
+        PtrOffset => w!(o, "ptroffset {}", vlist(ops)),
+        ElementPtr(t) => w!(o, "elementptr {t} {}", vlist(ops)),
+        Call(id) => {
+            let name = names
+                .funcs
+                .get(id)
+                .cloned()
+                .unwrap_or_else(|| format!("@\"#{id}\""));
+            w!(o, "call {res_ty} {name}({})", vlist(ops));
+        }
+        Cast(k) => w!(o, "cast {k} {res_ty} {}", vlist(ops)),
+        Select => w!(o, "select {res_ty} {}", vlist(ops)),
+        GlobalAddr(g) => {
+            let name = names
+                .globals
+                .get(g)
+                .cloned()
+                .unwrap_or_else(|| format!("@\"#{g}\""));
+            w!(o, "globaddr {name}");
+        }
+        Jump(b) => w!(o, "br {}", target(*b, ops)),
+        JumpIf {
+            then_block,
+            else_block,
+        } => {
+            let (c, t, e) = def.get_jumpif_params(inst).expect("jumpif");
+            w!(
+                o,
+                "condbr %{c}, {}, {}",
+                target(*then_block, t),
+                target(*else_block, e)
+            );
+        }
+        Ret => {
+            if ops.is_empty() {
+                w!(o, "ret");
+            } else {
+                w!(o, "ret {}", vlist(ops));
+            }
+        }
+        _ => unreachable!("binary/unary handled above"),
+    }
+    o.push('\n');
+}
+
+fn print_def(o: &mut String, def: &FunctionDef, names: &Names) {
+    let mut order = def.compute_rpo();
+    let seen: HashSet<BlockId> = order.iter().copied().collect();
+    let mut rest: Vec<BlockId> = def
+        .get_block_ids()
+        .into_iter()
+        .filter(|b| !seen.contains(b))
+        .collect();
+    rest.sort();
+    order.extend(rest);
+
+    for bid in order {
+        let block = def.get_block(bid).unwrap();
+
+        w!(o, "bb{bid}");
+        let params = block.get_params();
+        if !params.is_empty() {
+            let ps = params
+                .iter()
+                .map(|p| format!("%{p}: {}", def.get_type_of(*p)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            w!(o, "({ps})");
+        }
+        o.push_str(":\n");
+
+        for inst_id in block.get_insts() {
+            if let Some(inst) = def.get_inst(*inst_id) {
+                print_inst(o, def, names, inst);
+            }
+        }
+
+        if let Some(t) = *block.get_terminator() {
+            if !block.get_insts().contains(&t) {
+                if let Some(inst) = def.get_inst(t) {
+                    print_inst(o, def, names, inst);
+                }
+            }
+        }
+    }
+}
+
+pub fn print_module(m: &Module) -> String {
+    let mut o = String::new();
+
+    w!(o, "module \"{}\"\n\n", escape(&m.name));
+
+    let names = Names {
+        funcs: m
+            .functions
+            .iter()
+            .map(|(id, f)| (*id, sym(&f.name)))
+            .collect(),
+        globals: m
+            .globals
+            .iter()
+            .map(|(id, g)| (*id, sym(&g.symbol)))
+            .collect(),
+    };
+
+    // Globals
+    let mut gids: Vec<_> = m.globals.keys().copied().collect();
+    gids.sort();
+
+    for id in gids {
+        let g = &m.globals[&id];
+
+        w!(o, "global {} {}", sym(&g.symbol), g.linkage);
+
+        if g.writable {
+            w!(o, " writable");
+        }
+
+        if g.tls {
+            w!(o, " tls");
+        }
+
+        w!(o, " align {} size {}", g.align, g.size);
+
+        match &g.value {
+            None => {}
+            Some(GlobalInitializer::Bytes(bytes)) => {
+                let hex = bytes
+                    .iter()
+                    .map(|b| format!("{b:02x}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+
+                w!(o, " = bytes [{hex}]");
+            }
+            Some(GlobalInitializer::CString(s)) => {
+                w!(o, " = cstring \"{}\"", escape(s));
+            }
+        }
+
+        o.push('\n');
+    }
+
+    if !m.globals.is_empty() {
+        o.push('\n');
+    }
+
+    // Functions
+    let mut fids: Vec<_> = m.functions.keys().copied().collect();
+    fids.sort();
+
+    for id in fids {
+        let f = &m.functions[&id];
+
+        let params = f
+            .signature
+            .params
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+
+        let is_definition = f.get_definition().is_some();
+        let kw = if is_definition { "define" } else { "declare" };
+
+        w!(
+            o,
+            "{kw} {}({params}) -> {}",
+            sym(&f.name),
+            f.signature.returns,
+        );
+
+        // Print only non-default attributes.
+        let mut attrs = Vec::new();
+
+        if f.linkage != Linkage::default() {
+            attrs.push(format!("linkage({})", f.linkage));
+        }
+
+        if f.calling_convention != CallingConvention::default() {
+            attrs.push(format!("callconv({})", f.calling_convention));
+        }
+
+        if !attrs.is_empty() {
+            w!(o, " [{}]", attrs.join(", "));
+        }
+
+        // Function body
+        if let Some(def) = f.get_definition() {
+            o.push_str(" {\n");
+            print_def(&mut o, def, &names);
+            o.push_str("}\n\n");
+        } else {
+            o.push_str("\n\n");
+        }
+    }
+
+    o
+}
+
+// ---------------------------------------------------------------------------
+// Tokenizer
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq)]
+enum Tok {
+    Word(String),
+    Str(String),
+    P(char),
+}
+
+fn is_word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$' | '%' | '-' | '+' | '#' | '>')
+}
+
+fn read_string(it: &mut std::iter::Peekable<std::str::Chars<'_>>, ln: usize) -> R<String> {
+    let err = |m: &str| ParseError {
+        line: ln,
+        msg: m.to_string(),
+    };
+    let mut s = String::new();
+    loop {
+        match it.next() {
+            None => return Err(err("unterminated string")),
+            Some('"') => return Ok(s),
+            Some('\\') => match it.next() {
+                Some('n') => s.push('\n'),
+                Some('r') => s.push('\r'),
+                Some('t') => s.push('\t'),
+                Some('"') => s.push('"'),
+                Some('\\') => s.push('\\'),
+                Some('x') => {
+                    let h: String = [it.next(), it.next()].into_iter().flatten().collect();
+                    let v = u8::from_str_radix(&h, 16).map_err(|_| err("bad \\x escape"))?;
+                    s.push(v as char);
+                }
+                _ => return Err(err("bad escape")),
+            },
+            Some(c) => s.push(c),
+        }
+    }
+}
+
+fn tokenize(line: &str, ln: usize) -> R<Vec<Tok>> {
+    let mut toks = Vec::new();
+    let mut it = line.chars().peekable();
+
+    while let Some(&c) = it.peek() {
+        if c.is_whitespace() {
+            it.next();
+        } else if c == ';' {
+            break;
+        } else if c == '"' {
+            it.next();
+            toks.push(Tok::Str(read_string(&mut it, ln)?));
+        } else if c == '@' {
+            it.next();
+            if it.peek() == Some(&'"') {
+                it.next();
+                let s = read_string(&mut it, ln)?;
+                toks.push(Tok::Word(format!("@{s}")));
+            } else {
+                let mut s = String::from("@");
+                while let Some(&c) = it.peek() {
+                    if is_word_char(c) {
+                        s.push(c);
+                        it.next();
+                    } else {
+                        break;
+                    }
+                }
+                toks.push(Tok::Word(s));
+            }
+        } else if is_word_char(c) {
+            let mut s = String::new();
+            while let Some(&c) = it.peek() {
+                if is_word_char(c) {
+                    s.push(c);
+                    it.next();
+                } else {
+                    break;
+                }
+            }
+            toks.push(Tok::Word(s));
+        } else if matches!(c, '(' | ')' | ',' | ':' | '=' | '{' | '}' | '[' | ']') {
+            toks.push(Tok::P(c));
+            it.next();
+        } else {
+            return Err(ParseError {
+                line: ln,
+                msg: format!("unexpected character `{c}`"),
+            });
+        }
+    }
+
+    Ok(toks)
+}
+
+// ---------------------------------------------------------------------------
+// Cursor
+// ---------------------------------------------------------------------------
+
+struct Cur<'a> {
+    t: &'a [Tok],
+    p: usize,
+    ln: usize,
+}
+
+impl<'a> Cur<'a> {
+    fn err<T>(&self, m: impl Into<String>) -> R<T> {
+        Err(ParseError {
+            line: self.ln,
+            msg: m.into(),
+        })
+    }
+
+    fn peek(&self) -> Option<&Tok> {
+        self.t.get(self.p)
+    }
+
+    fn done(&self) -> bool {
+        self.p >= self.t.len()
+    }
+
+    fn word(&mut self) -> R<String> {
+        match self.t.get(self.p) {
+            Some(Tok::Word(w)) => {
+                self.p += 1;
+                Ok(w.clone())
+            }
+            other => self.err(format!("expected word, found {other:?}")),
+        }
+    }
+
+    fn string(&mut self) -> R<String> {
+        match self.t.get(self.p) {
+            Some(Tok::Str(s)) => {
+                self.p += 1;
+                Ok(s.clone())
+            }
+            other => self.err(format!("expected string, found {other:?}")),
+        }
+    }
+
+    fn eat(&mut self, c: char) -> bool {
+        if self.peek() == Some(&Tok::P(c)) {
+            self.p += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn expect(&mut self, c: char) -> R<()> {
+        if self.eat(c) {
+            Ok(())
+        } else {
+            self.err(format!("expected `{c}`, found {:?}", self.peek()))
+        }
+    }
+
+    fn expect_word(&mut self, w: &str) -> R<()> {
+        let got = self.word()?;
+        if got == w {
+            Ok(())
+        } else {
+            self.err(format!("expected `{w}`, found `{got}`"))
+        }
+    }
+
+    fn val<T: FromStr>(&mut self, what: &str) -> R<T> {
+        let w = self.word()?;
+        match w.parse::<T>() {
+            Ok(v) => Ok(v),
+            Err(_) => self.err(format!("invalid {what} `{w}`")),
+        }
+    }
+
+    fn int<T: TryFrom<i128>>(&mut self, what: &str) -> R<T> {
+        let w = self.word()?;
+        match parse_int(&w).and_then(|v| T::try_from(v).ok()) {
+            Some(v) => Ok(v),
+            None => self.err(format!("invalid {what} `{w}`")),
+        }
+    }
+
+    fn symbol(&mut self) -> R<String> {
+        let w = self.word()?;
+        match w.strip_prefix('@') {
+            Some(s) => Ok(s.to_string()),
+            None => self.err(format!("expected @symbol, found `{w}`")),
+        }
+    }
+}
+
+fn parse_int(s: &str) -> Option<i128> {
+    let (neg, rest) = match s.strip_prefix('-') {
+        Some(r) => (true, r),
+        None => (false, s.strip_prefix('+').unwrap_or(s)),
+    };
+    let v = if let Some(h) = rest.strip_prefix("0x") {
+        i128::from_str_radix(h, 16).ok()?
+    } else {
+        rest.parse::<i128>().ok()?
+    };
+    Some(if neg { -v } else { v })
+}
+
+// ---------------------------------------------------------------------------
+// Module parser
+// ---------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Symbols {
+    funcs: HashMap<String, FuncId>,
+    globals: HashMap<String, GlobalId>,
+}
+
+struct Body {
+    func: FuncId,
+    start: usize, // index into lines, first body line
+    end: usize,   // exclusive
+}
+
+type Line = (usize, Vec<Tok>);
+
+fn parse_function_attrs(
+    c: &mut Cur,
+) -> R<(Linkage, CallingConvention)> {
+    let mut linkage = Linkage::External;
+    let mut callconv = CallingConvention::C;
+
+    let mut seen_linkage = false;
+    let mut seen_callconv = false;
+
+    if !c.eat('[') {
+        return Ok((linkage, callconv));
+    }
+
+    if c.eat(']') {
+        return Ok((linkage, callconv));
+    }
+
+    loop {
+        let attr = c.word()?;
+        c.expect('(')?;
+
+        match attr.as_str() {
+            "linkage" => {
+                if seen_linkage {
+                    return c.err("duplicate linkage attribute");
+                }
+
+                linkage = c.val("linkage")?;
+                seen_linkage = true;
+            }
+
+            "callconv" => {
+                if seen_callconv {
+                    return c.err("duplicate callconv attribute");
+                }
+
+                callconv = c.val("calling convention")?;
+                seen_callconv = true;
+            }
+
+            _ => return c.err(format!("unknown function attribute `{attr}`")),
+        }
+
+        c.expect(')')?;
+
+        if c.eat(']') {
+            break;
+        }
+
+        c.expect(',')?;
+    }
+
+    Ok((linkage, callconv))
+}
+
+pub fn parse_module(src: &str) -> R<Module> {
+    let mut lines: Vec<Line> = Vec::new();
+    for (i, l) in src.lines().enumerate() {
+        let toks = tokenize(l, i + 1)?;
+        if !toks.is_empty() {
+            lines.push((i + 1, toks));
+        }
+    }
+
+    let mut module = Module::new("");
+    let mut syms = Symbols::default();
+    let mut bodies: Vec<Body> = Vec::new();
+
+    let mut i = 0;
+    while i < lines.len() {
+        let (ln, toks) = &lines[i];
+        let mut c = Cur {
+            t: toks,
+            p: 0,
+            ln: *ln,
+        };
+        let kw = c.word()?;
+
+        match kw.as_str() {
+            "module" => {
+                module.name = c.string()?;
+            }
+            "global" => {
+                let (g, name) = parse_global(&mut c)?;
+                let id = module.add_global(g);
+                syms.globals.insert(name, id);
+            }
+            "declare" | "define" => {
+                let name = c.symbol()?;
+                c.expect('(')?;
+                let mut params = Vec::new();
+                if !c.eat(')') {
+                    loop {
+                        params.push(c.val::<Type>("type")?);
+                        if c.eat(',') {
+                            continue;
+                        }
+                        c.expect(')')?;
+                        break;
+                    }
+                }
+                c.expect_word("->")?;
+                let ret: Type = c.val("type")?;
+                let (linkage, cc) = parse_function_attrs(&mut c)?;
+
+                let id = module.declare_function(&name, make_sig(params, ret), linkage, cc);
+                syms.funcs.insert(name, id);
+
+                if kw == "define" {
+                    c.expect('{')?;
+                    let start = i + 1;
+                    let mut j = start;
+                    while j < lines.len() && lines[j].1 != [Tok::P('}')] {
+                        j += 1;
+                    }
+                    if j >= lines.len() {
+                        return c.err("unterminated function body");
+                    }
+                    bodies.push(Body {
+                        func: id,
+                        start,
+                        end: j,
+                    });
+                    i = j;
+                }
+            }
+            other => return c.err(format!("unexpected `{other}` at top level")),
+        }
+        i += 1;
+    }
+
+    for b in bodies {
+        let def = parse_body(&lines[b.start..b.end], &syms)?;
+        module
+            .define_function(b.func, def)
+            .map_err(|m| ParseError {
+                line: lines[b.start.saturating_sub(1)].0,
+                msg: m,
+            })?;
+    }
+
+    Ok(module)
+}
+
+fn parse_global(c: &mut Cur) -> R<(Global, String)> {
+    let name = c.symbol()?;
+    let mut linkage: Option<Linkage> = None;
+    let (mut writable, mut tls) = (false, false);
+    let (mut align, mut size) = (1usize, 0usize);
+
+    while !c.done() && c.peek() != Some(&Tok::P('=')) {
+        let w = c.word()?;
+        match w.as_str() {
+            "writable" => writable = true,
+            "tls" => tls = true,
+            "align" => align = c.int("align")?,
+            "size" => size = c.int("size")?,
+            _ => match w.parse::<Linkage>() {
+                Ok(l) => linkage = Some(l),
+                Err(_) => return c.err(format!("unknown global attribute `{w}`")),
+            },
+        }
+    }
+
+    let Some(linkage) = linkage else {
+        return c.err("global needs linkage");
+    };
+
+    let value = if c.eat('=') {
+        match c.word()?.as_str() {
+            "bytes" => {
+                c.expect('[')?;
+                let mut bytes = Vec::new();
+                while !c.eat(']') {
+                    let h = c.word()?;
+                    match u8::from_str_radix(&h, 16) {
+                        Ok(b) => bytes.push(b),
+                        Err(_) => return c.err(format!("bad byte `{h}`")),
+                    }
+                }
+                Some(GlobalInitializer::Bytes(bytes))
+            }
+            "cstring" => Some(GlobalInitializer::CString(c.string()?)),
+            other => return c.err(format!("unknown initializer `{other}`")),
+        }
+    } else {
+        None
+    };
+
+    Ok((
+        Global {
+            size,
+            align,
+            symbol: name.clone(),
+            linkage,
+            writable,
+            tls,
+            value,
+        },
+        name,
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Function body parser
+// ---------------------------------------------------------------------------
+
+struct Ctx<'a> {
+    syms: &'a Symbols,
+    vals: HashMap<String, ValueId>,
+    blocks: HashMap<String, BlockId>,
+}
+
+impl Ctx<'_> {
+    fn value(&self, c: &mut Cur) -> R<ValueId> {
+        let w = c.word()?;
+        match self.vals.get(&w) {
+            Some(v) => Ok(*v),
+            None => c.err(format!("undefined value `{w}`")),
+        }
+    }
+
+    fn block(&self, c: &mut Cur) -> R<BlockId> {
+        let w = c.word()?;
+        match self.blocks.get(&w) {
+            Some(b) => Ok(*b),
+            None => c.err(format!("undefined block `{w}`")),
+        }
+    }
+
+    fn args(&self, c: &mut Cur) -> R<Vec<ValueId>> {
+        c.expect('(')?;
+        let mut v = Vec::new();
+        if c.eat(')') {
+            return Ok(v);
+        }
+        loop {
+            v.push(self.value(c)?);
+            if c.eat(',') {
+                continue;
+            }
+            c.expect(')')?;
+            return Ok(v);
+        }
+    }
+
+    fn target(&self, c: &mut Cur) -> R<(BlockId, Vec<ValueId>)> {
+        let b = self.block(c)?;
+        let args = if c.peek() == Some(&Tok::P('(')) {
+            self.args(c)?
+        } else {
+            Vec::new()
+        };
+        Ok((b, args))
+    }
+}
+
+fn is_block_header(toks: &[Tok]) -> bool {
+    matches!(toks.first(), Some(Tok::Word(w)) if w.starts_with("bb"))
+        && toks.last() == Some(&Tok::P(':'))
+}
+
+fn parse_body(lines: &[Line], syms: &Symbols) -> R<FunctionDef> {
+    let mut def = FunctionDef::new();
+    let mut ctx = Ctx {
+        syms,
+        vals: HashMap::new(),
+        blocks: HashMap::new(),
+    };
+
+    // pass 1: blocks and their params
+    let mut first = true;
+    for (ln, toks) in lines.iter().filter(|(_, t)| is_block_header(t)) {
+        let mut c = Cur {
+            t: toks,
+            p: 0,
+            ln: *ln,
+        };
+        let name = c.word()?;
+
+        let bid = if first {
+            first = false;
+            def.get_entry()
+        } else {
+            def.create_block()
+        };
+        if ctx.blocks.insert(name.clone(), bid).is_some() {
+            return c.err(format!("duplicate block `{name}`"));
+        }
+
+        if c.eat('(') {
+            loop {
+                let pname = c.word()?;
+                c.expect(':')?;
+                let ty: Type = c.val("type")?;
+                let v = def.add_block_param(bid, ty);
+                ctx.vals.insert(pname, v);
+                if c.eat(',') {
+                    continue;
+                }
+                c.expect(')')?;
+                break;
+            }
+        }
+        c.expect(':')?;
+    }
+
+    if first {
+        let ln = lines.first().map(|l| l.0).unwrap_or(0);
+        return Err(ParseError {
+            line: ln,
+            msg: "function body has no blocks".into(),
+        });
+    }
+
+    // pass 2: instructions
+    let mut cur_block: Option<BlockId> = None;
+    for (ln, toks) in lines {
+        if is_block_header(toks) {
+            let Tok::Word(name) = &toks[0] else {
+                unreachable!()
+            };
+            cur_block = Some(ctx.blocks[name]);
+            continue;
+        }
+        let mut c = Cur {
+            t: toks,
+            p: 0,
+            ln: *ln,
+        };
+        let Some(blk) = cur_block else {
+            return c.err("instruction outside of a block");
+        };
+
+        // optional `%x =`
+        let mut res_name = None;
+        if let (Some(Tok::Word(w)), Some(Tok::P('='))) = (toks.first(), toks.get(1)) {
+            if w.starts_with('%') {
+                res_name = Some(w.clone());
+                c.p = 2;
+            }
+        }
+
+        let v = parse_inst(&mut def, blk, &mut c, &ctx)?;
+
+        if !c.done() {
+            return c.err(format!("trailing tokens: {:?}", &toks[c.p..]));
+        }
+
+        if let Some(name) = res_name {
+            if v == ValueId::MAX {
+                return c.err("instruction does not produce a value");
+            }
+            if ctx.vals.insert(name.clone(), v).is_some() {
+                return c.err(format!("value `{name}` defined twice"));
+            }
+        }
+    }
+
+    Ok(def)
+}
+
+fn parse_inst(def: &mut FunctionDef, blk: BlockId, c: &mut Cur, ctx: &Ctx) -> R<ValueId> {
+    let m = c.word()?;
+
+    macro_rules! binop {
+        ($f:ident) => {{
+            let ty: Type = c.val("type")?;
+            let a = ctx.value(c)?;
+            c.expect(',')?;
+            let b = ctx.value(c)?;
+            def.$f(blk, ty, a, b)
+        }};
+        ($f:ident, $signed:expr) => {{
+            let ty: Type = c.val("type")?;
+            let a = ctx.value(c)?;
+            c.expect(',')?;
+            let b = ctx.value(c)?;
+            def.$f(blk, $signed, ty, a, b)
+        }};
+    }
+    macro_rules! unop {
+        ($f:ident) => {{
+            let ty: Type = c.val("type")?;
+            let a = ctx.value(c)?;
+            def.$f(blk, ty, a)
+        }};
+    }
+
+    let v = match m.as_str() {
+        "iconst" => {
+            let ty: Type = c.val("type")?;
+            let v: i64 = c.int("integer")?;
+            def.make_int_const(blk, ty, v)
+        }
+        "fconst" => {
+            let ty: Type = c.val("type")?;
+            let bits: u64 = c.int("float bits")?;
+            def.make_float_const_from_bits(blk, ty, bits)
+        }
+        "undef" => {
+            let ty: Type = c.val("type")?;
+            def.make_undef(blk, ty)
+        }
+
+        "add" => binop!(make_int_add),
+        "sub" => binop!(make_int_sub),
+        "mul" => binop!(make_int_mul),
+        "sdiv" => binop!(make_int_div, true),
+        "udiv" => binop!(make_int_div, false),
+        "srem" => binop!(make_int_rem, true),
+        "urem" => binop!(make_int_rem, false),
+        "neg" => unop!(make_int_neg),
+
+        "fadd" => binop!(make_float_add),
+        "fsub" => binop!(make_float_sub),
+        "fmul" => binop!(make_float_mul),
+        "fdiv" => binop!(make_float_div),
+        "frem" => binop!(make_float_rem),
+        "fneg" => unop!(make_float_neg),
+
+        "and" => binop!(make_bitand),
+        "or" => binop!(make_bitor),
+        "xor" => binop!(make_bitxor),
+        "not" => unop!(make_bitnot),
+        "shl" => binop!(make_lshl),
+        "lshr" => binop!(make_lshr),
+        "ashr" => binop!(make_ashr),
+
+        "cmp" => {
+            let k: IntCmp = c.val("int comparison")?;
+            let a = ctx.value(c)?;
+            c.expect(',')?;
+            let b = ctx.value(c)?;
+            def.make_int_cmp(blk, k, a, b)
+        }
+        "fcmp" => {
+            let k: FloatCmp = c.val("float comparison")?;
+            let a = ctx.value(c)?;
+            c.expect(',')?;
+            let b = ctx.value(c)?;
+            def.make_float_cmp(blk, k, a, b)
+        }
+
+        "alloca" => {
+            let ty: Type = c.val("type")?;
+            def.make_alloca(blk, ty)
+        }
+        "nalloca" => {
+            let ty: Type = c.val("type")?;
+            c.expect(',')?;
+            let n: usize = c.int("length")?;
+            def.make_nalloca(blk, ty, n)
+        }
+        "load" | "load.volatile" => {
+            let ty: Type = c.val("type")?;
+            let p = ctx.value(c)?;
+            def.make_load(blk, m == "load.volatile", ty, p)
+        }
+        "store" | "store.volatile" => {
+            let p = ctx.value(c)?;
+            c.expect(',')?;
+            let v = ctx.value(c)?;
+            def.make_store(blk, m == "store.volatile", p, v)
+        }
+        "ptroffset" => {
+            let b = ctx.value(c)?;
+            c.expect(',')?;
+            let o = ctx.value(c)?;
+            def.make_ptr_offset(blk, b, o)
+        }
+        "elementptr" => {
+            let ty: Type = c.val("type")?;
+            let b = ctx.value(c)?;
+            c.expect(',')?;
+            let o = ctx.value(c)?;
+            def.make_element_ptr(blk, ty, b, o)
+        }
+
+        "cast" => {
+            let k: CastKind = c.val("cast kind")?;
+            let ty: Type = c.val("type")?;
+            let v = ctx.value(c)?;
+            def.make_cast(blk, k, ty, v)
+        }
+        "select" => {
+            let ty: Type = c.val("type")?;
+            let cond = ctx.value(c)?;
+            c.expect(',')?;
+            let a = ctx.value(c)?;
+            c.expect(',')?;
+            let b = ctx.value(c)?;
+            def.make_select(blk, ty, cond, a, b)
+        }
+        "globaddr" => {
+            let name = c.symbol()?;
+            let Some(&g) = ctx.syms.globals.get(&name) else {
+                return c.err(format!("unknown global `@{name}`"));
+            };
+            def.make_global_addr(blk, g)
+        }
+        "call" => {
+            let ty: Type = c.val("type")?;
+            let name = c.symbol()?;
+            let Some(&f) = ctx.syms.funcs.get(&name) else {
+                return c.err(format!("unknown function `@{name}`"));
+            };
+            let args = ctx.args(c)?;
+            def.make_call(blk, ty, f, args)
+        }
+
+        "br" => {
+            let (t, args) = ctx.target(c)?;
+            def.make_jump(blk, t, args);
+            ValueId::MAX
+        }
+        "condbr" => {
+            let cond = ctx.value(c)?;
+            c.expect(',')?;
+            let (tb, ta) = ctx.target(c)?;
+            c.expect(',')?;
+            let (eb, ea) = ctx.target(c)?;
+            def.make_jumpif(blk, cond, tb, ta, eb, ea);
+            ValueId::MAX
+        }
+        "ret" => {
+            let v = if c.done() { None } else { Some(ctx.value(c)?) };
+            def.make_ret(blk, v);
+            ValueId::MAX
+        }
+
+        other => return c.err(format!("unknown instruction `{other}`")),
+    };
+
+    Ok(v)
+}
+
+/// Writes a module in FEAR textual IR format.
+pub fn write<W: Write>(value: &Module, mut writer: W) -> io::Result<()> {
+    let text = print_module(value);
+    writer.write_all(text.as_bytes())
+}
+
+/// Reads a module from FEAR textual IR format.
+pub fn read<R: Read>(mut reader: R) -> io::Result<Module> {
+    let mut src = String::new();
+    reader.read_to_string(&mut src)?;
+
+    parse_module(&src).map_err(|e| {
+        io::Error::new(io::ErrorKind::InvalidData, e)
+    })
+}
+
+pub fn write_to_file(
+    value: &Module,
+    path: &Path,
+) -> io::Result<()> {
+    let file = File::create(path)?;
+    let writer = BufWriter::new(file);
+    write(value, writer)
+}
+
+pub fn load_from_file(path: &Path) -> io::Result<Module> {
+    let file = File::open(path)?;
+    let reader = BufReader::new(file);
+    read(reader)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_loop() {
+        let src = r#"
+module "t"
+
+declare @helper(i64) -> i64 [linkage(default), callconv(default)]
+declare @voidhelper() -> void
+
+define @f(i64) -> i64 [linkage(default), callconv(default)] {
+bb0(%0: i64):
+  %1 = iconst i64 0
+  br bb1(%1)
+bb1(%2: i64):
+  %3 = cmp slt %2, %0
+  condbr %3, bb2(%2), bb3(%2)
+bb2(%4: i64):
+  %5 = call i64 @helper(%4)
+  call void @voidhelper()
+  br bb1(%5)
+bb3(%6: i64):
+  ret %6
+}
+"#;
+        let m = parse_module(src).unwrap();
+        println!("{}", print_module(&m));
+        m.verify().unwrap();
+    }
+
+    #[test]
+    fn value_names() {
+        let src = r#"
+module "t"
+
+define @test(i64) -> i64 {
+bb0(%arg: i64):
+    %zero = iconst i64 0
+    %sum = add i64 %arg, %zero
+    ret %sum
+}
+"#;
+        let m = parse_module(src).unwrap();
+        println!("{}", print_module(&m));
+        m.verify().unwrap();
+    }
+
+    #[test]
+    fn puts_hello_world() {
+        let src = r#"
+module "hello_world"
+
+declare @puts(ptr) -> i32
+
+global @.message internal align 1 size 14 = cstring "Hello, world!"
+
+define @main() -> i32 {
+bb0:
+  %0 = globaddr @.message
+  %1 = call i32 @puts(%0)
+  %2 = iconst i32 0
+  ret %2
+}
+"#;
+        let m = parse_module(src).unwrap();
+        // println!("{}", print_module(&m));
+        println!("{}", m.dump());
+        m.verify().unwrap();
+    }
+}

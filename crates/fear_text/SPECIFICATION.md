@@ -1,0 +1,2135 @@
+# FEAR Textual IR
+## Language and Serialization Specification
+
+**Status:** Draft  
+**Format:** FEAR textual intermediate representation  
+**Purpose:** Human-readable representation of FEAR modules  
+
+---
+
+# 1. Introduction
+
+FEAR Textual IR is a textual representation of FEAR intermediate representation (IR) modules.
+
+The format is designed to provide:
+
+- Human-readable representation of IR.
+- Deterministic serialization.
+- Parsing and reconstruction of IR modules.
+- Representation of functions, declarations, globals, basic blocks and instructions.
+- Explicit control-flow representation.
+- Explicit SSA value references.
+- Compatibility with external tools that inspect or transform IR.
+- A stable interchange format between FEAR components.
+
+The format represents the structure of an IR module rather than source-language syntax.
+
+It is not intended to preserve source-level information such as variable names, comments, source formatting or original source expressions.
+
+## 1.1. Terminology
+
+The following terms are used throughout this document.
+
+| Term | Description |
+|---|---|
+| Module | Top-level IR container. |
+| Global | Module-level global object. |
+| Function | Function definition or declaration. |
+| Function declaration | Function signature without a body. |
+| Function definition | Function signature with a body. |
+| Basic block | A node in the function control-flow graph. |
+| Block parameter | An SSA value defined at a basic block entry. |
+| Instruction | An operation contained in a basic block. |
+| Result | An SSA value produced by an instruction. |
+| Operand | An SSA value consumed by an instruction. |
+| Symbol | A module-level function or global identifier. |
+| Linkage | Visibility and linkage semantics of a symbol. |
+| Calling convention | Calling convention associated with a function. |
+
+## 1.2. Conformance
+
+An implementation may conform to this specification in one of two ways:
+
+**Parser conformance**
+
+An implementation accepts valid textual IR and reconstructs the corresponding IR module.
+
+**Printer conformance**
+
+An implementation serializes an IR module into valid textual IR according to the canonical formatting rules.
+
+A complete implementation SHOULD support both.
+
+The canonical printer output is the preferred representation for persistent storage, snapshots, debugging output and version-control diffs.
+
+---
+
+# 2. File Structure
+
+A textual IR file represents exactly one module.
+
+The top-level structure is:
+
+```text
+module "module_name"
+
+<module items>
+```
+
+A module consists of:
+
+1. Module header.
+2. Zero or more global declarations.
+3. Zero or more function declarations.
+4. Zero or more function definitions.
+
+The order of globals, declarations and definitions in the input does not define their semantic identity.
+
+A module MAY contain forward references to functions and globals, provided that the referenced symbols are defined elsewhere in the module.
+
+## 2.1. Example
+
+```text
+module "example"
+
+global @counter internal writable align 4 size 4 = bytes 00 00 00 00
+
+declare @puts(ptr) -> i32
+
+define @main() -> i32 {
+bb0:
+  %0 = iconst i32 0
+  store @counter, %0
+  %1 = load i32 @counter
+  ret %1
+}
+```
+
+The example illustrates the general module structure. The exact operand forms accepted by individual instructions are defined in Section 9.
+
+---
+
+# 3. Lexical Structure
+
+The textual representation is token-based.
+
+Whitespace separates tokens but is otherwise insignificant, except inside string literals.
+
+## 3.1. Character Encoding
+
+The file SHOULD be encoded using UTF-8.
+
+Identifiers and keywords use ASCII syntax.
+
+String literals may contain UTF-8 characters.
+
+Non-ASCII characters in strings are preserved as characters rather than being converted to hexadecimal escape sequences.
+
+## 3.2. Whitespace
+
+Whitespace includes:
+
+- Space (`U+0020`).
+- Horizontal tab (`U+0009`).
+- Carriage return (`U+000D`).
+- Line feed (`U+000A`).
+
+Whitespace separates tokens.
+
+Whitespace outside string literals has no semantic meaning.
+
+The canonical printer uses spaces for indentation and line feeds between instructions.
+
+## 3.3. Comments
+
+A semicolon (`;`) starts a comment.
+
+A comment extends from the semicolon to the end of the current line.
+
+```text
+; This is a comment.
+
+define @main() -> i32 {
+bb0:
+  %0 = iconst i32 42 ; inline comment
+  ret %0
+}
+```
+
+Semicolons inside string literals are ordinary characters.
+
+Comments are ignored by the parser and are not preserved by the printer.
+
+## 3.4. Punctuation
+
+The following characters are structural punctuation:
+
+```text
+( ) , : = { } [ ]
+```
+
+Their meanings are context-dependent:
+
+| Token | Meaning |
+|---|---|
+| `(` | Begins a parameter or operand list. |
+| `)` | Ends a parameter or operand list. |
+| `,` | Separates list elements. |
+| `:` | Separates block labels and block parameters. |
+| `=` | Introduces an instruction result or global initializer. |
+| `{` | Begins a function body. |
+| `}` | Ends a function body. |
+| `[` | Begins a function attribute list. |
+| `]` | Ends a function attribute list. |
+
+The sequence `->` is a single word token and represents the function return type separator.
+
+## 3.5. Word Tokens
+
+A word token consists of one or more characters from the following set:
+
+```text
+A-Z
+a-z
+0-9
+_
+.
+$
+%
+-
++
+#
+>
+```
+
+Examples:
+
+```text
+module
+define
+i32
+fadd
+bb0
+%12
+linkage
+callconv
+0xFF
+```
+
+The lexer does not assign semantic meaning to a word token. Its meaning is determined by the parser in the current syntactic context.
+
+## 3.6. Symbols
+
+Symbols identify module-level entities such as functions and globals.
+
+A symbol starts with `@`.
+
+Two forms are supported.
+
+### Unquoted symbols
+
+An unquoted symbol consists of `@` followed by a non-empty sequence of ASCII alphanumeric characters or the following characters:
+
+```text
+_ . $
+```
+
+Examples:
+
+```text
+@main
+@printf
+@global
+@.str0
+@internal_symbol
+```
+
+### Quoted symbols
+
+A quoted symbol consists of `@` followed by a string literal.
+
+```text
+@"symbol with spaces"
+@"operator+"
+@"some-global"
+```
+
+Quoted symbols are used when the symbol name cannot be represented using the unquoted form.
+
+The symbol's semantic name does not include the leading `@` or the quotation marks.
+
+## 3.7. String Literals
+
+A string literal is enclosed in double quotes.
+
+```text
+"hello"
+"hello world"
+"line\nbreak"
+```
+
+The following escape sequences are supported:
+
+| Escape | Meaning |
+|---|---|
+| `\"` | Double quote |
+| `\\` | Backslash |
+| `\n` | Line feed |
+| `\r` | Carriage return |
+| `\t` | Horizontal tab |
+| `\xNN` | Character with hexadecimal value `NN` |
+
+`NN` represents exactly two hexadecimal digits.
+
+Examples:
+
+```text
+"hello\nworld"
+"quote: \""
+"path: C:\\temp"
+"\x00"
+```
+
+Characters that do not require escaping SHOULD be emitted directly.
+
+The canonical printer escapes control characters and quotation marks.
+
+A string literal is a sequence of characters, not necessarily a null-terminated byte sequence. Null termination is a property of the global initializer or the consuming operation.
+
+---
+
+# 4. Formal Grammar
+
+This section defines the syntactic structure of the textual representation.
+
+The grammar uses EBNF notation.
+
+- `{ X }` means zero or more repetitions.
+- `[ X ]` means an optional element.
+- `|` means alternative.
+- Terminals are written in double quotes.
+- Lexical tokens are described in Section 3.
+
+The grammar describes the intended language. Implementation-specific parsing restrictions are documented separately in Section 13.
+
+## 4.1. Module Grammar
+
+```ebnf
+module =
+    module_header,
+    { module_item } ;
+
+module_header =
+    "module",
+    string_literal ;
+
+module_item =
+      global_definition
+    | function_declaration
+    | function_definition ;
+```
+
+## 4.2. Global Grammar
+
+```ebnf
+global_definition =
+    "global",
+    symbol,
+    linkage,
+    { global_attribute },
+    [ global_initializer ] ;
+
+global_attribute =
+      "writable"
+    | "tls"
+    | "align", integer
+    | "size", integer ;
+
+global_initializer =
+    "=",
+    (
+        bytes_initializer
+      | cstring_initializer
+    ) ;
+
+bytes_initializer =
+    "bytes",
+    { hex_byte } ;
+
+cstring_initializer =
+    "cstring",
+    string_literal ;
+```
+
+The `linkage` production is defined in Section 7.
+
+A global initializer is optional.
+
+A global without an initializer represents an uninitialized global object, subject to the semantics of the underlying IR.
+
+## 4.3. Function Grammar
+
+```ebnf
+function_declaration =
+    "declare",
+    function_signature,
+    [ function_attributes ] ;
+
+function_definition =
+    "define",
+    function_signature,
+    function_body ;
+
+function_signature =
+    symbol,
+    "(",
+    [ type_list ],
+    ")",
+    "->",
+    type ;
+
+type_list =
+    type,
+    { ",", type } ;
+
+function_attributes =
+    "[",
+    function_attribute,
+    { ",", function_attribute },
+    "]" ;
+
+function_attribute =
+      "linkage", "(", linkage, ")"
+    | "callconv", "(", calling_convention, ")" ;
+```
+
+Function declarations do not contain a body.
+
+Function definitions contain a body.
+
+The return type is mandatory, including for functions that return no value.
+
+A void-returning function uses:
+
+```text
+declare @foo() -> void
+```
+
+## 4.4. Function Body Grammar
+
+```ebnf
+function_body =
+    "{",
+    basic_block,
+    { basic_block },
+    "}" ;
+
+basic_block =
+    block_label,
+    [ block_parameters ],
+    ":",
+    { instruction_line } ;
+
+block_label =
+    block_identifier ;
+
+block_parameters =
+    "(",
+    block_parameter,
+    { ",", block_parameter },
+    ")" ;
+
+block_parameter =
+    value_identifier,
+    ":",
+    type ;
+```
+
+A block parameter defines an SSA value at the entry of its basic block.
+
+## 4.5. Instruction Line Grammar
+
+```ebnf
+instruction_line =
+    [ result_assignment ],
+    instruction ;
+
+result_assignment =
+    value_identifier,
+    "=" ;
+```
+
+A result assignment binds the value produced by an instruction to an SSA identifier.
+
+Instructions that do not produce a result MUST NOT have a result assignment.
+
+Canonical printer output omits the result assignment for instructions without a result.
+
+## 4.6. Primitive Grammar
+
+```ebnf
+symbol =
+    "@", identifier
+  | "@", string_literal ;
+
+value_identifier =
+    "%", identifier ;
+
+block_identifier =
+    "bb", integer ;
+
+integer =
+      decimal_integer
+    | hexadecimal_integer ;
+
+hex_byte =
+    hexadecimal_digit,
+    hexadecimal_digit ;
+
+decimal_integer =
+    [ "+" | "-" ],
+    digit,
+    { digit } ;
+
+hexadecimal_integer =
+    [ "+" | "-" ],
+    "0x",
+    hexadecimal_digit,
+    { hexadecimal_digit } ;
+
+type =
+    type_token ;
+```
+
+The exact spelling of types is defined by the FEAR type system and its textual `Display` / `FromStr` implementation.
+
+This specification intentionally does not introduce aliases for types that are not defined by that implementation.
+
+---
+
+# 5. Module Header
+
+The module header identifies the module.
+
+Syntax:
+
+```text
+module "name"
+```
+
+Example:
+
+```text
+module "math"
+```
+
+The module name is a string literal.
+
+It is not a global symbol and MUST NOT be prefixed with `@`.
+
+The module name is metadata and does not affect function or global symbol resolution.
+
+A module contains one module header.
+
+---
+
+# 6. Global Objects
+
+Global objects are declared at module scope.
+
+Syntax:
+
+```text
+global @name linkage [attributes] [= initializer]
+```
+
+Example:
+
+```text
+global @counter internal writable align 4 size 4 = bytes 00 00 00 00
+```
+
+## 6.1. Linkage
+
+Every global declaration specifies a linkage.
+
+The textual spelling MUST correspond to a valid FEAR `Linkage` value.
+
+The accepted values are determined by the `Linkage` parser.
+
+Implementations MUST NOT assume that arbitrary strings are valid linkage values.
+
+## 6.2. Attributes
+
+### `writable`
+
+Marks the global as writable.
+
+```text
+global @counter internal writable
+```
+
+When omitted, the parser initializes the writable flag to `false`.
+
+### `tls`
+
+Marks the global as thread-local storage.
+
+```text
+global @thread_counter internal tls
+```
+
+When omitted, the parser initializes the TLS flag to `false`.
+
+### `align`
+
+Specifies the global alignment.
+
+```text
+global @data internal align 16
+```
+
+The alignment is an unsigned integer parsed as `usize`.
+
+When omitted, the parser initializes alignment to `1`.
+
+Alignment validity beyond integer parsing is a semantic property of the IR and SHOULD be checked by the verifier.
+
+### `size`
+
+Specifies the global object size.
+
+```text
+global @buffer internal size 128
+```
+
+The size is an unsigned integer parsed as `usize`.
+
+When omitted, the parser initializes size to `0`.
+
+The relationship between declared size, initializer size and alignment is governed by the IR verifier and global object semantics.
+
+## 6.3. Initializers
+
+Two initializer forms are supported.
+
+### Byte initializer
+
+```text
+global @data internal align 4 size 4 = bytes DE AD BE EF
+```
+
+The `bytes` keyword is followed by zero or more hexadecimal byte tokens.
+
+Each byte consists of exactly two hexadecimal digits.
+
+Examples:
+
+```text
+= bytes
+= bytes 00
+= bytes 00 01 02 03
+= bytes DE AD BE EF
+```
+
+The initializer represents the specified sequence of bytes.
+
+The parser does not infer a type from the byte sequence.
+
+The global's size and alignment remain separate properties.
+
+### C-string initializer
+
+```text
+global @message internal size 6 = cstring "hello"
+```
+
+The initializer contains a string literal.
+
+The exact storage representation, including null termination, is determined by the FEAR global initializer semantics.
+
+A `cstring` initializer is not interchangeable with an arbitrary byte initializer.
+
+## 6.4. Global Examples
+
+```text
+global @counter internal writable align 4 size 4 = bytes 00 00 00 00
+
+global @constant internal align 8 size 8 = bytes 2A 00 00 00 00 00 00 00
+
+global @message internal align 1 size 6 = cstring "hello"
+
+global @thread_state internal writable tls align 8 size 8
+
+global @"global with spaces" internal writable size 16
+```
+
+## 6.5. Global Constraints
+
+A conforming producer SHOULD ensure:
+
+- Every global has a unique symbol name.
+- Alignment is valid for the target and IR.
+- Size is consistent with the initializer.
+- The initializer representation is valid for the declared object.
+- TLS is used only where supported by the target and execution model.
+
+A conforming consumer SHOULD run the IR verifier after parsing.
+
+---
+
+# 7. Functions
+
+Functions are module-level symbols.
+
+A function is represented by either a declaration or a definition.
+
+## 7.1. Function Declaration
+
+Syntax:
+
+```text
+declare @name(parameter_types) -> return_type
+```
+
+Example:
+
+```text
+declare @puts(ptr) -> i32
+declare @abort() -> void
+declare @memcpy(ptr, ptr, i64) -> ptr
+```
+
+A declaration contains no function body.
+
+It defines the function's signature and attributes.
+
+## 7.2. Function Definition
+
+Syntax:
+
+```text
+define @name(parameter_types) -> return_type {
+    ...
+}
+```
+
+Example:
+
+```text
+define @add(i32, i32) -> i32 {
+bb0(%0: i32, %1: i32):
+  %2 = add i32 %0, %1
+  ret %2
+}
+```
+
+The function body consists of basic blocks.
+
+## 7.3. Function Attributes
+
+Function attributes are enclosed in square brackets.
+
+```text
+define @main() -> i32 [linkage(internal), callconv(C)] {
+bb0:
+  %0 = iconst i32 0
+  ret %0
+}
+```
+
+Supported attributes:
+
+| Attribute | Description |
+|---|---|
+| `linkage(...)` | Function linkage. |
+| `callconv(...)` | Function calling convention. |
+
+Each attribute is represented as a name followed by a parenthesized value.
+
+The parser rejects duplicate function attributes.
+
+Unknown function attributes are invalid.
+
+When an attribute is omitted, the parser uses the corresponding default:
+
+- Linkage: `External`.
+- Calling convention: `C`.
+
+The canonical printer may omit default-valued attributes.
+
+The exact textual values of linkage and calling convention are determined by their FEAR enum parsers.
+
+## 7.4. Function Signature Rules
+
+A function signature contains:
+
+1. Function symbol.
+2. Parameter type list.
+3. Return type.
+
+The parameter list may be empty.
+
+```text
+define @empty() -> void {
+bb0:
+  ret
+}
+```
+
+Parameter names are not part of the function signature.
+
+Function arguments are represented through the entry block's parameters.
+
+## 7.5. Function Arguments and Entry Block
+
+The entry block represents the initial execution point of a function.
+
+Function arguments are represented by entry block parameters.
+
+Example:
+
+```text
+define @sum(i32, i32) -> i32 {
+bb0(%0: i32, %1: i32):
+  %2 = add i32 %0, %1
+  ret %2
+}
+```
+
+The entry block parameter types SHOULD match the function signature parameter types in both number and order.
+
+This relationship is a semantic invariant and SHOULD be verified after parsing.
+
+---
+
+# 8. SSA Values and Basic Blocks
+
+The function body uses an SSA-style value representation.
+
+Each value is identified by a `%`-prefixed identifier.
+
+Each basic block is identified by a `bb`-prefixed identifier.
+
+## 8.1. SSA Value Identifiers
+
+Syntax:
+
+```text
+%0
+%1
+%42
+```
+
+A value identifier is local to its function.
+
+It is not a module-level symbol.
+
+Values are introduced by:
+
+- Basic block parameters.
+- Instructions that produce a result.
+
+A value MUST be defined before it is used, except where the IR explicitly supports a different definition mechanism.
+
+A value identifier MUST uniquely identify one SSA definition within its function.
+
+## 8.2. Basic Block Identifiers
+
+Syntax:
+
+```text
+bb0:
+bb1:
+bb42:
+```
+
+Block identifiers are local to their function.
+
+A block identifier is not a global symbol.
+
+Each basic block MUST have a unique identifier within its function.
+
+## 8.3. Block Parameters
+
+Block parameters define SSA values at the beginning of a block.
+
+Syntax:
+
+```text
+bb1(%2: i32, %3: ptr):
+```
+
+Each block parameter consists of:
+
+1. Value identifier.
+2. Colon.
+3. Type.
+
+Multiple parameters are comma-separated.
+
+Example:
+
+```text
+bb0:
+  %0 = iconst i32 42
+  br bb1(%0)
+
+bb1(%1: i32):
+  %2 = add i32 %1, %1
+  ret %2
+```
+
+The target block receives values through its block parameters.
+
+The number and types of branch arguments SHOULD match the target block parameter list.
+
+## 8.4. Block Ordering
+
+Block ordering in the textual representation does not define control-flow semantics.
+
+Control flow is determined by terminator instructions.
+
+A parser MUST NOT interpret the next textual block as the implicit successor of the current block.
+
+## 8.5. Block Parameters and SSA
+
+Block parameters are the explicit representation of values entering a basic block.
+
+They serve the role commonly associated with phi nodes in traditional SSA representations.
+
+The textual format does not define a separate `phi` instruction.
+
+---
+
+# 9. Instructions
+
+Instructions are written one per line.
+
+An instruction that produces an SSA result uses the following form:
+
+```text
+%result = opcode ...
+```
+
+An instruction without a result uses:
+
+```text
+opcode ...
+```
+
+The opcode determines the instruction semantics.
+
+This section defines the instruction spellings emitted by the current printer.
+
+## 9.1. Integer and Floating-Point Constants
+
+### Integer constant
+
+```text
+%0 = iconst i32 42
+```
+
+General syntax:
+
+```text
+%result = iconst TYPE INTEGER
+```
+
+The integer literal may use decimal or hexadecimal notation.
+
+Examples:
+
+```text
+%0 = iconst i8 127
+%1 = iconst i32 -42
+%2 = iconst i64 0x1000
+```
+
+The textual integer is converted to the specified result type.
+
+The exact accepted value range depends on the target type and integer conversion implementation.
+
+### Floating-point constant
+
+```text
+%0 = fconst f64 0x3ff0000000000000
+```
+
+General syntax:
+
+```text
+%result = fconst TYPE BITS
+```
+
+The operand represents the raw bit pattern of the floating-point constant.
+
+The value is not written as a decimal floating-point number.
+
+This representation preserves the exact bit pattern, including distinctions such as signed zero and NaN payloads, subject to the parser's integer range limitations.
+
+The bit pattern is interpreted according to the specified floating-point type.
+
+## 9.2. Undefined Values
+
+```text
+%0 = undef i32
+```
+
+General syntax:
+
+```text
+%result = undef TYPE
+```
+
+Produces an undefined value of the specified type.
+
+The semantic behavior of undefined values is defined by the FEAR IR semantics.
+
+An undefined value MUST NOT be treated as an ordinary integer or floating-point constant.
+
+## 9.3. Binary Instructions
+
+Binary instructions use:
+
+```text
+%result = opcode TYPE %lhs, %rhs
+```
+
+Supported opcodes:
+
+| Opcode | Operation |
+|---|---|
+| `add` | Integer addition |
+| `sub` | Integer subtraction |
+| `mul` | Integer multiplication |
+| `sdiv` | Signed integer division |
+| `udiv` | Unsigned integer division |
+| `srem` | Signed integer remainder |
+| `urem` | Unsigned integer remainder |
+| `fadd` | Floating-point addition |
+| `fsub` | Floating-point subtraction |
+| `fmul` | Floating-point multiplication |
+| `fdiv` | Floating-point division |
+| `frem` | Floating-point remainder |
+| `and` | Bitwise AND |
+| `or` | Bitwise OR |
+| `xor` | Bitwise XOR |
+| `shl` | Left shift |
+| `lshr` | Logical right shift |
+| `ashr` | Arithmetic right shift |
+
+Examples:
+
+```text
+%0 = add i32 %1, %2
+%3 = sub i64 %4, %5
+%6 = mul i32 %7, %8
+%9 = sdiv i32 %10, %11
+%12 = udiv i32 %13, %14
+
+%15 = fadd f32 %16, %17
+%18 = fmul f64 %19, %20
+
+%21 = and i32 %22, %23
+%24 = xor i64 %25, %26
+%27 = shl i32 %28, %29
+```
+
+The `TYPE` operand specifies the operation type.
+
+The operands MUST have types compatible with the operation.
+
+The precise overflow, division-by-zero, shift and floating-point semantics are defined by the FEAR IR instruction semantics, not by the textual syntax.
+
+## 9.4. Unary Instructions
+
+Unary instructions use:
+
+```text
+%result = opcode TYPE %operand
+```
+
+Supported opcodes:
+
+| Opcode | Operation |
+|---|---|
+| `neg` | Integer negation |
+| `fneg` | Floating-point negation |
+| `not` | Bitwise NOT |
+
+Examples:
+
+```text
+%0 = neg i32 %1
+%2 = fneg f64 %3
+%4 = not i32 %5
+```
+
+## 9.5. Integer Comparison
+
+```text
+%result = cmp CONDITION %lhs, %rhs
+```
+
+The condition is a valid FEAR `IntCmp` textual value.
+
+Example:
+
+```text
+%0 = cmp eq %1, %2
+```
+
+The comparison condition determines the integer comparison operation.
+
+The result is a boolean-like IR value according to the FEAR type system.
+
+The exact accepted condition names are defined by `IntCmp::from_str`.
+
+## 9.6. Floating-Point Comparison
+
+```text
+%result = fcmp CONDITION %lhs, %rhs
+```
+
+The condition is a valid FEAR `FloatCmp` textual value.
+
+Example:
+
+```text
+%0 = fcmp olt %1, %2
+```
+
+Floating-point comparison conditions MUST be interpreted according to the FEAR floating-point comparison semantics.
+
+The exact accepted condition names are defined by `FloatCmp::from_str`.
+
+## 9.7. Stack Allocation
+
+### `alloca`
+
+```text
+%result = alloca TYPE
+```
+
+Allocates storage for an object of the specified type.
+
+Example:
+
+```text
+%0 = alloca i32
+```
+
+The result is the pointer-like value representing the allocated storage.
+
+### `nalloca`
+
+```text
+%result = nalloca TYPE, COUNT
+```
+
+Allocates storage for a variable number of elements of the specified type.
+
+Example:
+
+```text
+%0 = iconst i64 16
+%1 = nalloca i32, %0
+```
+
+The count operand determines the number of elements.
+
+The allocation lifetime and failure semantics are defined by the underlying IR and execution model.
+
+## 9.8. Memory Operations
+
+### Load
+
+```text
+%result = load TYPE %pointer
+```
+
+Loads a value of the specified type from memory.
+
+Example:
+
+```text
+%0 = load i32 %1
+```
+
+### Volatile load
+
+```text
+%result = load.volatile TYPE %pointer
+```
+
+Performs a volatile load.
+
+Example:
+
+```text
+%0 = load.volatile i32 %1
+```
+
+### Store
+
+```text
+store %pointer, %value
+```
+
+Stores a value to memory.
+
+Example:
+
+```text
+store %0, %1
+```
+
+### Volatile store
+
+```text
+store.volatile %pointer, %value
+```
+
+Performs a volatile store.
+
+Example:
+
+```text
+store.volatile %0, %1
+```
+
+The pointer and value types MUST satisfy the memory operation's type requirements.
+
+The memory model and volatile semantics are properties of the IR, not the textual format.
+
+## 9.9. Pointer Offset
+
+```text
+%result = ptroffset %base, %offset
+```
+
+Computes a pointer offset from a base pointer and an offset operand.
+
+Example:
+
+```text
+%0 = ptroffset %1, %2
+```
+
+The interpretation of the offset, including its unit and signedness, is defined by the FEAR instruction semantics.
+
+## 9.10. Element Address Calculation
+
+```text
+%result = elementptr TYPE %base, %offset
+```
+
+Computes an element address relative to a base pointer.
+
+Example:
+
+```text
+%0 = elementptr i32 %1, %2
+```
+
+The specified type determines the element type used for address calculation.
+
+The exact scaling and pointer semantics are defined by the FEAR IR.
+
+## 9.11. Function Calls
+
+```text
+%result = call TYPE @function(%arg0, %arg1, ...)
+```
+
+General syntax:
+
+```text
+call RETURN_TYPE @FUNCTION(ARGUMENTS)
+```
+
+Example:
+
+```text
+%0 = call i32 @add(%1, %2)
+```
+
+A call returning `void` has no result assignment:
+
+```text
+call void @puts(%0)
+```
+
+An empty argument list is valid:
+
+```text
+%0 = call i32 @get_value()
+```
+
+Calls refer to module-level function symbols.
+
+The function signature, argument types, return type and calling convention MUST be compatible with the target function declaration or definition.
+
+Variadic call semantics, where supported by the IR, are defined by the function signature and call implementation.
+
+## 9.12. Type Cast
+
+```text
+%result = cast KIND TYPE %value
+```
+
+Example:
+
+```text
+%0 = cast sext i64 %1
+```
+
+`KIND` is a valid FEAR `CastKind` textual value.
+
+`TYPE` specifies the destination type.
+
+The operand is the value being converted.
+
+The exact set of cast kinds and their semantics are defined by `CastKind::from_str` and the FEAR IR semantics.
+
+## 9.13. Select
+
+```text
+%result = select TYPE %condition, %true_value, %false_value
+```
+
+Example:
+
+```text
+%0 = select i32 %1, %2, %3
+```
+
+Selects one of two values based on the condition.
+
+The condition and selected values MUST satisfy the type constraints of the operation.
+
+## 9.14. Global Address
+
+```text
+%result = globaddr @global
+```
+
+Produces an address referring to a module-level global symbol.
+
+Example:
+
+```text
+%0 = globaddr @counter
+```
+
+The referenced global MUST be resolvable in the module or otherwise supported by the symbol resolution model.
+
+## 9.15. Unconditional Branch
+
+```text
+br bbTARGET(%arg0, %arg1, ...)
+```
+
+Transfers control to the specified basic block.
+
+Example:
+
+```text
+br bb1(%0, %1)
+```
+
+The arguments are passed to the target block's parameters.
+
+An empty parameter list is written as:
+
+```text
+br bb1()
+```
+
+The target block MUST exist.
+
+The number and types of branch arguments SHOULD match the target block parameters.
+
+## 9.16. Conditional Branch
+
+```text
+condbr %condition, bbTHEN(%then_args...), bbELSE(%else_args...)
+```
+
+Example:
+
+```text
+condbr %0, bb1(), bb2()
+```
+
+The instruction transfers control to one of two blocks based on the condition.
+
+The first target is selected when the condition is true.
+
+The second target is selected when the condition is false.
+
+Each target has an independent argument list.
+
+Example with block parameters:
+
+```text
+define @choose(i1, i32, i32) -> i32 {
+bb0(%0: i1, %1: i32, %2: i32):
+  condbr %0, bb1(%1), bb2(%2)
+
+bb1(%3: i32):
+  ret %3
+
+bb2(%4: i32):
+  ret %4
+}
+```
+
+## 9.17. Return
+
+### Return without a value
+
+```text
+ret
+```
+
+Used by functions returning `void`.
+
+### Return with a value
+
+```text
+ret %value
+```
+
+Example:
+
+```text
+ret %0
+```
+
+The returned value MUST match the function return type.
+
+A non-void function MUST return a value on every valid return path.
+
+A void function MUST NOT return a value.
+
+These constraints SHOULD be verified after parsing.
+
+---
+
+# 10. Control Flow and Terminators
+
+A basic block contains instructions and ends with a control-flow terminator.
+
+The terminator determines the block's outgoing control-flow edges.
+
+The following instructions are terminators:
+
+- `br`
+- `condbr`
+- `ret`
+
+A terminator MUST be the final instruction of a basic block.
+
+A block MUST NOT contain multiple terminators.
+
+A block MUST NOT contain ordinary instructions after its terminator.
+
+The parser's syntactic acceptance is not a substitute for CFG verification.
+
+A conforming producer MUST emit structurally valid basic blocks.
+
+A conforming consumer SHOULD invoke the FEAR verifier after parsing.
+
+---
+
+# 11. Types
+
+Types are represented by textual type tokens.
+
+Examples of type spellings used in the format include:
+
+```text
+void
+i1
+i8
+i32
+i64
+f32
+f64
+ptr
+```
+
+These examples illustrate common FEAR type spellings.
+
+The authoritative set of supported types is defined by the FEAR `Type` implementation.
+
+The following rules apply:
+
+1. A type is parsed using the FEAR type parser.
+2. A type is printed using the FEAR type formatter.
+3. The printer's output is the canonical spelling for that type.
+4. Type aliases MUST NOT be assumed unless explicitly supported by the type parser.
+5. Type compatibility is checked by IR semantics and verification.
+
+A textual type token alone does not define the full semantics of a value.
+
+For example, pointer size and alignment may depend on the target architecture.
+
+---
+
+# 12. Integer and Floating-Point Literals
+
+## 12.1. Integer Literals
+
+Integer literals support decimal and hexadecimal notation.
+
+Decimal:
+
+```text
+0
+1
+42
+-1
++42
+```
+
+Hexadecimal:
+
+```text
+0x0
+0xFF
+0x1000
+-0x10
+```
+
+Hexadecimal digits are case-insensitive.
+
+The current parser converts integer tokens through an intermediate signed 128-bit integer representation.
+
+Consequently, not every possible unsigned 128-bit bit pattern is representable by the current parser.
+
+## 12.2. Floating-Point Bit Patterns
+
+Floating-point constants are represented as integer bit patterns.
+
+Example:
+
+```text
+%0 = fconst f32 0x3f800000
+%1 = fconst f64 0x3ff0000000000000
+```
+
+This representation is deliberately independent of decimal floating-point formatting.
+
+It avoids ambiguity introduced by decimal rounding and formatting.
+
+The bit pattern MUST have a width compatible with the specified floating-point type.
+
+**Implementation limitation:** the current integer parser may reject hexadecimal bit patterns whose unsigned value exceeds the maximum signed `i128` value. This means that certain valid 64-bit bit patterns are not currently guaranteed to round-trip through the parser.
+
+A future implementation SHOULD parse floating-point bit patterns using an unsigned integer representation of the appropriate width.
+
+---
+
+# 13. Parsing Model and Validation
+
+This section describes important behavior of the current reference parser.
+
+It distinguishes syntactic parsing from semantic validation.
+
+## 13.1. Module Parsing
+
+The parser first reads the module header and collects module-level declarations.
+
+Function bodies are stored and parsed after module-level symbols have been collected.
+
+This allows function bodies to refer to functions and globals declared later in the textual file.
+
+## 13.2. Function Body Parsing
+
+The parser uses a two-stage approach for function bodies.
+
+### Stage 1: Block creation
+
+The parser identifies block headers and creates the corresponding basic blocks.
+
+Block parameters are registered during this stage.
+
+This allows branches to refer to blocks that appear later in the textual representation.
+
+### Stage 2: Instruction parsing
+
+Instructions are parsed after the block structure has been created.
+
+This means that forward basic-block references can be resolved.
+
+However, ordinary SSA values are expected to have been defined before they are referenced.
+
+A producer SHOULD emit SSA definitions before their uses.
+
+## 13.3. Entry Block
+
+The first block encountered in a function body is treated as the entry block by the current parser.
+
+The textual block identifier is not sufficient to change this behavior.
+
+Therefore, the first block SHOULD be the intended entry block.
+
+For canonical output, the first block is normally printed as `bb0`.
+
+## 13.4. Block Header Recognition
+
+The current parser recognizes block headers using the `bb` prefix and a trailing colon.
+
+For example:
+
+```text
+bb0:
+bb1(%0: i32):
+```
+
+Block identifiers SHOULD use the canonical `bb` followed by an integer form.
+
+## 13.5. Instruction Result Binding
+
+A result-producing instruction is canonically written with an assignment:
+
+```text
+%0 = add i32 %1, %2
+```
+
+An instruction without a result is written without an assignment:
+
+```text
+ret %0
+```
+
+The current parser is permissive in some cases and may accept a result-producing instruction without an explicit result binding.
+
+Such input is not canonical and SHOULD NOT be emitted by producers.
+
+## 13.6. Function Body Termination
+
+A function body ends when the parser encounters a line containing exactly the closing brace token:
+
+```text
+}
+```
+
+The closing brace terminates the body.
+
+A producer SHOULD put it on its own line.
+
+## 13.7. Verification
+
+Parsing establishes the structural representation of the module.
+
+It does not guarantee that the resulting IR is semantically valid.
+
+After parsing, consumers SHOULD invoke the FEAR IR verifier.
+
+Verification SHOULD check at least:
+
+- Unique function symbols.
+- Unique global symbols.
+- Valid function and global references.
+- Valid type references.
+- Valid SSA definitions.
+- No duplicate SSA definitions.
+- No invalid SSA uses.
+- Correct block parameter types.
+- Correct branch argument counts.
+- Correct branch argument types.
+- Valid entry block.
+- Valid terminator placement.
+- Valid return types.
+- Valid instruction operand types.
+- Valid memory operation types.
+- Valid function call signatures.
+- Valid global initializers.
+- Valid alignment and object size.
+- Valid control-flow graph structure.
+
+The parser and verifier have different responsibilities.
+
+A successful parse MUST NOT be interpreted as proof of semantic validity.
+
+---
+
+# 14. Canonical Serialization
+
+The canonical textual representation is the output produced by the FEAR module printer.
+
+A canonical serializer SHOULD be deterministic.
+
+Equivalent modules SHOULD produce equivalent output, assuming their semantic structure and symbol identities are equivalent.
+
+## 14.1. Module Ordering
+
+The current printer sorts global and function identifiers before emitting module items.
+
+This makes the output independent of hash-map iteration order.
+
+## 14.2. Block Ordering
+
+The current printer emits blocks in reverse postorder (RPO), followed by any remaining blocks in sorted identifier order.
+
+This ordering is a serialization choice.
+
+It does not alter control-flow semantics.
+
+## 14.3. Instruction Ordering
+
+Instructions are emitted in their basic-block order.
+
+The printer emits the block terminator as part of the block representation.
+
+If the terminator is stored separately from the ordinary instruction list, the printer emits it after the ordinary instructions.
+
+## 14.4. Indentation
+
+Instructions are indented by two spaces relative to the block header.
+
+Example:
+
+```text
+define @main() -> i32 {
+bb0:
+  %0 = iconst i32 0
+  ret %0
+}
+```
+
+## 14.5. Result Formatting
+
+Instructions with a result are printed as:
+
+```text
+%N = instruction ...
+```
+
+Instructions without a result are printed without an assignment.
+
+## 14.6. Symbol Formatting
+
+The printer emits an unquoted symbol when the symbol name can be represented using the unquoted symbol syntax.
+
+Otherwise, it emits a quoted symbol.
+
+Examples:
+
+```text
+@main
+@.str0
+@"name with spaces"
+```
+
+## 14.7. String Formatting
+
+Strings are emitted using double quotes.
+
+Special characters are escaped according to Section 3.7.
+
+## 14.8. Default Attributes
+
+The printer may omit default function attributes.
+
+For example, a function with default external linkage and C calling convention may be printed without an attribute list.
+
+This means that textual omission does not necessarily mean the corresponding property is absent.
+
+It means that the property has its default value.
+
+---
+
+# 15. Round-Trip Requirements
+
+The central serialization requirement is that a module can be printed and parsed without changing its meaning.
+
+Let:
+
+- `P(M)` be the textual representation produced by the printer.
+- `Q(T)` be the module produced by parsing textual representation `T`.
+- `≈` mean semantic equivalence of modules.
+
+The desired round-trip property is:
+
+```text
+Q(P(M)) ≈ M
+```
+
+The comparison is semantic rather than textual.
+
+For example, block ordering or omitted default attributes may differ from the original in-memory representation without changing module semantics.
+
+A second desirable property is canonicalization:
+
+```text
+P(Q(P(M))) = P(M)
+```
+
+This means that printing a parsed canonical module produces the same canonical text.
+
+## 15.1. Round-Trip Limitations
+
+The current implementation has several areas that SHOULD be addressed before the format is considered stable:
+
+1. Floating-point bit patterns need unsigned parsing to support every possible bit pattern.
+2. Parser and printer escaping rules must remain symmetric.
+3. Global initializer size and declared size need explicit verification.
+4. Duplicate module symbols should be rejected.
+5. Duplicate global attributes should be rejected or assigned explicitly defined semantics.
+6. Function argument types should be checked against entry block parameters.
+7. All instruction operand types should be verified.
+8. Terminator placement should be validated.
+9. The parser should reject trailing tokens in all top-level constructs.
+10. The parser should reject result assignments for instructions that do not produce values.
+11. The parser should reject unbound results from value-producing instructions in strict mode.
+12. The type and enum textual representations need to be treated as part of the format contract.
+
+Until these conditions are addressed, the current format should be considered a draft serialization format rather than a fully stable interchange ABI.
+
+---
+
+# 16. Error Handling
+
+A parser SHOULD report errors with enough information to identify the invalid input.
+
+At minimum, diagnostics SHOULD contain:
+
+- File name, if available.
+- Line number.
+- Invalid token or construct.
+- Expected syntax, when known.
+- Error category.
+
+Suggested error categories:
+
+| Category | Description |
+|---|---|
+| Lexical error | Invalid character or malformed string literal. |
+| Syntax error | Invalid token sequence. |
+| Unknown opcode | Instruction opcode is not recognized. |
+| Unknown type | Type token cannot be parsed. |
+| Unknown enum value | Invalid linkage, calling convention, comparison or cast kind. |
+| Unknown symbol | Referenced function or global does not exist. |
+| Unknown block | Branch target does not exist. |
+| Unknown value | Referenced SSA value does not exist. |
+| Duplicate definition | An identifier is defined more than once. |
+| Invalid operand | Operand does not satisfy instruction requirements. |
+| Invalid CFG | Invalid control-flow structure. |
+| Invalid type | Type mismatch or invalid type usage. |
+
+A parser MUST NOT silently reinterpret an invalid opcode as another instruction.
+
+A parser MUST NOT silently discard an invalid instruction.
+
+A parser SHOULD fail when the input cannot be interpreted unambiguously.
+
+---
+
+# 17. Compatibility and Versioning
+
+The textual representation is intended to evolve alongside the FEAR IR.
+
+Changes to the format may affect:
+
+- Instruction names.
+- Instruction operands.
+- Type spellings.
+- Enum spellings.
+- Global attributes.
+- Function attributes.
+- Initializer representations.
+- Escaping rules.
+- Module-level syntax.
+
+A stable implementation SHOULD define a format version.
+
+For example, a future version could introduce an explicit header:
+
+```text
+module "example" version 1
+```
+
+or a separate format declaration:
+
+```text
+format fear-ir 1
+module "example"
+```
+
+The current implementation does not provide an explicit format version in the module header.
+
+Therefore, consumers SHOULD NOT assume that arbitrary future versions will remain backward-compatible.
+
+A serialized IR file SHOULD be treated as belonging to the version of FEAR that produced it unless an explicit compatibility guarantee is provided.
+
+---
+
+# 18. Complete Examples
+
+## 18.1. Minimal Function
+
+```text
+module "minimal"
+
+define @main() -> i32 {
+bb0:
+  %0 = iconst i32 0
+  ret %0
+}
+```
+
+## 18.2. Arithmetic
+
+```text
+module "arithmetic"
+
+define @add(i32, i32) -> i32 {
+bb0(%0: i32, %1: i32):
+  %2 = add i32 %0, %1
+  ret %2
+}
+
+define @multiply(i32, i32) -> i32 {
+bb0(%0: i32, %1: i32):
+  %2 = mul i32 %0, %1
+  ret %2
+}
+```
+
+## 18.3. Conditional Control Flow
+
+```text
+module "conditional"
+
+define @max(i32, i32) -> i32 {
+bb0(%0: i32, %1: i32):
+  %2 = cmp sgt %0, %1
+  condbr %2, bb1(%0), bb2(%1)
+
+bb1(%3: i32):
+  ret %3
+
+bb2(%4: i32):
+  ret %4
+}
+```
+
+## 18.4. Loop
+
+```text
+module "loop"
+
+define @sum(i32) -> i32 {
+bb0(%0: i32):
+  %1 = iconst i32 0
+  %2 = iconst i32 0
+  br bb1(%1, %2, %0)
+
+bb1(%3: i32, %4: i32, %5: i32):
+  %6 = cmp slt %3, %5
+  condbr %6, bb2(%3, %4, %5), bb3(%4)
+
+bb2(%7: i32, %8: i32, %9: i32):
+  %10 = add i32 %8, %7
+  %11 = iconst i32 1
+  %12 = add i32 %7, %11
+  br bb1(%12, %10, %9)
+
+bb3(%13: i32):
+  ret %13
+}
+```
+
+## 18.5. Memory Operations
+
+```text
+module "memory"
+
+define @load_value(ptr) -> i32 {
+bb0(%0: ptr):
+  %1 = load i32 %0
+  ret %1
+}
+
+define @store_value(ptr, i32) -> void {
+bb0(%0: ptr, %1: i32):
+  store %0, %1
+  ret
+}
+```
+
+## 18.6. Global Variables
+
+```text
+module "globals"
+
+global @counter internal writable align 4 size 4 = bytes 00 00 00 00
+
+global @message internal align 1 size 6 = cstring "hello"
+
+define @get_counter() -> i32 {
+bb0:
+  %0 = globaddr @counter
+  %1 = load i32 %0
+  ret %1
+}
+
+define @set_counter(i32) -> void {
+bb0(%0: i32):
+  %1 = globaddr @counter
+  store %1, %0
+  ret
+}
+```
+
+## 18.7. External Functions
+
+```text
+module "external"
+
+declare @puts(ptr) -> i32
+declare @abort() -> void
+
+define @main() -> i32 {
+bb0:
+  %0 = globaddr @message
+  %1 = call i32 @puts(%0)
+  ret %1
+}
+
+global @message internal align 1 size 6 = cstring "hello"
+```
+
+## 18.8. Floating-Point Operations
+
+```text
+module "floating"
+
+define @calculate(f64, f64) -> f64 {
+bb0(%0: f64, %1: f64):
+  %2 = fadd f64 %0, %1
+  %3 = fmul f64 %2, %1
+  ret %3
+}
+```
+
+## 18.9. Function Attributes
+
+```text
+module "attributes"
+
+declare @external_function(i32) -> i32 [linkage(external), callconv(C)]
+
+define @internal_function(i32) -> i32 [linkage(internal), callconv(C)] {
+bb0(%0: i32):
+  ret %0
+}
+```
+
+The exact enum values must be accepted by the corresponding FEAR enum parsers.
+
+---
+
+# 19. Reference Opcode Table
+
+This table summarizes the instruction spellings emitted by the current printer.
+
+| Opcode | Result | Explicit type operand | Terminator |
+|---|---:|---:|---:|
+| `iconst` | Yes | Yes | No |
+| `fconst` | Yes | Yes | No |
+| `undef` | Yes | Yes | No |
+| `add` | Yes | Yes | No |
+| `sub` | Yes | Yes | No |
+| `mul` | Yes | Yes | No |
+| `sdiv` | Yes | Yes | No |
+| `udiv` | Yes | Yes | No |
+| `srem` | Yes | Yes | No |
+| `urem` | Yes | Yes | No |
+| `fadd` | Yes | Yes | No |
+| `fsub` | Yes | Yes | No |
+| `fmul` | Yes | Yes | No |
+| `fdiv` | Yes | Yes | No |
+| `frem` | Yes | Yes | No |
+| `and` | Yes | Yes | No |
+| `or` | Yes | Yes | No |
+| `xor` | Yes | Yes | No |
+| `shl` | Yes | Yes | No |
+| `lshr` | Yes | Yes | No |
+| `ashr` | Yes | Yes | No |
+| `neg` | Yes | Yes | No |
+| `fneg` | Yes | Yes | No |
+| `not` | Yes | Yes | No |
+| `cmp` | Yes | No | No |
+| `fcmp` | Yes | No | No |
+| `alloca` | Yes | Yes | No |
+| `nalloca` | Yes | Yes | No |
+| `load` | Yes | Yes | No |
+| `load.volatile` | Yes | Yes | No |
+| `store` | No | No | No |
+| `store.volatile` | No | No | No |
+| `ptroffset` | Yes | No | No |
+| `elementptr` | Yes | Yes | No |
+| `call` | Depends on return type | Yes | No |
+| `cast` | Yes | Yes | No |
+| `select` | Yes | Yes | No |
+| `globaddr` | Yes | No | No |
+| `br` | No | No | Yes |
+| `condbr` | No | No | Yes |
+| `ret` | No | No | Yes |
+
+The `Result` column describes the canonical representation. A call returning `void` has no result.
+
+---
+
+# 20. Implementation Notes
+
+The following details describe the current implementation and are not necessarily permanent language requirements.
+
+- The lexer tokenizes the input line by line.
+- Comments begin with `;`.
+- String literals support `\"`, `\\`, `\n`, `\r`, `\t` and `\xNN`.
+- Function bodies are parsed after module-level declarations have been collected.
+- Basic blocks are created before their instructions are parsed.
+- The first encountered block is treated as the entry block.
+- Function and global symbol lookup is performed at module scope.
+- Block and SSA value identifiers are function-local.
+- The printer sorts global and function IDs.
+- The printer emits blocks in reverse postorder and then emits remaining blocks.
+- Default function attributes may be omitted.
+- Type and enum spellings are delegated to the corresponding FEAR implementations.
+
+The parser currently has weaker validation in some areas than the normative requirements in this document.
+
+In particular, producers SHOULD generate canonical output and consumers SHOULD verify the resulting module before using it for optimization or code generation.
+
+---
+
+# 21. Stability Statement
+
+This document describes the intended textual representation and the behavior of the current reference implementation.
+
+The following parts should be considered implementation-defined until explicitly frozen:
+
+- Complete type vocabulary.
+- Complete linkage vocabulary.
+- Complete calling convention vocabulary.
+- Complete integer comparison vocabulary.
+- Complete floating-point comparison vocabulary.
+- Complete cast vocabulary.
+- Exact integer conversion behavior.
+- Exact global initializer storage semantics.
+- Exact pointer arithmetic semantics.
+- Exact memory model semantics.
+- Exact variadic call representation and validation.
+
+A future stable release SHOULD freeze these vocabularies and semantics, introduce an explicit format version, and provide conformance tests for parser and printer round-tripping.
+
+---
+
+**End of specification.**

@@ -2,7 +2,7 @@ use clap::*;
 use fear::prelude::*;
 use fear_compiler_api::aot::OutputType;
 use fear_compiler_api::{Backend, aot};
-use fear_tools::styles;
+use fear_tools::{read_module, styles};
 use std::str::FromStr;
 use std::{fs::File, path::PathBuf};
 use target_lexicon::Triple;
@@ -12,45 +12,76 @@ use target_lexicon::Triple;
     name = "fearc",
     author,
     version,
-    about = "Fear binary-module compiler driver",
-    long_about = "Compile Fear Binary IR modules into machine code.",
+    about = "FEAR module compiler driver",
+    long_about = "Reads a FEAR module (.fbm or .ftm), runs IR optimization passes, \
+                  and compiles it into target assembly or machine code.",
     styles = styles(),
     propagate_version = true,
     arg_required_else_help = true,
 )]
 struct Cli {
-    #[arg(help = "Input Fear Binary IR module (.bin)")]
+    /// Input FEAR module (.fbm or .ftm).
+    ///
+    /// Path to the binary or textual FEAR IR module to compile.
     input: PathBuf,
 
-    #[arg(short = 'b', long = "backend", value_enum)]
+    /// Code generation backend to use.
+    ///
+    /// Selects the compiler backend responsible for instruction selection
+    /// and target lowering. Uses the default backend if omitted.
+    #[arg(short = 'b', long = "backend", value_enum, value_name = "BACKEND")]
     backend: Option<Backend>,
 
-    #[arg(long = "type", value_enum)]
+    /// Output artifact type.
+    ///
+    /// Controls the emitted format (e.g., object file or target assembly).
+    /// Defaults to `object` if omitted.
+    #[arg(long = "type", value_enum, value_name = "TYPE")]
     output_type: Option<OutputType>,
 
-    #[arg(
-        short = 'o',
-        help = "Output file path (defaults to stdout for text, file for objects)"
-    )]
-    output_path: Option<PathBuf>,
+    /// Output file path.
+    ///
+    /// Specifies the destination file. If omitted, textual outputs (such as
+    /// assembly) are written to stdout, while binary outputs (such as object
+    /// files) are written to `<module_name>.<ext>`.
+    #[arg(short = 'o', long = "output", value_name = "FILE")]
+    output: Option<PathBuf>,
 
+    /// Target platform triple.
+    ///
+    /// Specifies the target architecture, vendor, OS, and ABI in standard
+    /// `<arch>-<vendor>-<os>-<env>` format (e.g., `x86_64-unknown-linux-gnu`).
+    /// Defaults to the host platform triple.
     #[arg(
         short = 't',
-        long = "triple", 
-        value_parser = |s: &str| target_lexicon::Triple::from_str(s).map_err(|e| e.to_string()),
-        help = "Target platform triple (defaults to host)"
+        long = "triple",
+        value_name = "TRIPLE",
+        value_parser = |s: &str| Triple::from_str(s).map_err(|e| e.to_string()),
     )]
     triple: Option<Triple>,
 
-    #[arg(long = "opt", value_enum, default_value = "default")]
+    /// Optimization level.
+    ///
+    /// Controls the intensity of IR and backend optimization passes applied
+    /// before code generation.
+    #[arg(long = "opt", value_enum, value_name = "LEVEL", default_value = "default")]
     opt_level: OptLevel,
 
-    #[arg(long = "pic", help = "Enable position-independent code generation")]
+    /// Enable position-independent code (PIC) generation.
+    ///
+    /// Emits relocatable code suitable for shared libraries and ASLR-enabled
+    /// executables.
+    #[arg(long = "pic")]
     pic: bool,
 
+    /// Target the host CPU architecture and features.
+    ///
+    /// Enables all instruction set extensions supported by the local machine
+    /// (equivalent to `-mcpu=native` / `-march=native`).
     #[arg(long)]
     host_cpu: bool,
 }
+
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     pretty_env_logger::init();
@@ -68,11 +99,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if cli.host_cpu { Some("native") } else { None },
     );
 
-    let mut module = fear_binary::load_from_file::<Module>(&cli.input)
-        .map_err(|e| format!("failed to load module file: {}", e))?;
+    let mut module = read_module(&cli.input)?;
     module.optimize(config.opt_level, &triple);
 
-    let writer: Box<dyn std::io::Write> = match cli.output_path {
+    let writer: Box<dyn std::io::Write> = match cli.output {
         Some(path) => Box::new(
             File::create(&path)
                 .map_err(|_| format!("failed to open/create file: {}", path.to_string_lossy()))?,

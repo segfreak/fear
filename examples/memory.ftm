@@ -1,0 +1,30 @@
+module "memory"
+
+define @dot_product(ptr, ptr, i64) -> i64 {
+bb0(%0: ptr, %1: ptr, %2: i64):
+  %3 = iconst i64 0
+  %4 = iconst i64 0
+  br bb1(%3, %4)
+
+bb1(%5: i64, %6: i64):
+  %7 = cmp sge %5, %2
+  condbr %7, bb3(%6), bb2(%5, %6)
+
+bb2(%8: i64, %9: i64):
+  %10 = elementptr i64 %0, %8
+  %11 = elementptr i64 %1, %8
+
+  %12 = load i64 %10
+  %13 = load i64 %11
+
+  %14 = mul i64 %12, %13
+  %15 = add i64 %9, %14
+
+  %16 = iconst i64 1
+  %17 = add i64 %8, %16
+
+  br bb1(%17, %15)
+
+bb3(%18: i64):
+  ret %18
+}

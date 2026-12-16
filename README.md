@@ -1,47 +1,34 @@
+# Fear IR
+
 <div align="center">
 
-<h1>Fear IR</h1>
+**An experimental compiler infrastructure and intermediate representation framework.**
 
 </div>
 
-<h2>Overview</h2>
+## Overview
 
-<p>
-Fear is an experimental research compiler project.
-</p>
+Fear is an experimental research compiler project focused on compiler intermediate representations, optimization, and code generation.
 
-<hr>
+The project aims to provide a flexible infrastructure for experimenting with compiler architectures, optimization techniques, and multiple code generation backends.
 
-<h2>Project Status</h2>
+## Project Status
 
-<p>
-⚠ Work in Progress
-</p>
+**⚠ Work in Progress**
 
-<p>
-Fear is currently under active development. Internal representations,
-optimization passes, and backend components may change frequently.
-</p>
+Fear is under active development. Its APIs, intermediate representations, optimization passes, and backend implementations are subject to change.
 
-<hr>
+## Roadmap
 
-<h2>Roadmap</h2>
+- [x] SSA Intermediate Representation
+- [x] LLVM Backend
+- [x] Cranelift Backend
+- [x] [Text Representation](crates/fear_text/SPECIFICATION.md)
+- [ ] Instruction Selection
+- [ ] Register Allocation
+- [ ] x86-64 Backend
+- [ ] C99/C11 Frontend
 
-<ul>
-    <li>[x] SSA IR</li>
-    <li>[x] Lower into llvm</li>
-    <li>[x] Lower into cranelift</li>
-    <li>[ ] IR Reader</li>
-    <li>[ ] Instruction selection</li>
-    <li>[ ] Register Allocation</li>
-    <li>[ ] x86-64 Backend</li>
-    <li>[ ] C99/C11 Frontend</li>
-</ul>
+## License
 
-<hr>
-
-<h2>License</h2>
-
-<p>
 MIT License
-</p>
