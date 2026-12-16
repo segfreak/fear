@@ -375,3 +375,173 @@ impl Module {
         s
     }
 }
+
+impl Module {
+    pub fn dump_cfg(&self) -> String {
+        let mut s = String::new();
+
+        s.push_str(&format!("digraph \"{}\" {{\n", self.name));
+        s.push_str("  node [style=\"rounded\", fontname=\"monospace\"];\n");
+        s.push_str("  compound=true;\n\n");
+
+        for (fid, func) in &self.functions {
+            let def = match func.get_definition() {
+                Some(d) => d,
+                None => continue,
+            };
+
+            s.push_str(&format!("  subgraph cluster_f{} {{\n", fid));
+            s.push_str(&format!(
+                "    label=\"{}\";\n", func.name
+            ));
+            s.push_str("    style=rounded;\n\n");
+
+            for (bid, block) in def.get_blocks() {
+                let label = if block.get_params().is_empty() {
+                    format!("B{}", bid)
+                } else {
+                    let params = block
+                        .get_params()
+                        .iter()
+                        .map(|p| format!("%{}", p))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("B{}({})", bid, params)
+                };
+
+                s.push_str(&format!("    f{}_b{} [label=\"{}\"];\n", fid, bid, label));
+            }
+
+            s.push('\n');
+
+            for (bid, block) in def.get_blocks() {
+                for succ in block.get_succs() {
+                    s.push_str(&format!("    f{}_b{} -> f{}_b{};\n", fid, bid, fid, succ));
+                }
+            }
+
+            s.push_str("  }\n\n");
+        }
+
+        s.push_str("}\n");
+        s
+    }
+}
+
+impl FunctionDef {
+    pub fn dump_dfg(&self, m: &Module) -> String {
+        let mut s = String::new();
+
+        s.push_str("digraph data_flow {\n");
+        s.push_str("  node [shape=box, style=\"rounded\", fontname=\"monospace\"];\n\n");
+
+        self.write_dfg_body(m, "", &mut s);
+
+        s.push_str("}\n");
+        s
+    }
+
+    pub(crate) fn write_dfg_body(&self, m: &Module, prefix: &str, s: &mut String) {
+        let indent = if prefix.is_empty() { "  " } else { "    " };
+
+        // 1. Узлы для параметров функции и параметров базовых блоков (SSA block args)
+        for p in self.get_params() {
+            writeln!(
+                s,
+                "{indent}{prefix}v{p} [label=\"param %{p}: {}\", style=\"rounded,dashed\"];",
+                self.get_type_of(*p)
+            )
+            .unwrap();
+        }
+
+        for (bid, block) in self.get_blocks() {
+            if self.get_entry() == *bid {
+                continue;
+            }
+            for p in block.get_params() {
+                writeln!(
+                    s,
+                    "{indent}{prefix}v{p} [label=\"B{bid} arg %{p}: {}\", style=\"rounded,dashed\"];",
+                    self.get_type_of(*p)
+                )
+                .unwrap();
+            }
+        }
+
+        // 2. Узлы для инструкций (если есть result — узел привязываем к v{res}, иначе к i{inst_id})
+        for (_, block) in self.get_blocks() {
+            for inst_id in block.get_insts() {
+                let inst = self.get_inst(*inst_id).unwrap();
+                let node_id = match inst.result {
+                    Some(res) => format!("{prefix}v{res}"),
+                    None => format!("{prefix}i{inst_id}"),
+                };
+
+                let text = if let Some(res) = inst.result {
+                    format!("%{} = {}", res, self.fmt_inst(m, inst))
+                } else {
+                    self.fmt_inst(m, inst)
+                };
+
+                // Экранируем кавычки (если есть в строковых константах/символах)
+                let escaped = text.replace('"', "\\\"");
+                writeln!(s, "{indent}{node_id} [label=\"{escaped}\"];").unwrap();
+            }
+        }
+
+        s.push('\n');
+
+        // 3. Рёбра потока данных: от определения значения (v{op}) к использующей инструкции
+        for (_, block) in self.get_blocks() {
+            for inst_id in block.get_insts() {
+                let inst = self.get_inst(*inst_id).unwrap();
+                let dst = match inst.result {
+                    Some(res) => format!("{prefix}v{res}"),
+                    None => format!("{prefix}i{inst_id}"),
+                };
+
+                for (idx, op) in inst.operands.iter().enumerate() {
+                    writeln!(
+                        s,
+                        "{indent}{prefix}v{op} -> {dst} [label=\"op{idx} (%{op})\"];"
+                    )
+                    .unwrap();
+                }
+            }
+        }
+    }
+}
+
+impl Module {
+    pub fn dump_dfg(&self) -> String {
+        let mut s = String::new();
+
+        writeln!(s, "digraph \"{}_dfg\" {{", self.name).unwrap();
+        s.push_str("  node [shape=box, style=\"rounded\", fontname=\"monospace\"];\n");
+        s.push_str("  compound=true;\n\n");
+
+        for (fid, func) in &self.functions {
+            let def = match func.get_definition() {
+                Some(d) => d,
+                None => continue,
+            };
+
+            writeln!(s, "  subgraph cluster_f{fid} {{").unwrap();
+            writeln!(
+                s,
+                "    label=\"{}\";",
+                func.name
+            )
+            .unwrap();
+            s.push_str("    style=rounded;\n\n");
+
+            def.write_dfg_body(self, &format!("f{fid}_"), &mut s);
+
+            s.push_str("  }\n\n");
+        }
+
+        s.push_str("}\n");
+        s
+    }
+}
+

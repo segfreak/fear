@@ -85,7 +85,7 @@ pub enum VerifyError {
 impl Module {
     pub fn verify(&self) -> Result<(), HashMap<FuncId, VerifyError>> {
         let mut errs = HashMap::<FuncId, VerifyError>::new();
-        for (id, f) in self.iter_functions() {
+        for (id, f) in self.iter_functions().filter(|(_, f)| f.get_definition().is_some()) {
             if let Err(e) = self.verify_function( f) {
                 errs.insert(id, e.clone());
                 log::error!("verify error in {}: {}", f.name, e);
@@ -137,7 +137,7 @@ impl Module {
                     return Err(VerifyError::ValueDefMismatch(res, *id, val.get_def()));
                 }
             } else {
-                if !inst.kind.is_terminator() && !matches!(inst.kind, InstKind::Store { .. }) {
+                if !inst.kind.is_terminator() && !inst.kind.optional_result() {
                     return Err(VerifyError::MissingResult(*id));
                 }
             }
@@ -164,6 +164,13 @@ impl Module {
                 | InstKind::AShr => {
                     if inst.operands.len() != nops {
                         return Err(VerifyError::OperandCountMismatch(*id, nops));
+                    }
+
+                    let lhs = f.get_type_of(inst.operands[0]);
+                    let rhs = f.get_type_of(inst.operands[1]);
+
+                    if lhs != rhs {
+                        return Err(VerifyError::TypeMismatch { expected: lhs, got: rhs })
                     }
                 }
 

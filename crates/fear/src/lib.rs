@@ -160,6 +160,11 @@ pub enum InstKind {
 }
 
 impl InstKind {
+    pub fn optional_result(&self) -> bool {
+        // call has optional result, but store doesnt have a result
+        matches!(self, Self::Call(_) | Self::Store { .. })
+    }
+
     pub fn operand_count(&self) -> usize {
         use InstKind::*;
 
