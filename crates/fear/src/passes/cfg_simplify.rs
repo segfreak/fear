@@ -3,20 +3,31 @@ use target_lexicon::Triple;
 
 use crate::*;
 
+macro_rules! run_pass {
+    ($changed:expr, $module:expr, $function:expr, $pass:ident) => {
+        let ch = $pass($module, $function);
+        if ch {
+            log::debug!("pass {} executed", stringify!($pass));
+        }
+        $changed |= ch;
+    };
+}
+
 pub fn cfg_simplify(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
     let mut any_changed = false;
 
     loop {
         let mut changed = false;
-        changed |= fold_constant_branches(m, f);
-        changed |= fold_identical_branches(m, f);
-        changed |= eliminate_dead_blocks(m, f);
-        changed |= eliminate_forwarding_blocks(m, f);
-        changed |= merge_blocks(m, f);
-        changed |= merge_identical_blocks(m, f);
-        changed |= simplify_redundant_branches(m, f);
-        changed |= thread_jumps(m, f);
-        changed |= eliminate_redundant_phis(m, f);
+
+        run_pass!(changed, m, f, fold_constant_branches);
+        run_pass!(changed, m, f, fold_identical_branches);
+        run_pass!(changed, m, f, eliminate_dead_blocks);
+        run_pass!(changed, m, f, eliminate_forwarding_blocks);
+        run_pass!(changed, m, f, merge_blocks);
+        run_pass!(changed, m, f, merge_identical_blocks);
+        run_pass!(changed, m, f, simplify_redundant_branches);
+        run_pass!(changed, m, f, thread_jumps);
+        run_pass!(changed, m, f, eliminate_redundant_phis);
 
         if !changed {
             break;
@@ -615,92 +626,205 @@ fn thread_jumps(m: &mut Module, f: FuncId) -> bool {
 
 fn eliminate_redundant_phis(m: &mut Module, f: FuncId) -> bool {
     let func = m.get_function_mut(f).unwrap().get_definition_mut().unwrap();
-    let mut changed = false;
 
     let block_ids: Vec<BlockId> = func.get_blocks().keys().cloned().collect();
 
-    'outer: for block_id in block_ids {
-        let params: Vec<ValueId> = match func.get_blocks().get(&block_id) {
-            Some(b) => b.params.clone(),
+    // (block, candidates, incoming edges)
+    // candidate: (parameter index, parameter value, replacement)
+    // edge: (terminator, argument offset)
+    let mut plans = Vec::new();
+
+    // Analyze all blocks without modifying the IR.
+    for &block_id in &block_ids {
+        let (params, _) = match func.get_blocks().get(&block_id) {
+            Some(block) => (block.params.clone(), block.preds.clone()),
             None => continue,
         };
 
-        let preds: Vec<BlockId> = match func.get_blocks().get(&block_id) {
-            Some(b) => b.preds.clone(),
-            None => continue,
-        };
-
-        if preds.is_empty() {
+        if params.is_empty() {
             continue;
         }
 
-        // For each param index, collect the argument passed by each predecessor.
-        for (param_idx, &param_val) in params.iter().enumerate() {
-            let mut incoming: Vec<ValueId> = Vec::new();
+        let mut edges = Vec::new();
+        let mut valid = true;
 
-            for &pred in &preds {
-                let term_id = match func.get_blocks().get(&pred).and_then(|b| b.term) {
-                    Some(t) => t,
-                    None => continue 'outer,
-                };
-                let term = match func.get_insts().get(&term_id) {
-                    Some(i) => i,
-                    None => continue 'outer,
-                };
-
-                let arg = match &term.kind {
-                    InstKind::Jump(_) => term.operands.get(param_idx).copied(),
-                    InstKind::JumpIf {
-                        then_block,
-                        else_block,
-                    } => {
-                        let t_params = func
-                            .get_blocks()
-                            .get(then_block)
-                            .map(|b| b.params.len())
-                            .unwrap_or(0);
-                        let _e_params = func
-                            .get_blocks()
-                            .get(else_block)
-                            .map(|b| b.params.len())
-                            .unwrap_or(0);
-
-                        if *then_block == block_id {
-                            term.operands.get(1 + param_idx).copied()
-                        } else if *else_block == block_id {
-                            term.operands.get(1 + t_params + param_idx).copied()
-                        } else {
-                            None
-                        }
-                    }
-                    _ => None,
-                };
-
-                match arg {
-                    Some(v) => incoming.push(v),
-                    None => continue 'outer,
-                }
-            }
-
-            let first = match incoming.first() {
-                Some(&v) => v,
+        // Scan terminators instead of relying on predecessor blocks.
+        // This preserves distinct edges from the same predecessor.
+        for &pred in &block_ids {
+            let term_id = match func.get_blocks().get(&pred).and_then(|b| b.term) {
+                Some(id) => id,
                 None => continue,
             };
 
-            let all_same = incoming.iter().all(|&v| v == first) && first != param_val;
+            let term = match func.get_insts().get(&term_id) {
+                Some(term) => term,
+                None => continue,
+            };
 
-            if all_same {
-                func.replace_uses(param_val, first);
-                if let Some(b) = func.get_blocks_mut().get_mut(&block_id) {
-                    b.params.retain(|&p| p != param_val);
+            match &term.kind {
+                InstKind::Jump(target) => {
+                    if *target != block_id {
+                        continue;
+                    }
+
+                    if term.operands.len() != params.len() {
+                        valid = false;
+                        break;
+                    }
+
+                    edges.push((term_id, 0));
                 }
-                func.get_values_mut().remove(&param_val);
-                changed = true;
+
+                InstKind::JumpIf {
+                    then_block,
+                    else_block,
+                } => {
+                    let then_count = match func.get_blocks().get(then_block) {
+                        Some(b) => b.params.len(),
+                        None => {
+                            valid = false;
+                            break;
+                        }
+                    };
+
+                    let else_count = match func.get_blocks().get(else_block) {
+                        Some(b) => b.params.len(),
+                        None => {
+                            valid = false;
+                            break;
+                        }
+                    };
+
+                    if term.operands.len() != 1 + then_count + else_count {
+                        valid = false;
+                        break;
+                    }
+
+                    if *then_block == block_id {
+                        if then_count != params.len() {
+                            valid = false;
+                            break;
+                        }
+
+                        edges.push((term_id, 1));
+                    }
+
+                    if *else_block == block_id {
+                        if else_count != params.len() {
+                            valid = false;
+                            break;
+                        }
+
+                        edges.push((term_id, 1 + then_count));
+                    }
+                }
+
+                _ => {}
+            }
+        }
+
+        if !valid || edges.is_empty() {
+            continue;
+        }
+
+        let mut candidates = Vec::new();
+
+        for (param_idx, &param_val) in params.iter().enumerate() {
+            let mut incoming = Vec::with_capacity(edges.len());
+            let mut valid = true;
+
+            for &(term_id, offset) in &edges {
+                let arg = func
+                    .get_insts()
+                    .get(&term_id)
+                    .and_then(|term| term.operands.get(offset + param_idx))
+                    .copied();
+
+                match arg {
+                    Some(value) => incoming.push(value),
+                    None => {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+
+            if !valid {
+                continue;
+            }
+
+            let first = incoming[0];
+
+            if first != param_val && incoming.iter().all(|&v| v == first) {
+                candidates.push((param_idx, param_val, first));
+            }
+        }
+
+        if !candidates.is_empty() {
+            plans.push((block_id, candidates, edges));
+        }
+    }
+
+    if plans.is_empty() {
+        return false;
+    }
+
+    // Avoid removing parameters that are used as replacements
+    // for other parameters being removed in this iteration.
+    let candidate_values: Vec<ValueId> = plans
+        .iter()
+        .flat_map(|(_, candidates, _)| candidates.iter().map(|(_, param, _)| *param))
+        .collect();
+
+    for (_, candidates, _) in &mut plans {
+        candidates.retain(|(_, _, replacement)| !candidate_values.contains(replacement));
+    }
+
+    // Collect all operand positions to remove.
+    // Positions are calculated against the original IR.
+    let mut removals: std::collections::HashMap<_, Vec<usize>> = std::collections::HashMap::new();
+
+    for (_, candidates, edges) in &plans {
+        for &(term_id, offset) in edges {
+            let indices = removals.entry(term_id).or_default();
+
+            indices.extend(candidates.iter().map(|(idx, _, _)| offset + idx));
+        }
+    }
+
+    // Remove operands in descending order.
+    for (term_id, mut indices) in removals {
+        indices.sort_unstable();
+        indices.dedup();
+
+        if let Some(term) = func.get_insts_mut().get_mut(&term_id) {
+            for idx in indices.into_iter().rev() {
+                term.operands.remove(idx);
             }
         }
     }
 
-    changed
+    // Rewrite uses.
+    for (_, candidates, _) in &plans {
+        for &(_, param, replacement) in candidates {
+            func.replace_uses(param, replacement);
+        }
+    }
+
+    // Remove block parameters and their values.
+    for (block_id, candidates, _) in plans {
+        if let Some(block) = func.get_blocks_mut().get_mut(&block_id) {
+            for &(idx, _, _) in candidates.iter().rev() {
+                block.params.remove(idx);
+            }
+        }
+
+        for (_, param, _) in candidates {
+            func.get_values_mut().remove(&param);
+        }
+    }
+
+    true
 }
 
 fn merge_identical_blocks(m: &mut Module, f: FuncId) -> bool {
