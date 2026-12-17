@@ -92,7 +92,7 @@ A module MAY contain forward references to functions and globals, provided that 
 ```text
 module "example"
 
-global @counter internal writable align 4 size 4 = bytes 00 00 00 00
+global @counter internal writable align 4 size 4 = bytes [00 00 00 00]
 
 declare @puts(ptr) -> i32
 
@@ -165,7 +165,7 @@ Comments are ignored by the parser and are not preserved by the printer.
 The following characters are structural punctuation:
 
 ```text
-( ) , : = { } [ ]
+( ) , : = { }
 ```
 
 Their meanings are context-dependent:
@@ -179,8 +179,6 @@ Their meanings are context-dependent:
 | `=` | Introduces an instruction result or global initializer. |
 | `{` | Begins a function body. |
 | `}` | Ends a function body. |
-| `[` | Begins a function attribute list. |
-| `]` | Ends a function attribute list. |
 
 The sequence `->` is a single word token and represents the function return type separator.
 
@@ -305,6 +303,7 @@ Character literals are enclosed in single quotes.
 '0'
 '\n'
 '\t'
+'\0'
 '\x41'
 '\\'
 '\''
@@ -318,21 +317,7 @@ Non-ASCII character literals are not supported in the current format.
 
 ---
 
-# 4. Formal Grammar
-
-This section defines the syntactic structure of the textual representation.
-
-The grammar uses EBNF notation.
-
-- `{ X }` means zero or more repetitions.
-- `[ X ]` means an optional element.
-- `|` means alternative.
-- Terminals are written in double quotes.
-- Lexical tokens are described in Section 3.
-
-The grammar describes the intended language. Implementation-specific parsing restrictions are documented separately in Section 13.
-
-## 4.1. Module Grammar
+# 4. Grammar
 
 ```ebnf
 module =
@@ -347,11 +332,7 @@ module_item =
       global_definition
     | function_declaration
     | function_definition ;
-```
 
-## 4.2. Global Grammar
-
-```ebnf
 global_definition =
     "global",
     symbol,
@@ -368,9 +349,13 @@ global_attribute =
 global_initializer =
     "=",
     (
-        bytes_initializer
+        zeroinit_initializer
+      | bytes_initializer
       | cstring_initializer
     ) ;
+
+zeroinit_initializer =
+    "zeroinit" ;
 
 bytes_initializer =
     "bytes",
@@ -381,17 +366,7 @@ bytes_initializer =
 cstring_initializer =
     "cstring",
     string_literal ;
-```
 
-The `linkage` production is defined in Section 7.
-
-A global initializer is optional.
-
-A global without an initializer represents an uninitialized global object, subject to the semantics of the underlying IR.
-
-## 4.3. Function Grammar
-
-```ebnf
 function_declaration =
     "declare",
     function_signature,
@@ -400,6 +375,7 @@ function_declaration =
 function_definition =
     "define",
     function_signature,
+    [ function_attributes ],
     function_body ;
 
 function_signature =
@@ -414,26 +390,14 @@ type_list =
     type,
     { ",", type } ;
 
+function_attributes =
+    function_attribute,
+    { function_attribute } ;
+
 function_attribute =
       "linkage", "(", linkage, ")"
     | "callconv", "(", calling_convention, ")" ;
-```
 
-Function declarations do not contain a body.
-
-Function definitions contain a body.
-
-The return type is mandatory, including for functions that return no value.
-
-A void-returning function uses:
-
-```text
-declare @foo() -> void
-```
-
-## 4.4. Function Body Grammar
-
-```ebnf
 function_body =
     "{",
     basic_block,
@@ -459,47 +423,181 @@ block_parameter =
     value_identifier,
     ":",
     type ;
-```
 
-A block parameter defines an SSA value at the entry of its basic block.
-
-## 4.5. Instruction Line Grammar
-
-```ebnf
 instruction_line =
-    [ result_assignment ],
-    instruction ;
+      result_assignment, value_instruction
+    | [ result_assignment ], call_instruction
+    | void_instruction ;
 
 result_assignment =
     value_identifier,
     "=" ;
-```
 
-A result assignment binds the value produced by an instruction to an SSA identifier.
+value_instruction =
+      iconst_inst
+    | fconst_inst
+    | undef_inst
+    | int_binop_inst
+    | float_binop_inst
+    | int_unop_inst
+    | float_unop_inst
+    | cmp_inst
+    | fcmp_inst
+    | alloca_inst
+    | nalloca_inst
+    | load_inst
+    | ptroffset_inst
+    | elementptr_inst
+    | cast_inst
+    | select_inst
+    | globaddr_inst ;
 
-Instructions that do not produce a result MUST NOT have a result assignment.
+void_instruction =
+      store_inst
+    | br_inst
+    | condbr_inst
+    | ret_inst ;
 
-Canonical printer output omits the result assignment for instructions without a result.
+iconst_inst =
+    "iconst", type, integer_literal ;
 
-## 4.6. Primitive Grammar
+fconst_inst =
+    "fconst", float_type, floating_point_literal ;
 
-```ebnf
+undef_inst =
+    "undef", type ;
+
+int_binop_inst =
+    int_binop, int_type, operand, ",", operand ;
+
+int_binop =
+      "add" | "sub" | "mul"
+    | "sdiv" | "udiv" | "srem" | "urem"
+    | "and" | "or" | "xor"
+    | "shl" | "lshr" | "ashr" ;
+
+float_binop_inst =
+    float_binop, float_type, operand, ",", operand ;
+
+float_binop =
+    "fadd" | "fsub" | "fmul" | "fdiv" | "frem" ;
+
+int_unop_inst =
+    int_unop, int_type, operand ;
+
+int_unop =
+    "neg" | "not" ;
+
+float_unop_inst =
+    "fneg", float_type, operand ;
+
+cmp_inst =
+    "cmp", int_cmp, explicit_operand, ",", explicit_operand ;
+
+fcmp_inst =
+    "fcmp", float_cmp, explicit_operand, ",", explicit_operand ;
+
+alloca_inst =
+    "alloca", type ;
+
+nalloca_inst =
+    "nalloca", type, ",", integer ;
+
+load_inst =
+    ( "load" | "load.volatile" ), type, value_identifier ;
+
+store_inst =
+    ( "store" | "store.volatile" ), value_identifier, ",", explicit_operand ;
+
+ptroffset_inst =
+    "ptroffset", value_identifier, ",", explicit_operand ;
+
+elementptr_inst =
+    "elementptr", type, value_identifier, ",", explicit_operand ;
+
+cast_inst =
+    "cast", explicit_operand, cast_kind, type ;
+
+select_inst =
+    "select", type, operand, ",", operand, ",", operand ;
+
+globaddr_inst =
+    "globaddr", symbol ;
+
+call_instruction =
+    "call", type, symbol, "(", [ operand_list ], ")" ;
+
+br_inst =
+    "br", branch_target ;
+
+condbr_inst =
+    "condbr", operand, ",", branch_target, ",", branch_target ;
+
+ret_inst =
+    "ret", [ operand ] ;
+
+branch_target =
+    block_identifier,
+    [ "(", [ operand_list ], ")" ] ;
+
+operand_list =
+    operand,
+    { ",", operand } ;
+
+linkage =
+    "external" | "internal" | "weak" | "default" ;
+
+calling_convention =
+    "c" | "msabi" | "sysv" | "default" ;
+
+int_cmp =
+      "eq" | "ne"
+    | "slt" | "sle" | "sgt" | "sge"
+    | "ult" | "ule" | "ugt" | "uge" ;
+
+float_cmp =
+      "ord" | "oeq" | "one" | "olt" | "ole" | "ogt" | "oge"
+    | "uno" | "ueq" | "une" | "ult" | "ule" | "ugt" | "uge" ;
+
+cast_kind =
+      "zext" | "sext" | "trunc" | "bitcast"
+    | "stof" | "utof" | "ftos" | "ftou"
+    | "fpromote" | "ftrunc"
+    | "itop" | "ptoi" ;
+
+type =
+    int_type | float_type | "void" ;
+
+int_type =
+    "i1" | "i8" | "i16" | "i32" | "i64" ;
+
+float_type =
+    "f32" | "f64" ;
+
 symbol =
-    "@", identifier
-  | "@", string_literal ;
+      "@", unquoted_symbol_char, { unquoted_symbol_char }
+    | "@", string_literal ;
 
 value_identifier =
-    "%", identifier ;
+    "%", word_char, { word_char } ;
 
 block_identifier =
-    "bb", integer ;
+    "bb", digit, { digit } ;
 
 operand =
       value_identifier
     | inline_constant ;
 
 inline_constant =
-    type,
+    [ type ],
+    constant_literal ;
+
+explicit_operand =
+      value_identifier
+    | typed_constant ;
+
+typed_constant =
+    [ type ],
     constant_literal ;
 
 constant_literal =
@@ -513,41 +611,80 @@ integer_literal =
 
 floating_point_literal =
       decimal_float
-    | integer_literal
-    | hexadecimal_bit_pattern ;
+    | decimal_integer ;
 
 integer =
       decimal_integer
-    | hexadecimal_integer
-    | character_literal ;
+    | hexadecimal_integer ;
 
 hex_byte =
-    hexadecimal_digit,
-    hexadecimal_digit ;
+    hexadecimal_digit, hexadecimal_digit ;
 
 decimal_integer =
     [ "+" | "-" ],
-    digit,
-    { digit } ;
+    digit, { digit } ;
 
 hexadecimal_integer =
     [ "+" | "-" ],
     "0x",
-    hexadecimal_digit,
-    { hexadecimal_digit } ;
+    hexadecimal_digit, { hexadecimal_digit } ;
+
+decimal_float =
+    [ "+" | "-" ],
+    digit, { digit },
+    (
+        ".", digit, { digit }, [ exponent ]
+      | exponent
+    ) ;
+
+exponent =
+    ( "e" | "E" ), [ "+" | "-" ], digit, { digit } ;
+
+string_literal =
+    '"', { string_char | string_escape }, '"' ;
+
+string_escape =
+      "\\n"
+    | "\\r"
+    | "\\t"
+    | '\\"'
+    | "\\\\"
+    | "\\x", hexadecimal_digit, hexadecimal_digit ;
 
 character_literal =
-    "'",
-    ascii_character | character_escape,
-    "'" ;
+    "'", ( ascii_char | character_escape ), "'" ;
 
-type =
-    type_token ;
+character_escape =
+      "\\n"
+    | "\\r"
+    | "\\t"
+    | "\\0"
+    | "\\\\"
+    | "\\'" ;
+
+string_char =
+    ? any UTF-8 character except '"' and '\' and line break ? ;
+
+ascii_char =
+    ? any ASCII character (U+0000..U+007F) except "'" and '\' ? ;
+
+unquoted_symbol_char =
+    ascii_alphanumeric | "_" | "." | "$" ;
+
+word_char =
+    ascii_alphanumeric | "_" | "." | "$" | "%" | "-" | "+" | "#" | ">" ;
+
+ascii_alphanumeric =
+    ? "A".."Z" | "a".."z" | "0".."9" ? ;
+
+digit =
+    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+
+hexadecimal_digit =
+      digit
+    | "a" | "b" | "c" | "d" | "e" | "f"
+    | "A" | "B" | "C" | "D" | "E" | "F" ;
 ```
-
-The exact spelling of types is defined by the FEAR type system and its textual `Display` / `FromStr` implementation.
-
-This specification intentionally does not introduce aliases for types that are not defined by that implementation.
 
 ---
 
@@ -662,7 +799,7 @@ The relationship between declared size, initializer size and alignment is govern
 
 ## 6.3. Initializers
 
-### Zeroinit initializer
+### Zero initializer
 
 ```text
 global @data internal align 4 size 4 = zeroinit
@@ -681,7 +818,7 @@ Examples:
 ### Byte initializer
 
 ```text
-global @data internal align 4 size 4 = bytes DE AD BE EF
+global @data internal align 4 size 4 = bytes [DE AD BE EF]
 ```
 
 The `bytes` keyword is followed by zero or more hexadecimal byte tokens.
@@ -717,9 +854,9 @@ A `cstring` initializer is not interchangeable with an arbitrary byte initialize
 ## 6.4. Global Examples
 
 ```text
-global @counter internal writable align 4 size 4 = bytes 00 00 00 00
+global @counter internal writable align 4 size 4 = bytes [00 00 00 00]
 
-global @constant internal align 8 size 8 = bytes 2A 00 00 00 00 00 00 00
+global @constant internal align 8 size 8 = bytes [2A 00 00 00 00 00 00 00]
 
 global @message internal align 1 size 6 = cstring "hello"
 
@@ -791,8 +928,6 @@ bb0(%0: i32, %1: i32):
 The function body consists of basic blocks.
 
 ## 7.3. Function Attributes
-
-Function attributes are enclosed in square brackets.
 
 ```text
 define @main() -> i32 linkage(internal) callconv(C) {
@@ -1082,7 +1217,7 @@ Decimal literals represent floating-point numeric values and are converted to th
 %2 = fconst f64 0
 ```
 
-Decimal and integer literals specify numeric values, whereas hexadecimal literals specify their exact binary representation.
+Decimal and integer literals specify numeric values.
 
 ### 9.1.3. Inline Constants
 
@@ -1119,11 +1254,27 @@ Examples of instructions using inline constants:
 
 The literal syntax and interpretation MUST follow the rules defined in Sections 9.1.1 and 9.1.2, respectively.
 
-The type of an inline constant MUST satisfy the operand type requirements of the corresponding instruction.
+### 9.1.4. Inline Constant type
 
-An instruction MAY combine SSA value references and inline constants.
+The type of an inline constant is **not required** when it can be unambiguously inferred from the context. In all other cases, the type **MUST be specified explicitly**.
 
-### 9.1.4. Relationship with Explicit Constant Instructions
+#### 1. When the type is NOT required (inferred from context)
+
+- **Arithmetic and bitwise instructions** (`add`, `sub`, `mul`, `sdiv`, `udiv`, `srem`, `urem`, `fadd`, `fsub`, `fmul`, `fdiv`, `frem`, `and`, `or`, `xor`, `shl`, `lshr`, `ashr`, `neg`, `fneg`, `not`) — inferred from the explicit instruction type.
+- **`select`** — the condition is inferred as `i1`, while `true_value` and `false_value` are inferred from the instruction type.
+- **`condbr`** — the condition is inferred as `i1`, while the target block arguments are inferred from the parameters of their respective basic blocks.
+- **`br`** — branch arguments are inferred from the parameters of the target basic block.
+- **`call`** — arguments are inferred from the parameter types in the called function's signature.
+- **`ret`** — the return value is inferred from the return type of the current function.
+
+#### 2. When the type is REQUIRED
+
+- **`cmp` and `fcmp`** — for both comparison operands.
+- **`store` and `store.volatile`** — for the value being stored (the second operand).
+- **`ptroffset` and `elementptr`** — for the offset operand (`offset`).
+- **`cast`** — for the source value being converted.
+
+### 9.1.5. Relationship with Explicit Constant Instructions
 
 Inline constants do not introduce SSA definitions and do not require a separate result identifier.
 
@@ -2514,102 +2665,25 @@ This means that printing a parsed canonical module produces the same canonical t
 
 The current implementation has several areas that SHOULD be addressed before the format is considered stable:
 
-1. Floating-point bit patterns need unsigned parsing to support every possible bit pattern.
-2. Parser and printer escaping rules must remain symmetric.
-3. Global initializer size and declared size need explicit verification.
-4. Duplicate module symbols should be rejected.
-5. Duplicate global attributes should be rejected or assigned explicitly defined semantics.
-6. Function argument types should be checked against entry block parameters.
-7. All instruction operand types should be verified.
-8. Terminator placement should be validated.
-9. The parser should reject trailing tokens in all top-level constructs.
-10. The parser should reject result assignments for instructions that do not produce values.
-11. The parser should reject unbound results from value-producing instructions in strict mode.
-12. The type and enum textual representations need to be treated as part of the format contract.
+1. Parser and printer escaping rules must remain symmetric.
+2. Global initializer size and declared size need explicit verification.
+3. Duplicate module symbols should be rejected.
+4. Duplicate global attributes should be rejected or assigned explicitly defined semantics.
+5. Function argument types should be checked against entry block parameters.
+6. All instruction operand types should be verified.
+7. Terminator placement should be validated.
+8. The parser should reject trailing tokens in all top-level constructs.
+9. The parser should reject result assignments for instructions that do not produce values.
+10. The parser should reject unbound results from value-producing instructions in strict mode.
+11. The type and enum textual representations need to be treated as part of the format contract.
 
 Until these conditions are addressed, the current format should be considered a draft serialization format rather than a fully stable interchange ABI.
 
 ---
 
-# 16. Error Handling
+# 16. Complete Examples
 
-A parser SHOULD report errors with enough information to identify the invalid input.
-
-At minimum, diagnostics SHOULD contain:
-
-- File name, if available.
-- Line number.
-- Invalid token or construct.
-- Expected syntax, when known.
-- Error category.
-
-Suggested error categories:
-
-| Category | Description |
-|---|---|
-| Lexical error | Invalid character or malformed string literal. |
-| Syntax error | Invalid token sequence. |
-| Unknown opcode | Instruction opcode is not recognized. |
-| Unknown type | Type token cannot be parsed. |
-| Unknown enum value | Invalid linkage, calling convention, comparison or cast kind. |
-| Unknown symbol | Referenced function or global does not exist. |
-| Unknown block | Branch target does not exist. |
-| Unknown value | Referenced SSA value does not exist. |
-| Duplicate definition | An identifier is defined more than once. |
-| Invalid operand | Operand does not satisfy instruction requirements. |
-| Invalid CFG | Invalid control-flow structure. |
-| Invalid type | Type mismatch or invalid type usage. |
-
-A parser MUST NOT silently reinterpret an invalid opcode as another instruction.
-
-A parser MUST NOT silently discard an invalid instruction.
-
-A parser SHOULD fail when the input cannot be interpreted unambiguously.
-
----
-
-# 17. Compatibility and Versioning
-
-The textual representation is intended to evolve alongside the FEAR IR.
-
-Changes to the format may affect:
-
-- Instruction names.
-- Instruction operands.
-- Type spellings.
-- Enum spellings.
-- Global attributes.
-- Function attributes.
-- Initializer representations.
-- Escaping rules.
-- Module-level syntax.
-
-A stable implementation SHOULD define a format version.
-
-For example, a future version could introduce an explicit header:
-
-```text
-module "example" version 1
-```
-
-or a separate format declaration:
-
-```text
-format fear-ir 1
-module "example"
-```
-
-The current implementation does not provide an explicit format version in the module header.
-
-Therefore, consumers SHOULD NOT assume that arbitrary future versions will remain backward-compatible.
-
-A serialized IR file SHOULD be treated as belonging to the version of FEAR that produced it unless an explicit compatibility guarantee is provided.
-
----
-
-# 18. Complete Examples
-
-## 18.1. Minimal Function
+## 16.1. Minimal Function
 
 ```text
 module "minimal"
@@ -2621,7 +2695,7 @@ bb0:
 }
 ```
 
-## 18.2. Arithmetic
+## 16.2. Arithmetic
 
 ```text
 module "arithmetic"
@@ -2639,7 +2713,7 @@ bb0(%0: i32, %1: i32):
 }
 ```
 
-## 18.3. Conditional Control Flow
+## 16.3. Conditional Control Flow
 
 ```text
 module "conditional"
@@ -2657,7 +2731,7 @@ bb2(%4: i32):
 }
 ```
 
-## 18.4. Loop
+## 16.4. Loop
 
 ```text
 module "loop"
@@ -2683,7 +2757,7 @@ bb3(%13: i32):
 }
 ```
 
-## 18.5. Memory Operations
+## 16.5. Memory Operations
 
 ```text
 module "memory"
@@ -2701,12 +2775,12 @@ bb0(%0: ptr, %1: i32):
 }
 ```
 
-## 18.6. Global Variables
+## 16.6. Global Variables
 
 ```text
 module "globals"
 
-global @counter internal writable align 4 size 4 = bytes 00 00 00 00
+global @counter internal writable align 4 size 4 = bytes [00 00 00 00]
 
 global @message internal align 1 size 6 = cstring "hello"
 
@@ -2725,7 +2799,7 @@ bb0(%0: i32):
 }
 ```
 
-## 18.7. External Functions
+## 16.7. External Functions
 
 ```text
 module "external"
@@ -2743,7 +2817,7 @@ bb0:
 global @message internal align 1 size 6 = cstring "hello"
 ```
 
-## 18.8. Floating-Point Operations
+## 16.8. Floating-Point Operations
 
 ```text
 module "floating"
@@ -2756,7 +2830,7 @@ bb0(%0: f64, %1: f64):
 }
 ```
 
-## 18.9. Function Attributes
+## 16.9. Function Attributes
 
 ```text
 module "attributes"

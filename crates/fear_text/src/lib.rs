@@ -48,6 +48,43 @@ fn escape(s: &str) -> String {
     o
 }
 
+fn parse_ascii_char(s: &str) -> Option<i128> {
+    let inner = s.strip_prefix('\'')?.strip_suffix('\'')?;
+    let mut chars = inner.chars();
+
+    let c: char = match chars.next()? {
+        '\\' => match chars.next()? {
+            'n' => '\n',
+            'r' => '\r',
+            't' => '\t',
+            '0' => '\0',
+            '\\' => '\\',
+            '\'' => '\'',
+            'x' => {
+                let h1 = chars.next()?;
+                let h2 = chars.next()?;
+                if !h1.is_ascii_hexdigit() || !h2.is_ascii_hexdigit() {
+                    return None;
+                }
+                let byte = u8::from_str_radix(&format!("{h1}{h2}"), 16).ok()?;
+                if !byte.is_ascii() {
+                    return None;
+                }
+                char::from(byte)
+            }
+            _ => return None,
+        },
+        c if c.is_ascii() && !matches!(c, '\'' | '\\') => c,
+        _ => return None,
+    };
+
+    if chars.next().is_some() {
+        return None;
+    }
+
+    Some(c as u8 as i128)
+}
+
 fn sym(name: &str) -> String {
     let plain = !name.is_empty()
         && name
@@ -119,12 +156,16 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
     use InstKind::*;
 
     w!(o, "  ");
+
     let res_ty = inst
         .result
         .map(|r| def.get_type_of(r))
         .unwrap_or(Type::Void);
 
-    if let Some(r) = inst.result {
+    if let Some(r) = inst.result
+        && r != ValueId::MAX
+        && !res_ty.is_void()
+    {
         w!(o, "%{r} = ");
     }
 
@@ -270,7 +311,6 @@ pub fn print_module(m: &Module) -> String {
             .collect(),
     };
 
-    // Globals
     let mut gids: Vec<_> = m.globals.keys().copied().collect();
     gids.sort();
 
@@ -315,7 +355,6 @@ pub fn print_module(m: &Module) -> String {
         o.push('\n');
     }
 
-    // Functions
     let mut fids: Vec<_> = m.functions.keys().copied().collect();
     fids.sort();
 
@@ -340,7 +379,6 @@ pub fn print_module(m: &Module) -> String {
             f.signature.returns,
         );
 
-        // Print only non-default attributes.
         let mut attrs = Vec::new();
 
         if f.linkage != Linkage::default() {
@@ -355,7 +393,6 @@ pub fn print_module(m: &Module) -> String {
             w!(o, " {}", attrs.join(" "));
         }
 
-        // Function body
         if let Some(def) = f.get_definition() {
             o.push_str(" {\n");
             print_def(&mut o, def, &names);
@@ -368,10 +405,6 @@ pub fn print_module(m: &Module) -> String {
     o
 }
 
-// ---------------------------------------------------------------------------
-// Tokenizer
-// ---------------------------------------------------------------------------
-
 #[derive(Debug, Clone, PartialEq)]
 enum Tok {
     Word(String),
@@ -381,27 +414,6 @@ enum Tok {
 
 fn is_word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$' | '%' | '-' | '+' | '#' | '>')
-}
-
-fn parse_ascii_char(s: &str) -> Option<i128> {
-    let inner = s.strip_prefix('\'')?.strip_suffix('\'')?;
-    let mut chars = inner.chars();
-    let c = match chars.next()? {
-        '\\' => match chars.next()? {
-            'n' => '\n',
-            'r' => '\r',
-            't' => '\t',
-            '0' => '\0',
-            '\\' => '\\',
-            '\'' => '\'',
-            _ => return None,
-        },
-        c => c,
-    };
-    if chars.next().is_some() || !c.is_ascii() {
-        return None;
-    }
-    Some(c as u8 as i128)
 }
 
 fn read_string(it: &mut std::iter::Peekable<std::str::Chars<'_>>, ln: usize) -> R<String> {
@@ -445,32 +457,38 @@ fn tokenize(line: &str, ln: usize) -> R<Vec<Tok>> {
             it.next();
             toks.push(Tok::Str(read_string(&mut it, ln)?));
         } else if c == '\'' {
-            let mut s = String::from("'");
-            it.next();
+            let mut s = String::new();
+            s.push(it.next().unwrap());
 
-            let ch = it.next().ok_or_else(|| ParseError {
-                line: ln,
-                msg: "unterminated character literal".into(),
-            })?;
+            let mut closed = false;
+            let mut escaped = false;
 
-            s.push(ch);
-
-            if ch == '\\' {
-                let escaped = it.next().ok_or_else(|| ParseError {
-                    line: ln,
-                    msg: "unterminated character escape".into(),
-                })?;
-                s.push(escaped);
+            for ch in it.by_ref() {
+                s.push(ch);
+                if escaped {
+                    escaped = false;
+                } else if ch == '\\' {
+                    escaped = true;
+                } else if ch == '\'' {
+                    closed = true;
+                    break;
+                }
             }
 
-            if it.next() != Some('\'') {
+            if !closed || escaped {
                 return Err(ParseError {
                     line: ln,
-                    msg: "expected closing `'` in character literal".into(),
+                    msg: "unterminated character literal".into(),
                 });
             }
 
-            s.push('\'');
+            if parse_ascii_char(&s).is_none() {
+                return Err(ParseError {
+                    line: ln,
+                    msg: format!("invalid character literal `{s}`"),
+                });
+            }
+
             toks.push(Tok::Word(s));
         } else if c == '@' {
             it.next();
@@ -514,10 +532,6 @@ fn tokenize(line: &str, ln: usize) -> R<Vec<Tok>> {
 
     Ok(toks)
 }
-
-// ---------------------------------------------------------------------------
-// Cursor
-// ---------------------------------------------------------------------------
 
 struct Cur<'a> {
     t: &'a [Tok],
@@ -662,6 +676,20 @@ impl<'a> Cur<'a> {
         self.float64_impl(&w, what)
     }
 
+    fn raw_int<T: TryFrom<i128>>(&mut self, what: &str) -> R<T> {
+        let w = self.word()?;
+        self.raw_int_impl(&w, what)
+    }
+
+    fn raw_int_impl<T: TryFrom<i128>>(&mut self, w: &str, what: &str) -> R<T> {
+        let v = w.parse::<i128>().ok().and_then(|v| T::try_from(v).ok());
+
+        match v {
+            Some(v) => Ok(v),
+            None => self.err(format!("invalid {what} `{w}`")),
+        }
+    }
+
     fn symbol(&mut self) -> R<String> {
         let w = self.word()?;
         match w.strip_prefix('@') {
@@ -686,10 +714,6 @@ fn parse_int(s: &str, allow_hex: bool) -> Option<i128> {
     Some(if neg { -v } else { v })
 }
 
-// ---------------------------------------------------------------------------
-// Module parser
-// ---------------------------------------------------------------------------
-
 #[derive(Default)]
 struct Symbols {
     funcs: HashMap<String, FuncId>,
@@ -699,8 +723,8 @@ struct Symbols {
 struct Body {
     func: FuncId,
     retype: Type,
-    start: usize, // index into lines, first body line
-    end: usize,   // exclusive
+    start: usize,
+    end: usize,
 }
 
 type Line = (usize, Vec<Tok>);
@@ -943,10 +967,6 @@ fn parse_global(c: &mut Cur) -> R<(Global, String)> {
     ))
 }
 
-// ---------------------------------------------------------------------------
-// Function body parser
-// ---------------------------------------------------------------------------
-
 struct Ctx<'a> {
     syms: &'a Symbols,
     vals: HashMap<String, ValueId>,
@@ -964,7 +984,6 @@ impl Ctx<'_> {
     ) -> R<ValueId> {
         let w = c.word()?;
 
-        // Existing SSA value.
         if w.starts_with('%') {
             let Some(&v) = self.vals.get(&w) else {
                 return c.err(format!("undefined value `{w}`"));
@@ -980,7 +999,6 @@ impl Ctx<'_> {
             return Ok(v);
         }
 
-        // Explicitly typed or inferred constant.
         let (ty, literal) = match w.parse::<Type>() {
             Ok(ty) => (ty, None),
             Err(_) => {
@@ -1093,7 +1111,7 @@ impl Ctx<'_> {
 
         if c.eat(')') {
             if !ptypes.is_empty() {
-                return c.err("incorrect number of block arguments");
+                return c.err("incorrect number of arguments");
             }
             return Ok(values);
         }
@@ -1102,7 +1120,7 @@ impl Ctx<'_> {
             let index = values.len();
 
             let Some(&pty) = ptypes.get(index) else {
-                return c.err("too many block arguments");
+                return c.err("too many arguments");
             };
 
             values.push(self.value(def, blk, c, Some(pty))?);
@@ -1116,7 +1134,7 @@ impl Ctx<'_> {
         }
 
         if values.len() != ptypes.len() {
-            return c.err("incorrect number of block arguments");
+            return c.err("incorrect number of arguments");
         }
 
         Ok(values)
@@ -1154,7 +1172,6 @@ fn parse_body(module: &Module, retype: Type, lines: &[Line], syms: &Symbols) -> 
         retype,
     };
 
-    // pass 1: blocks and their params
     let mut first = true;
     for (ln, toks) in lines.iter().filter(|(_, t)| is_block_header(t)) {
         let mut c = Cur {
@@ -1199,7 +1216,6 @@ fn parse_body(module: &Module, retype: Type, lines: &[Line], syms: &Symbols) -> 
         });
     }
 
-    // pass 2: instructions
     let mut cur_block: Option<BlockId> = None;
     for (ln, toks) in lines {
         if is_block_header(toks) {
@@ -1218,7 +1234,6 @@ fn parse_body(module: &Module, retype: Type, lines: &[Line], syms: &Symbols) -> 
             return c.err("instruction outside of a block");
         };
 
-        // optional `%x =`
         let mut res_name = None;
         if let (Some(Tok::Word(w)), Some(Tok::P('='))) = (toks.first(), toks.get(1)) {
             if w.starts_with('%') {
@@ -1316,7 +1331,7 @@ fn parse_inst(
                     let v: f64 = c.float64("float")?;
                     def.make_float_const(blk, ty, v)
                 }
-                _ => panic!(),
+                _ => return c.err(format!("expected float type for `fconst`, found `{ty}`")),
             }
         }
         "undef" => {
@@ -1369,7 +1384,7 @@ fn parse_inst(
         "nalloca" => {
             let ty: Type = c.val("type")?;
             c.expect(',')?;
-            let n: usize = c.int("length")?;
+            let n: usize = c.raw_int("count")?;
             def.make_nalloca(blk, ty, n)
         }
         "load" | "load.volatile" => {
@@ -1381,7 +1396,8 @@ fn parse_inst(
             let p = ctx.value_of(def, blk, c, Type::Pointer)?;
             c.expect(',')?;
             let v = ctx.value(def, blk, c, None)?;
-            def.make_store(blk, m == "store.volatile", p, v)
+            def.make_store(blk, m == "store.volatile", p, v);
+            ValueId::MAX
         }
         "ptroffset" => {
             let b = ctx.value_of(def, blk, c, Type::Pointer)?;
@@ -1492,10 +1508,10 @@ mod tests {
         let src = r#"
 module "t"
 
-declare @helper(i64) -> i64 [linkage(default), callconv(default)]
+declare @helper(i64) -> i64 linkage(default) callconv(default)
 declare @voidhelper() -> void
 
-define @f(i64) -> i64 [linkage(default), callconv(default)] {
+define @f(i64) -> i64 linkage(default) callconv(default) {
 bb0(%0: i64):
   %1 = iconst i64 0
   br bb1(%1)
