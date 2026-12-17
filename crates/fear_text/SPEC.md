@@ -1266,10 +1266,10 @@ The type of an inline constant is **not required** when it can be unambiguously 
 - **`br`** — branch arguments are inferred from the parameters of the target basic block.
 - **`call`** — arguments are inferred from the parameter types in the called function's signature.
 - **`ret`** — the return value is inferred from the return type of the current function.
+- **`cmp` and `fcmp`** — the second operand type is inferred from the first operand type.
 
 #### 2. When the type is REQUIRED
 
-- **`cmp` and `fcmp`** — for both comparison operands.
 - **`store` and `store.volatile`** — for the value being stored (the second operand).
 - **`ptroffset` and `elementptr`** — for the offset operand (`offset`).
 - **`cast`** — for the source value being converted.

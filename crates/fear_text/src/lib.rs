@@ -1435,15 +1435,17 @@ fn parse_inst(
         "cmp" => {
             let k: IntCmp = c.val("integer predicate")?;
             let a = ctx.value(def, blk, c, None)?;
+            let ty = def.get_type_of(a);
             c.expect(',')?;
-            let b = ctx.value(def, blk, c, None)?;
+            let b = ctx.value_of(def, blk, c, ty)?;
             def.make_int_cmp(blk, k, a, b)
         }
         "fcmp" => {
             let k: FloatCmp = c.val("float predicate")?;
             let a = ctx.value(def, blk, c, None)?;
+            let ty = def.get_type_of(a);
             c.expect(',')?;
-            let b = ctx.value(def, blk, c, None)?;
+            let b = ctx.value_of(def, blk, c, ty)?;
             def.make_float_cmp(blk, k, a, b)
         }
         "alloca" => {

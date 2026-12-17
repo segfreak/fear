@@ -1,0 +1,21 @@
+
+declare @abort() -> void
+
+define @assert(i1) -> void {
+bb0(%c: i1):
+	condbr %c, bb1, bb2
+bb1:
+	ret
+bb2:
+	call void @abort()
+	ret
+}
+
+define @main() -> i32 {
+bb0:
+	%b = cmp eq i32 0, 1
+	call void @assert(%b)
+	ret 0
+}
+
+
