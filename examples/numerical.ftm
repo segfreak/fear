@@ -1,0 +1,65 @@
+module "numerical"
+
+define @f32.from_bits(i32) -> f32 {
+bb0(%bits: i32):
+  %f = cast %bits bitcast f32
+  ret %f
+}
+
+define @f64.from_bits(i64) -> f64 {
+bb0(%bits: i64):
+  %f = cast %bits bitcast f64
+  ret %f
+}
+
+define @clamp(f64, f64, f64) -> f64 {
+bb0(%0: f64, %1: f64, %2: f64):
+  %3 = fcmp olt %0, %1
+  condbr %3, bb1(), bb2()
+
+bb1:
+  ret %1
+
+bb2:
+  %4 = fcmp ogt %0, %2
+  condbr %4, bb3(), bb4()
+
+bb3:
+  ret %2
+
+bb4:
+  ret %0
+}
+
+define @polynomial(f64) -> f64 {
+bb0(%0: f64):
+  %1 = call f64 @f64.from_bits(0x4000000000000000)
+  %2 = call f64 @f64.from_bits(0x4008000000000000)
+  %3 = call f64 @f64.from_bits(0x4010000000000000)
+
+  %4 = fmul f64 %0, %0
+  %5 = fmul f64 %1, %4
+  %6 = fmul f64 %2, %0
+  %7 = fadd f64 %5, %6
+  %8 = fadd f64 %7, %3
+
+  ret %8
+}
+
+define @main() -> i32 {
+bb0:
+  ; clamp(15.0, 0.0, 10.0) = 10.0
+  %0 = call f64 @f64.from_bits(0x402E000000000000)
+  %1 = call f64 @f64.from_bits(0x0000000000000000)
+  %2 = call f64 @f64.from_bits(0x4024000000000000)
+
+  %3 = call f64 @clamp(%0, %1, %2)
+
+  ; polynomial(2.0) = 23.0
+  ; f(x) = 2*x^2 + 3*x + 4
+  %4 = call f64 @f64.from_bits(0x4000000000000000)
+  %5 = call f64 @polynomial(%4)
+
+  %6 = iconst i32 0
+  ret %6
+}

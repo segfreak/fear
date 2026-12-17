@@ -1,0 +1,13 @@
+module "hello_world"
+
+declare @puts(ptr) -> i32
+
+global @format internal align 1 size 64 = cstring "Hello, World!"
+
+define @main() -> i32 {
+bb0:
+  %0 = globaddr @format
+  %2 = call i32 @puts(%0)
+  %3 = iconst i32 0
+  ret %3
+}

@@ -2,21 +2,19 @@ name: Rust
 
 on:
   push:
-    branches: [ "dev" ]
+    branches: [ "master", "ng" ]
   pull_request:
-    branches: [ "dev" ]
+    branches: [ "master", "ng" ]
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
 
     steps:
     - uses: actions/checkout@v4
-    - name: Installing depenedencies
-      run: cargo install cbindgen
+
     - name: Run tests
-      run: make test RELEASE=1 LLVM=OFF
+      run: RUST_LOG=debug cargo test --release

@@ -1,0 +1,24 @@
+
+declare @putc(i32, ptr) -> void
+
+define @get_stdout() -> ptr {
+bb0:
+    %gaddr = globaddr @stdout
+    %stream = load ptr %gaddr
+    ret %stream
+}
+
+define @main() -> i32 {
+bb0:
+    %st = call ptr @get_stdout()
+    call void @putc('\x41', %st)
+    call void @putc('\x42', %st)
+    call void @putc('\x43', %st)
+    call void @putc('\x44', %st)
+    call void @putc('\x45', %st)
+    call void @putc('\x46', %st)
+    call void @putc('\n', %st)
+    ret 0
+}
+
+global @stdout external align 8 size 8

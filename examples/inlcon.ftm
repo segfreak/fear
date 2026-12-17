@@ -1,0 +1,52 @@
+declare @randbool() -> i1
+declare @time(ptr) -> i64
+declare @srand(i32) -> void
+declare @putd(i32) -> void
+
+
+define @tinfer() -> i8 {
+bb0:
+    ret 0 ; i8
+}
+
+define @inlcon() -> i8 {
+bb0:
+    ret i8 0
+}
+
+define @bax(i64) -> i64 {
+bb0(%0: i64):
+    %1 = add i64 10, 20
+    %2 = mul i64 %1, 4
+    %3 = mul i64 %0, %1
+    ret %3
+}
+
+define @foo() -> i32 {
+bb0:
+    %np = cast i64 0 itop ptr
+    %tm = call i64 @time(%np)
+    %tm32 = cast %tm trunc i32
+    call void @srand(%tm32)
+    %c = call i1 @randbool()
+    condbr %c, bb1, bb2
+bb1:
+    %x = iconst i32 42
+    %y = add i32 %x, %x
+    ret %y
+bb2:
+    %a = add i32 42, 42
+    ret %a
+}
+
+define @bar() -> i32 {
+bb0:
+    %e = cmp eq i32 2, i32 4 
+    %v = select i32 %e, 42, 67
+    ret %v
+}
+
+define @main() -> i32 {
+bb0:
+    ret 0
+}

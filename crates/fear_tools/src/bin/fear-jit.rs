@@ -1,0 +1,145 @@
+use clap::*;
+use fear::prelude::*;
+use fear_compiler_api::Backend;
+use fear_compiler_api::jit::{JitConfig, JitSession};
+use fear_tools::{optimize_module, read_module, styles};
+use std::ffi::CString;
+use std::path::PathBuf;
+use target_lexicon::Triple;
+
+#[derive(Parser, Debug)]
+#[command(
+    name = "fearjit",
+    author,
+    version,
+    about = "FEAR module JIT interpreter and execution engine",
+    long_about = "Loads a FEAR module (.fbm or .ftm), optimizes its IR, compiles it \
+                  in memory using the JIT engine, and executes the entry-point function.",
+    styles = styles(),
+    propagate_version = true,
+    arg_required_else_help = true,
+)]
+struct Cli {
+    /// Input FEAR module (.fbm or .ftm).
+    ///
+    /// Path to the binary or textual FEAR IR module to execute.
+    input: PathBuf,
+
+    /// JIT code generation backend to use.
+    ///
+    /// Selects the compiler backend used for in-memory compilation.
+    /// Automatically selects a supported host JIT backend if omitted.
+    #[arg(short = 'b', long = "backend", value_enum, value_name = "BACKEND")]
+    backend: Option<Backend>,
+
+    /// Optimization level.
+    ///
+    /// Controls the intensity of IR and backend optimization passes applied
+    /// prior to JIT compilation.
+    #[arg(
+        long = "opt",
+        value_enum,
+        value_name = "LEVEL",
+        default_value_t = OptLevel::None
+    )]
+    opt_level: OptLevel,
+
+    /// Enable high-level Expression Tree optimizations.
+    ///
+    /// Lifts function bodies into Expression Trees, runs cost-guided rewrite
+    /// passes, and lowers them back to FEAR IR followed by cleanup passes.
+    #[arg(long = "enable-exprtree")]
+    exprtree: bool,
+
+    /// Maximum number of Expression Tree optimization passes.
+    ///
+    /// Caps the pass pipeline iterations per function when `--enable-exprtree`
+    /// is active.
+    #[arg(
+        long = "exprtree-max-passes",
+        value_name = "COUNT",
+        default_value_t = 64,
+        requires = "exprtree"
+    )]
+    exprtree_max_passes: i32,
+
+    /// Entry-point function name.
+    ///
+    /// Specifies the exported symbol to invoke as the program entry point.
+    /// Must have a C-compatible signature `fn(i32, *const *const i8) -> i32`.
+    #[arg(
+        short = 'e',
+        long = "entry",
+        value_name = "SYMBOL",
+        default_value = "main"
+    )]
+    entry: String,
+
+    /// Preload shared libraries before execution.
+    ///
+    /// Loads one or more dynamic libraries (e.g., `.so`, `.dll`, `.dylib`) into
+    /// the JIT process address space to resolve external symbols.
+    #[arg(short = 'l', long = "lib", value_name = "PATH", num_args = 1..)]
+    libs: Vec<PathBuf>,
+
+    /// Arguments forwarded to the guest program.
+    ///
+    /// All trailing arguments after the input module are passed to the entry
+    /// function via `argc` and `argv` (with `argv[0]` set to the input path).
+    #[arg(
+        value_name = "ARGS",
+        trailing_var_arg = true,
+        allow_hyphen_values = true
+    )]
+    args: Vec<String>,
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    pretty_env_logger::init();
+
+    let cli = Cli::parse();
+
+    let triple = Triple::host();
+
+    let mut module = read_module(&cli.input)?;
+    optimize_module(
+        &mut module,
+        &triple,
+        cli.opt_level,
+        cli.exprtree,
+        cli.exprtree_max_passes,
+    );
+
+    let config = JitConfig::new(
+        Backend::new_for_jit().ok_or("no jit backend avaible")?,
+        cli.opt_level,
+        false,
+    );
+    let mut session = JitSession::new(config).unwrap();
+
+    for lib in cli.libs.iter() {
+        let _ = session.load_entire_library(lib);
+    }
+
+    session.module(&module).expect("jit error");
+    session.finalize().expect("jit error");
+
+    type MainFn = unsafe extern "C" fn(i32, *const *const i8) -> i32;
+    let main: MainFn = unsafe { session.symbol(&cli.entry).expect("no entry-point") };
+
+    let mut args: Vec<CString> = Vec::with_capacity(cli.args.len() + 1);
+    args.push(CString::new(cli.input.to_string_lossy().to_string())?);
+
+    for arg in &cli.args {
+        args.push(CString::new(arg.as_str())?);
+    }
+
+    let argc = args.len() as i32;
+
+    let mut argv: Vec<*const i8> = args.iter().map(|arg| arg.as_ptr()).collect();
+    argv.push(std::ptr::null());
+
+    let exit_code = unsafe { main(argc, argv.as_ptr()) };
+
+    std::process::exit(exit_code)
+}

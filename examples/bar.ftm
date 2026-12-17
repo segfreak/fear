@@ -1,0 +1,23 @@
+
+define @merge(i32, i32) -> i64 {
+bb0(%a: i32, %b: i32):
+    %base = alloca i64
+    store %base, %a
+    %one = iconst i64 1 
+    %next = elementptr i32 %base, %one
+    store %next, %b
+    %res = load i64 %base
+    ret %res
+}
+
+declare @putlx(i64) -> void
+declare @putchar(i32) -> void
+
+define @main() -> i32 {
+bb0:
+    %ab = call i64 @merge(i32 0xAAAAAAAA, 
+                          i32 0xBBBBBBBB)
+    call void @putlx(%ab)
+    call void @putchar(i32 '\n')
+    ret i32 0
+}

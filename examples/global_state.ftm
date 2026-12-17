@@ -1,0 +1,37 @@
+module "global_state"
+
+global @counter internal writable align 4 size 4 = bytes [00 00 00 00]
+
+global @message internal align 1 size 32 = cstring "counter updated"
+
+declare @puts(ptr) -> i32
+
+define @increment() -> i32 {
+bb0:
+  %0 = globaddr @counter
+  %1 = load i32 %0
+
+  %2 = iconst i32 1
+  %3 = add i32 %1, %2
+
+  store %0, %3
+  ret %3
+}
+
+define @get_counter() -> i32 {
+bb0:
+  %0 = globaddr @counter
+  %1 = load i32 %0
+  ret %1
+}
+
+define @main() -> i32 {
+bb0:
+  %0 = call i32 @increment()
+
+  %1 = globaddr @message
+  %2 = call i32 @puts(%1)
+
+  %3 = call i32 @get_counter()
+  ret %3
+}
