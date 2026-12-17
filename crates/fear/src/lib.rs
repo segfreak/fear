@@ -1263,7 +1263,6 @@ pub enum EdgeKind {
     Else,
 }
 
-
 impl FunctionDef {
     /// Returns all control-flow edges in the function.
     pub fn edges(&self) -> Vec<CfgEdge> {
@@ -1292,15 +1291,9 @@ impl FunctionDef {
                     then_block,
                     else_block,
                 } => {
-                    let then_count = self
-                        .blocks
-                        .get(&then_block)
-                        .map_or(0, |b| b.params.len());
+                    let then_count = self.blocks.get(&then_block).map_or(0, |b| b.params.len());
 
-                    let else_count = self
-                        .blocks
-                        .get(&else_block)
-                        .map_or(0, |b| b.params.len());
+                    let else_count = self.blocks.get(&else_block).map_or(0, |b| b.params.len());
 
                     if term.operands.len() < 1 + then_count + else_count {
                         continue;
@@ -1317,9 +1310,7 @@ impl FunctionDef {
                         from,
                         to: else_block,
                         kind: EdgeKind::Else,
-                        args: term.operands
-                            [1 + then_count..1 + then_count + else_count]
-                            .to_vec(),
+                        args: term.operands[1 + then_count..1 + then_count + else_count].to_vec(),
                     });
                 }
 
@@ -1353,21 +1344,14 @@ impl FunctionDef {
     /// Replaces a block terminator.
     ///
     /// Existing instruction ID is preserved.
-    pub fn replace_terminator(
-        &mut self,
-        block: BlockId,
-        mut term: Inst,
-    ) {
+    pub fn replace_terminator(&mut self, block: BlockId, mut term: Inst) {
         assert!(term.kind.is_terminator());
         assert!(self.blocks.contains_key(&block));
 
         match term.kind {
             InstKind::Jump(target) => {
                 assert!(self.blocks.contains_key(&target));
-                assert_eq!(
-                    term.operands.len(),
-                    self.blocks[&target].params.len()
-                );
+                assert_eq!(term.operands.len(), self.blocks[&target].params.len());
             }
 
             InstKind::JumpIf {
@@ -1395,7 +1379,9 @@ impl FunctionDef {
         term.result = None;
 
         if let Some(old_id) = self.blocks[&block].term {
-            let old = self.insts.get(&old_id)
+            let old = self
+                .insts
+                .get(&old_id)
                 .expect("block terminator does not exist");
 
             assert!(old.kind.is_terminator());
@@ -1432,10 +1418,7 @@ impl FunctionDef {
             return false;
         }
 
-        let Some(term_id) = self.blocks
-            .get(&from)
-            .and_then(|b| b.term)
-        else {
+        let Some(term_id) = self.blocks.get(&from).and_then(|b| b.term) else {
             return false;
         };
 
@@ -1446,9 +1429,10 @@ impl FunctionDef {
         let params = &self.blocks[&new].params;
 
         if args.len() != params.len()
-            || args.iter().zip(params).any(|(&a, &b)| {
-                self.get_type_of(a) != self.get_type_of(b)
-            })
+            || args
+                .iter()
+                .zip(params)
+                .any(|(&a, &b)| self.get_type_of(a) != self.get_type_of(b))
         {
             return false;
         }
@@ -1477,10 +1461,7 @@ impl FunctionDef {
                 if *then_block == old {
                     *then_block = new;
 
-                    term.operands.splice(
-                        1..1 + then_count,
-                        args,
-                    );
+                    term.operands.splice(1..1 + then_count, args);
                 } else if *else_block == old {
                     *else_block = new;
 
@@ -1505,15 +1486,8 @@ impl FunctionDef {
     /// For JumpIf, removes the matching branch and converts
     /// the terminator into an unconditional Jump to the
     /// remaining branch.
-    pub fn remove_edge(
-        &mut self,
-        from: BlockId,
-        to: BlockId,
-    ) -> bool {
-        let Some(term_id) = self.blocks
-            .get(&from)
-            .and_then(|b| b.term)
-        else {
+    pub fn remove_edge(&mut self, from: BlockId, to: BlockId) -> bool {
+        let Some(term_id) = self.blocks.get(&from).and_then(|b| b.term) else {
             return false;
         };
 
@@ -1537,13 +1511,9 @@ impl FunctionDef {
                 then_block,
                 else_block,
             } => {
-                let then_count = self.blocks
-                    .get(&then_block)
-                    .map_or(0, |b| b.params.len());
+                let then_count = self.blocks.get(&then_block).map_or(0, |b| b.params.len());
 
-                let else_count = self.blocks
-                    .get(&else_block)
-                    .map_or(0, |b| b.params.len());
+                let else_count = self.blocks.get(&else_block).map_or(0, |b| b.params.len());
 
                 if term.operands.len() != 1 + then_count + else_count {
                     return false;
@@ -1553,8 +1523,7 @@ impl FunctionDef {
 
                 if then_block == to && else_block == to {
                     let then_args = &term.operands[1..1 + then_count];
-                    let else_args = &term.operands
-                        [1 + then_count..1 + then_count + else_count];
+                    let else_args = &term.operands[1 + then_count..1 + then_count + else_count];
 
                     // Cannot collapse branches with different
                     // arguments into a single unconditional edge.
@@ -1571,9 +1540,7 @@ impl FunctionDef {
 
                     self.replace_terminator(from, jump);
                 } else if then_block == to {
-                    let args = term.operands
-                        [1 + then_count..1 + then_count + else_count]
-                        .to_vec();
+                    let args = term.operands[1 + then_count..1 + then_count + else_count].to_vec();
 
                     let jump = Inst {
                         kind: InstKind::Jump(else_block),
@@ -1609,6 +1576,7 @@ impl FunctionDef {
     }
 }
 
+#[allow(unused)]
 pub mod tests {
     use target_lexicon::Triple;
 

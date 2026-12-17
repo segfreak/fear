@@ -1006,19 +1006,18 @@ mod tests {
             let get_message_fn: unsafe extern "C" fn() -> *const c_char =
                 std::mem::transmute(get_message_ptr);
 
-            unsafe {
-                set_counter_fn(10);
-                assert_eq!(get_counter_fn(), 10);
-                assert_eq!(increment_counter_fn(), 11);
+            set_counter_fn(10);
+            assert_eq!(get_counter_fn(), 10);
+            assert_eq!(increment_counter_fn(), 11);
 
-                let constant = get_constant_fn();
+            let constant = get_constant_fn();
+            println!("get_constant() = {}", constant);
 
-                let msg_ptr = get_message_fn();
-                assert!(!msg_ptr.is_null());
-                
-                let msg = CStr::from_ptr(msg_ptr).to_str().expect("Invalid UTF-8");
-                assert_eq!(msg, "Hello from fear!");
-            }
+            let msg_ptr = get_message_fn();
+            assert!(!msg_ptr.is_null());
+
+            let msg = CStr::from_ptr(msg_ptr).to_str().expect("Invalid UTF-8");
+            assert_eq!(msg, "Hello from fear!");
         }
     }
 }

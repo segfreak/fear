@@ -88,7 +88,7 @@ impl Module {
         for (id, f) in self.iter_functions().filter(|(_, f)| f.get_definition().is_some()) {
             if let Err(e) = self.verify_function( f) {
                 errs.insert(id, e.clone());
-                log::error!("verify error in {}: {}", f.name, e);
+                log::error!("at {}::{} - {}", self.name, f.name, e);
             }
         }
 

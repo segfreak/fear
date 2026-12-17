@@ -1,12 +1,10 @@
 use clap::*;
 use fear::prelude::*;
-use fear_compiler_api::aot::OutputType;
+use fear_compiler_api::Backend;
 use fear_compiler_api::jit::{JitConfig, JitSession};
-use fear_compiler_api::{Backend, aot, jit};
-use fear_tools::{read_module, styles};
+use fear_tools::{optimize_module, read_module, styles};
 use std::ffi::CString;
-use std::str::FromStr;
-use std::{fs::File, path::PathBuf};
+use std::path::PathBuf;
 use target_lexicon::Triple;
 
 #[derive(Parser, Debug)]
@@ -38,14 +36,43 @@ struct Cli {
     ///
     /// Controls the intensity of IR and backend optimization passes applied
     /// prior to JIT compilation.
-    #[arg(long = "opt", value_enum, value_name = "LEVEL", default_value = "default")]
+    #[arg(
+        long = "opt",
+        value_enum,
+        value_name = "LEVEL",
+        default_value = "default"
+    )]
     opt_level: OptLevel,
+
+    /// Enable high-level Expression Tree optimizations.
+    ///
+    /// Lifts function bodies into Expression Trees, runs cost-guided rewrite
+    /// passes, and lowers them back to FEAR IR followed by cleanup passes.
+    #[arg(long = "enable-exprtree")]
+    exprtree: bool,
+
+    /// Maximum number of Expression Tree optimization passes.
+    ///
+    /// Caps the pass pipeline iterations per function when `--enable-exprtree`
+    /// is active.
+    #[arg(
+        long = "exprtree-max-passes",
+        value_name = "COUNT",
+        default_value_t = 64,
+        requires = "exprtree"
+    )]
+    exprtree_max_passes: i32,
 
     /// Entry-point function name.
     ///
     /// Specifies the exported symbol to invoke as the program entry point.
     /// Must have a C-compatible signature `fn(i32, *const *const i8) -> i32`.
-    #[arg(short = 'e', long = "entry", value_name = "SYMBOL", default_value = "main")]
+    #[arg(
+        short = 'e',
+        long = "entry",
+        value_name = "SYMBOL",
+        default_value = "main"
+    )]
     entry: String,
 
     /// Preload shared libraries before execution.
@@ -59,7 +86,11 @@ struct Cli {
     ///
     /// All trailing arguments after the input module are passed to the entry
     /// function via `argc` and `argv` (with `argv[0]` set to the input path).
-    #[arg(value_name = "ARGS", trailing_var_arg = true, allow_hyphen_values = true)]
+    #[arg(
+        value_name = "ARGS",
+        trailing_var_arg = true,
+        allow_hyphen_values = true
+    )]
     args: Vec<String>,
 }
 
@@ -71,10 +102,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let triple = Triple::host();
 
     let mut module = read_module(&cli.input)?;
-    module.optimize(cli.opt_level, &Triple::host());
+    optimize_module(
+        &mut module,
+        &triple,
+        cli.opt_level,
+        cli.exprtree,
+        cli.exprtree_max_passes,
+    );
 
     let config = JitConfig::new(
-        Backend::new_for_jit().ok_or("cannot select backend for jit")?,
+        Backend::new_for_jit().ok_or("no jit backend avaible")?,
         triple,
         cli.opt_level,
         false,

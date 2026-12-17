@@ -2,7 +2,7 @@ module "global_state"
 
 global @counter internal writable align 4 size 4 = bytes [00 00 00 00]
 
-global @message internal align 1 size 15 = cstring "counter updated"
+global @message internal align 1 size 32 = cstring "counter updated"
 
 declare @puts(ptr) -> i32
 

@@ -7,17 +7,10 @@ macro_rules! w {
     ($o:expr, $($a:tt)*) => { write!($o, $($a)*).unwrap() };
 }
 
-fn sig_params(sig: &FunctionSignature) -> Vec<Type> {
-    sig.params.clone()
-}
-
-fn sig_ret(sig: &FunctionSignature) -> Type {
-    sig.returns
-}
-
 fn make_sig(params: Vec<Type>, ret: Type) -> FunctionSignature {
     FunctionSignature::new(params, ret)
 }
+
 #[derive(Debug)]
 pub struct ParseError {
     pub line: usize,

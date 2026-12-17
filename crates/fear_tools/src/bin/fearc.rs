@@ -2,7 +2,7 @@ use clap::*;
 use fear::prelude::*;
 use fear_compiler_api::aot::OutputType;
 use fear_compiler_api::{Backend, aot};
-use fear_tools::{read_module, styles};
+use fear_tools::{optimize_module, read_module, styles};
 use std::str::FromStr;
 use std::{fs::File, path::PathBuf};
 use target_lexicon::Triple;
@@ -67,6 +67,25 @@ struct Cli {
     #[arg(long = "opt", value_enum, value_name = "LEVEL", default_value = "default")]
     opt_level: OptLevel,
 
+    /// Enable high-level Expression Tree optimizations.
+    ///
+    /// Lifts function bodies into Expression Trees, runs cost-guided rewrite
+    /// passes, and lowers them back to FEAR IR followed by cleanup passes.
+    #[arg(long = "enable-exprtree")]
+    exprtree: bool,
+
+    /// Maximum number of Expression Tree optimization passes.
+    ///
+    /// Caps the pass pipeline iterations per function when `--enable-exprtree`
+    /// is active.
+    #[arg(
+        long = "exprtree-max-passes",
+        value_name = "COUNT",
+        default_value_t = 64,
+        requires = "exprtree"
+    )]
+    exprtree_max_passes: i32,
+
     /// Enable position-independent code (PIC) generation.
     ///
     /// Emits relocatable code suitable for shared libraries and ASLR-enabled
@@ -90,6 +109,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let output_type = cli.output_type.unwrap_or(OutputType::Object);
     let triple = cli.triple.unwrap_or_else(Triple::host);
+    let level = cli.opt_level;
 
     let config = aot::CompilerConfig::setup(
         output_type,
@@ -100,7 +120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let mut module = read_module(&cli.input)?;
-    module.optimize(config.opt_level, &triple);
+    optimize_module(&mut module, &triple, level, cli.exprtree, cli.exprtree_max_passes);
 
     let writer: Box<dyn std::io::Write> = match cli.output {
         Some(path) => Box::new(

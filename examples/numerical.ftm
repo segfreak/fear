@@ -33,3 +33,21 @@ bb0(%0: f64):
 
   ret %8
 }
+
+define @main() -> i32 {
+bb0:
+  ; clamp(15.0, 0.0, 10.0) = 10.0
+  %0 = fconst f64 0x402E000000000000
+  %1 = fconst f64 0x0000000000000000
+  %2 = fconst f64 0x4024000000000000
+
+  %3 = call f64 @clamp(%0, %1, %2)
+
+  ; polynomial(2.0) = 23.0
+  ; f(x) = 2*x^2 + 3*x + 4
+  %4 = fconst f64 0x4000000000000000
+  %5 = call f64 @polynomial(%4)
+
+  %6 = iconst i32 0
+  ret %6
+}

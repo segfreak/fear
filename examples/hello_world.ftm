@@ -2,11 +2,12 @@ module "hello_world"
 
 declare @puts(ptr) -> i32
 
-global @format internal align 1 size 32 = cstring "Hello, World!"
+global @format internal align 1 size 64 = cstring "Hello, World, lil bitch"
 
 define @main() -> i32 {
 bb0:
   %0 = globaddr @format
   %2 = call i32 @puts(%0)
-  ret %2
+  %3 = iconst i32 0
+  ret %3
 }

@@ -1,44 +1,101 @@
 module "bsearch"
 
-define @binary_search(ptr, i64, i64) -> i64 {
+define @bsearch(ptr, i64, i64) -> i64 {
 bb0(%0: ptr, %1: i64, %2: i64):
   %3 = iconst i64 0
-  %4 = sub i64 %1, %3
-  br bb1(%3, %4)
+  %4 = iconst i64 1
+  %5 = sub i64 %1, %4
+  br bb1(%3, %5)
 
-bb1(%5: i64, %6: i64):
-  %7 = cmp sgt %5, %6
-  condbr %7, bb4(), bb2(%5, %6)
+bb1(%6: i64, %7: i64):
+  %8 = cmp sgt %6, %7
+  condbr %8, bb4(), bb2(%6, %7)
 
-bb2(%8: i64, %9: i64):
-  %10 = add i64 %8, %9
-  %11 = iconst i64 2
-  %12 = udiv i64 %10, %11
+bb2(%9: i64, %10: i64):
+  %11 = sub i64 %10, %9
+  %12 = iconst i64 2
+  %13 = udiv i64 %11, %12
+  %14 = add i64 %9, %13
 
-  %13 = elementptr i64 %0, %12
-  %14 = load i64 %13
+  %15 = elementptr i64 %0, %14
+  %16 = load i64 %15
 
-  %15 = cmp eq %14, %2
-  condbr %15, bb3(%12), bb5(%12, %8, %9, %14)
+  %17 = cmp eq %16, %2
+  condbr %17, bb3(%14), bb5(%14, %9, %10, %16)
 
-bb3(%16: i64):
-  ret %16
+bb3(%18: i64):
+  ret %18
 
 bb4:
-  %17 = iconst i64 -1
-  ret %17
+  %19 = iconst i64 -1
+  ret %19
 
-bb5(%18: i64, %19: i64, %20: i64, %21: i64):
-  %22 = cmp slt %21, %2
-  condbr %22, bb6(%18, %19, %20), bb7(%18, %19)
+bb5(%20: i64, %21: i64, %22: i64, %23: i64):
+  %24 = cmp slt %23, %2
+  condbr %24, bb6(%20, %21, %22), bb7(%20, %21)
 
-bb6(%23: i64, %24: i64, %25: i64):
-  %26 = iconst i64 1
-  %27 = add i64 %23, %26
-  br bb1(%27, %25)
+bb6(%25: i64, %26: i64, %27: i64):
+  %28 = iconst i64 1
+  %29 = add i64 %25, %28
+  br bb1(%29, %27)
 
-bb7(%28: i64, %29: i64):
-  %30 = iconst i64 1
-  %31 = sub i64 %28, %30
-  br bb1(%29, %31)
+bb7(%30: i64, %31: i64):
+  %32 = iconst i64 1
+  %33 = sub i64 %30, %32
+  br bb1(%31, %33)
+}
+
+define @main() -> i32 {
+bb0:
+  %0 = iconst i64 10
+  %1 = nalloca i64, 10
+
+  %2 = iconst i64 1
+  %3 = iconst i64 3
+  %4 = iconst i64 5
+  %5 = iconst i64 7
+  %6 = iconst i64 9
+  %7 = iconst i64 11
+  %8 = iconst i64 13
+  %9 = iconst i64 15
+  %10 = iconst i64 17
+  %11 = iconst i64 19
+
+  %c0 = iconst i64 0
+  %c1 = iconst i64 1
+  %c2 = iconst i64 2
+  %c3 = iconst i64 3
+  %c4 = iconst i64 4
+  %c5 = iconst i64 5
+  %c6 = iconst i64 6
+  %c7 = iconst i64 7
+  %c8 = iconst i64 8
+  %c9 = iconst i64 9
+
+  %12 = elementptr i64 %1, %c0
+  store %12, %2
+  %13 = elementptr i64 %1, %c1
+  store %13, %3
+  %14 = elementptr i64 %1, %c2
+  store %14, %4
+  %15 = elementptr i64 %1, %c3
+  store %15, %5
+  %16 = elementptr i64 %1, %c4
+  store %16, %6
+  %17 = elementptr i64 %1, %c5
+  store %17, %7
+  %18 = elementptr i64 %1, %c6
+  store %18, %8
+  %19 = elementptr i64 %1, %c7
+  store %19, %9
+  %20 = elementptr i64 %1, %c8
+  store %20, %10
+  %21 = elementptr i64 %1, %c9
+  store %21, %11
+
+  %22 = iconst i64 7
+  %23 = call i64 @bsearch(%1, %0, %22)
+
+  %24 = iconst i32 0
+  ret %24
 }

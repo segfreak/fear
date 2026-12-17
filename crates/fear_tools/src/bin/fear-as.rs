@@ -1,8 +1,7 @@
 use clap::*;
-use fear::prelude::*;
 use fear_binary::Compression;
 use fear_tools::{read_module, styles};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 
