@@ -13,7 +13,7 @@ bb2:
 
 define @main() -> i32 {
 bb0:
-	%b = cmp eq i32 0, 1
+	%b = cmp eq i32 0, 0
 	call void @assert(%b)
 	ret 0
 }
