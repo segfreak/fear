@@ -114,7 +114,7 @@ pub fn reduce_expr(expr: Expr, triple: &Triple, changed: &mut bool) -> Expr {
 
                     let k = y.trailing_zeros() as i64;
 
-                    let bitwidth = a.ty.get_bitwidth(triple) as i64;
+                    let bitwidth = a.ty.bitwidth(triple) as i64;
                     let sign_shift = bitwidth - 1;
 
                     // (x >> sign_shift)

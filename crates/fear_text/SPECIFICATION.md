@@ -374,7 +374,9 @@ global_initializer =
 
 bytes_initializer =
     "bytes",
-    { hex_byte } ;
+    "[",
+    { hex_byte },
+    "]" ;
 
 cstring_initializer =
     "cstring",
@@ -492,6 +494,28 @@ value_identifier =
 block_identifier =
     "bb", integer ;
 
+operand =
+      value_identifier
+    | inline_constant ;
+
+inline_constant =
+    type,
+    constant_literal ;
+
+constant_literal =
+      integer_literal
+    | floating_point_literal ;
+
+integer_literal =
+      decimal_integer
+    | hexadecimal_integer
+    | character_literal ;
+
+floating_point_literal =
+      decimal_float
+    | integer_literal
+    | hexadecimal_bit_pattern ;
+
 integer =
       decimal_integer
     | hexadecimal_integer
@@ -566,14 +590,12 @@ global @name linkage [attributes] [= initializer]
 Example:
 
 ```text
-global @counter internal writable align 4 size 4 = bytes 00 00 00 00
+global @counter internal writable align 4 size 4 = bytes [00 00 00 00]
 ```
 
 ## 6.1. Linkage
 
 Every global declaration MUST specify a linkage that determines the visibility and linkage behavior of the declared global entity.
-
-The textual representation of a linkage MUST be one of the values supported by the FEAR `Linkage` parser.
 
 The following linkage values are recognized:
 
@@ -640,7 +662,21 @@ The relationship between declared size, initializer size and alignment is govern
 
 ## 6.3. Initializers
 
-Two initializer forms are supported.
+### Zeroinit initializer
+
+```text
+global @data internal align 4 size 4 = zeroinit
+```
+
+The `zeroinit` keyword specifies that the global is initialized with zero-filled data.
+
+The initializer represents a sequence of zero bytes whose length is determined by the global's size.
+
+Examples:
+
+```text
+= zeroinit
+```
 
 ### Byte initializer
 
@@ -655,10 +691,9 @@ Each byte consists of exactly two hexadecimal digits.
 Examples:
 
 ```text
-= bytes
-= bytes 00
-= bytes 00 01 02 03
-= bytes DE AD BE EF
+= bytes [00]
+= bytes [00 01 02 03]
+= bytes [DE AD BE EF]
 ```
 
 The initializer represents the specified sequence of bytes.
@@ -951,70 +986,28 @@ The opcode determines the instruction semantics.
 
 This section defines the instruction spellings emitted by the current printer.
 
-### 9.1.1. Floating-point constant
+## 9.1. Constants
+
+FEAR Textual IR supports integer and floating-point constants. Constants MAY be represented either as explicit constant instructions or as inline operands of other instructions.
+
+### 9.1.1. Integer Constants
+
+Integer constants are represented using an integer type followed by an integer literal.
+
+Explicit constant instruction syntax:
 
 ```text
-%0 = fconst f64 42.0
-%1 = fconst f64 42
-%2 = fconst f32 0x42280000
+%result = iconst TYPE INTEGER_LITERAL
 ```
 
-General syntax:
-
-```text
-%result = fconst TYPE FLOAT_LITERAL
-```
-
-The operand supports three representations:
-
-**Decimal floating-point literal**
-
-```text
-%0 = fconst f32 42.0
-%1 = fconst f64 -3.141592653589793
-%2 = fconst f64 1.0e10
-```
-
-The literal is parsed as a floating-point numeric value and converted to the specified floating-point type.
-
-**Integer literal**
-
-```text
-%0 = fconst f32 42
-%1 = fconst f64 -100
-%2 = fconst f64 0
-```
-
-Integer literals are interpreted as numeric values and converted to the specified floating-point type. They are not interpreted as raw bit patterns.
-
-**Raw hexadecimal bit pattern**
-
-```text
-%0 = fconst f32 0x42280000
-%1 = fconst f64 0x4045000000000000
-```
-
-Hexadecimal literals represent the exact raw bit pattern of the floating-point constant.
-
-The bit pattern is interpreted according to the specified floating-point type. Its width MUST match the width of that type.
-
-Raw hexadecimal bit patterns MUST be parsed using an unsigned integer representation. They MUST NOT be converted through a signed integer representation that could reject valid bit patterns.
-
-The three representations have distinct semantics: decimal and integer literals specify numeric values, whereas hexadecimal literals specify their exact binary representation.
-
-### 9.1.2 Integer constant
+Examples:
 
 ```text
 %0 = iconst i32 42
 %1 = iconst i32 -42
 %2 = iconst i32 0x2A
 %3 = iconst i64 0x1000
-```
-
-General syntax:
-
-```text
-%result = iconst TYPE INTEGER_LITERAL
+%4 = iconst i8 'A'
 ```
 
 The operand supports three representations:
@@ -1037,9 +1030,7 @@ Decimal literals represent signed integer numeric values.
 %2 = iconst i32 -0x10
 ```
 
-Hexadecimal literals represent integer numeric values.
-
-Hexadecimal digits are case-insensitive.
+Hexadecimal literals represent integer numeric values. Hexadecimal digits are case-insensitive.
 
 **Character literal**
 
@@ -1050,13 +1041,117 @@ Hexadecimal digits are case-insensitive.
 %3 = iconst i8 '\x41'
 ```
 
-Character literals represent one ASCII character or one supported escape sequence.
+Character literals represent one ASCII character or one supported escape sequence. Their value is converted to its corresponding ASCII integer value before conversion to the specified integer type.
 
-Their value is converted to its corresponding ASCII integer value before conversion to the specified integer type.
+Integer literals are converted to the specified integer type according to FEAR integer conversion rules.
 
-The literal is converted to the specified integer type according to the FEAR integer conversion rules.
+### 9.1.2. Floating-Point Constants
 
-The parser MUST distinguish integer numeric literals from floating-point literals and MUST NOT interpret integer hexadecimal literals as raw bit patterns.
+Floating-point constants are represented using a floating-point type followed by a floating-point literal.
+
+Explicit constant instruction syntax:
+
+```text
+%result = fconst TYPE FLOAT_LITERAL
+```
+
+Examples:
+
+```text
+%0 = fconst f64 42.0
+%1 = fconst f64 42
+```
+
+The operand supports three representations:
+
+**Decimal floating-point literal**
+
+```text
+%0 = fconst f32 42.0
+%1 = fconst f64 -3.141592653589793
+%2 = fconst f64 1.0e10
+```
+
+Decimal literals represent floating-point numeric values and are converted to the specified floating-point type.
+
+**Integer literal**
+
+```text
+%0 = fconst f32 42
+%1 = fconst f64 -100
+%2 = fconst f64 0
+```
+
+Decimal and integer literals specify numeric values, whereas hexadecimal literals specify their exact binary representation.
+
+### 9.1.3. Inline Constants
+
+FEAR Textual IR supports inline constants as operands of instructions.
+
+An inline constant is represented by a type token followed by a literal:
+
+```text
+TYPE CONSTANT
+```
+
+An instruction operand MAY be either an SSA value reference or an inline constant.
+
+Valid operand forms include:
+
+```text
+%0
+i32 42
+i64 0x1000
+i8 'A'
+f32 3.14
+```
+
+Examples of instructions using inline constants:
+
+```text
+%0 = add i64 10, 20
+%1 = mul i64 %0, 4
+%2 = fadd f32 1.5, 2.5
+%3 = fmul f64 %2, f64 2.0
+%4 = fsub f32 10, 3.5
+%5 = add i32 %4, i32 42
+```
+
+The literal syntax and interpretation MUST follow the rules defined in Sections 9.1.1 and 9.1.2, respectively.
+
+The type of an inline constant MUST satisfy the operand type requirements of the corresponding instruction.
+
+An instruction MAY combine SSA value references and inline constants.
+
+### 9.1.4. Relationship with Explicit Constant Instructions
+
+Inline constants do not introduce SSA definitions and do not require a separate result identifier.
+
+For example:
+
+```text
+%0 = iconst i32 42
+%1 = add i32 %0, i32 10
+```
+
+The first instruction explicitly creates an SSA value. The second instruction uses an inline constant directly.
+
+The following forms are semantically equivalent when they represent the same constant:
+
+```text
+%0 = iconst i32 42
+%1 = add i32 %0, %0
+```
+
+and:
+
+```text
+%0 = add i32 42, 42
+```
+
+However, inline constants and explicit constant instructions are distinct textual constructs.
+
+The printer MAY use inline constants where supported by the corresponding instruction representation. It MUST preserve the semantics of the original IR.
 
 ## 9.2. Undefined Values
 
@@ -1153,8 +1248,6 @@ Examples:
 %2 = fneg f64 %3
 %4 = not i32 %5
 ```
-
-
 
 ### 9.5. Integer Comparison
 
@@ -1283,8 +1376,7 @@ Allocates storage for a variable number of elements of the specified type.
 Example:
 
 ```text
-%0 = iconst i64 16
-%1 = nalloca i32, %0
+%0 = nalloca i32, 16
 ```
 
 The count operand determines the number of elements.
@@ -1424,11 +1516,10 @@ The function signature, argument types, return type and calling convention MUST 
 Variadic call semantics, where supported by the IR, are defined by the function signature and call implementation.
 
 
-
 ### 9.12. Type Cast
 
 ```text
-%result = cast KIND TYPE %value
+%result = cast %value KIND TYPE
 ```
 
 Performs an explicit type conversion of the operand.
@@ -1455,6 +1546,9 @@ The following cast kinds are supported:
 | `ftou` | Floating-point | Integer | Floating-point to unsigned integer |
 | `fpromote` | Floating-point | Wider floating-point | Floating-point extension |
 | `ftrunc` | Floating-point | Narrower floating-point | Floating-point truncation |
+| `itop` | Integer | Pointer | Integer to pointer |
+| `ptoi` | Pointer | Integer | Pointer to integer |
+
 
 #### Integer Casts
 
@@ -1463,7 +1557,7 @@ The following cast kinds are supported:
 Extends an integer to a wider integer type by filling the newly introduced high-order bits with zeros.
 
 ```text
-%0 = cast zext i64 %1
+%0 = cast %1 zext i64
 ```
 
 The source integer type MUST be narrower than the destination type.
@@ -1473,7 +1567,7 @@ The source integer type MUST be narrower than the destination type.
 Extends an integer to a wider integer type by replicating its sign bit into the newly introduced high-order bits.
 
 ```text
-%0 = cast sext i64 %1
+%0 = cast %1 sext i64
 ```
 
 The source integer type MUST be narrower than the destination type.
@@ -1483,7 +1577,7 @@ The source integer type MUST be narrower than the destination type.
 Converts an integer to a narrower integer type by discarding its high-order bits.
 
 ```text
-%0 = cast trunc i8 %1
+%0 = cast %1 trunc i8
 ```
 
 The source integer type MUST be wider than the destination type.
@@ -1497,7 +1591,7 @@ The resulting value consists of the lowest-order bits of the source integer.
 Reinterprets the bit representation of a value as another supported type without changing its underlying bits.
 
 ```text
-%0 = cast bitcast f32 %1
+%0 = cast %1 bitcast f32
 ```
 
 The source and destination types MUST have identical bit widths.
@@ -1513,7 +1607,7 @@ The set of types supported by `bitcast` is defined by the FEAR IR type system.
 Converts a signed integer to a floating-point value.
 
 ```text
-%0 = cast stof f64 %1
+%0 = cast %1 stof f64
 ```
 
 The source MUST have an integer type and the destination MUST have a floating-point type.
@@ -1525,7 +1619,7 @@ If the source value cannot be represented exactly, the result is rounded accordi
 Converts an unsigned integer to a floating-point value.
 
 ```text
-%0 = cast utof f64 %1
+%0 = cast %1 utof f64
 ```
 
 The source MUST have an integer type and the destination MUST have a floating-point type.
@@ -1539,7 +1633,7 @@ If the source value cannot be represented exactly, the result is rounded accordi
 Converts a floating-point value to a signed integer.
 
 ```text
-%0 = cast ftos i32 %1
+%0 = cast %1 ftos i32
 ```
 
 The conversion truncates the fractional part toward zero.
@@ -1551,14 +1645,12 @@ The source MUST have a floating-point type and the destination MUST have an inte
 Converts a floating-point value to an unsigned integer.
 
 ```text
-%0 = cast ftou i32 %1
+%0 = cast %1 ftou i32
 ```
 
 The conversion truncates the fractional part toward zero.
 
 The source MUST have a floating-point type and the destination MUST have an integer type.
-
-The behavior of `ftos` and `ftou` when the source is NaN, infinity, or a value outside the representable range of the destination integer type is defined by the FEAR IR semantics.
 
 #### Floating-Point Casts
 
@@ -1567,7 +1659,7 @@ The behavior of `ftos` and `ftou` when the source is NaN, infinity, or a value o
 Converts a floating-point value to a wider floating-point type.
 
 ```text
-%0 = cast fpromote f64 %1
+%0 = cast %1 fpromote f64
 ```
 
 The source MUST have a narrower floating-point type than the destination.
@@ -1579,22 +1671,38 @@ The conversion preserves the numerical value whenever it is exactly representabl
 Converts a floating-point value to a narrower floating-point type.
 
 ```text
-%0 = cast ftrunc f32 %1
+%0 = cast %1 ftrunc f32
 ```
 
 The source MUST have a wider floating-point type than the destination.
 
 If the value cannot be represented exactly, the result is rounded according to the active floating-point rounding mode.
 
-#### Validity Requirements
+#### Pointer Casts
 
-A cast instruction is invalid if:
+**`itop` — Integer to Pointer**
 
-- `KIND` is not a supported cast kind.
-- The source type is incompatible with the specified cast kind.
-- The destination type is incompatible with the specified cast kind.
-- The source and destination widths violate the requirements of the cast operation.
-- The cast is otherwise invalid according to the FEAR IR type system.
+Converts an integer value to a pointer value.
+
+```text
+%0 = cast %1 itop ptr
+```
+
+The source MUST have an integer type and the destination MUST have a pointer type.
+
+The resulting pointer representation and validity are defined by the target data model.
+
+**`ptoi` — Pointer to Integer**
+
+Converts a pointer value to an integer value.
+
+```text
+%0 = cast %1 ptoi i64
+```
+
+The source MUST have a pointer type and the destination MUST have an integer type.
+
+The resulting integer representation is defined by the target data model.
 
 ## 9.13. Select
 
@@ -2091,7 +2199,7 @@ The implementation SHOULD use an integer parsing representation capable of handl
 
 ## 12.2. Floating-Point Literals
 
-Floating-point constants support three literal representations.
+Floating-point constants support two literal representations.
 
 **Decimal floating-point notation:**
 
@@ -2113,26 +2221,12 @@ Decimal literals represent numeric floating-point values.
 
 Integer literals are interpreted as numeric values and converted to the destination floating-point type.
 
-**Raw hexadecimal bit patterns:**
-
-```text
-0x42280000
-0x4045000000000000
-```
-
-Hexadecimal literals represent the exact bit pattern of the destination floating-point type.
-
 The interpretation of a literal depends on its lexical form:
 
 - Decimal literals represent floating-point numeric values.
 - Integer literals represent integer numeric values converted to floating point.
-- Hexadecimal literals represent raw floating-point bits.
 
 This distinction allows convenient numeric constants while preserving exact representations when required, including signed zero, infinities and NaN payloads.
-
-The parser SHOULD use separate conversion paths for numeric literals and raw bit patterns.
-
-Raw bit patterns MUST be parsed using an unsigned integer representation of the appropriate width.
 
 ---
 

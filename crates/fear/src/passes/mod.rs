@@ -9,7 +9,6 @@ pub mod cfg;
 pub mod vn;
 
 pub mod constfold;
-pub mod copyprop;
 pub mod dce;
 pub mod dse;
 pub mod mem2reg;
@@ -21,7 +20,6 @@ pub mod tre;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PassKind {
     ConstantFolding,
-    CopyPropagation,
     DeadCodeElimination,
     StrengthReduction,
     CommonSubexpressionElimination,
@@ -91,7 +89,6 @@ impl PassManager {
                     strength_reduction::strength_reduction,
                     PassKind::StrengthReduction
                 );
-                run_pass!(copyprop::copyprop, PassKind::CopyPropagation);
                 run_pass!(vn::gvn::gvn, PassKind::GlobalValueNumbering);
                 run_pass!(vn::cse::cse, PassKind::CommonSubexpressionElimination);
                 run_pass!(cfg::cfg, PassKind::CFGSimplify);

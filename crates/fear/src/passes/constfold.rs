@@ -94,7 +94,7 @@ pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
             InstKind::LShl => match (c[0], c[1]) {
                 (Some(a), Some(b)) => {
                     let ty = func.get_type_of(inst.operands[0]);
-                    let bit_width = ty.get_size(triple) * 8;
+                    let bit_width = ty.bitwidth(triple);
 
                     let lhs = a as u64;
                     let rhs = b as u32;
@@ -110,7 +110,7 @@ pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
             InstKind::LShr => match (c[0], c[1]) {
                 (Some(a), Some(b)) => {
                     let ty = func.get_type_of(inst.operands[0]);
-                    let bit_width = ty.get_size(triple) * 8;
+                    let bit_width = ty.bitwidth(triple);
 
                     let lhs = a as u64;
                     let rhs = b as u32;
@@ -126,7 +126,8 @@ pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
             InstKind::AShr => match (c[0], c[1]) {
                 (Some(a), Some(b)) => {
                     let ty = func.get_type_of(inst.operands[0]);
-                    let bit_width = ty.get_size(triple) * 8;
+                    let bit_width = ty.bitwidth(triple);
+                    
                     if b < 0 {
                         None
                     } else {

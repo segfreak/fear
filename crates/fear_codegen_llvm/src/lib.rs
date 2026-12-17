@@ -793,6 +793,22 @@ impl<'ctx> LlvmCodegen<'ctx> {
                     .unwrap()
                     .into()
             }
+            CastKind::IntToPtr => {
+                let int_val = src.into_int_value();
+                let ptr_ty = self.map_type(dst_ty).into_pointer_type();
+                self.builder
+                    .build_int_to_ptr(int_val, ptr_ty, &kind.to_string())
+                    .unwrap()
+                    .into()
+            }
+            CastKind::PtrToInt => {
+                let ptr_val = src.into_pointer_value();
+                let int_ty = self.map_int_type(dst_ty);
+                self.builder
+                    .build_ptr_to_int(ptr_val, int_ty, &kind.to_string())
+                    .unwrap()
+                    .into()
+            }
         }
     }
 

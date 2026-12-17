@@ -47,7 +47,7 @@ fn map_type(triple: &Triple, ty: Type) -> cranelift::prelude::types::Type {
         Type::Float32 => cranelift::prelude::types::F32,
         Type::Float64 => cranelift::prelude::types::F64,
         //
-        Type::Pointer => select_int(ty.get_bitwidth(triple) as u8),
+        Type::Pointer => select_int(ty.bitwidth(triple) as u8),
         Type::Void => panic!("cranelift has no void type"),
     }
 }
@@ -731,7 +731,7 @@ fn compile_inst(
 
             let type_size = fx
                 .ins()
-                .iconst(cranelift::prelude::types::I64, ty.get_size(triple) as i64);
+                .iconst(cranelift::prelude::types::I64, ty.align(triple) as i64);
             let final_offset = fx.ins().imul(offset_expanded, type_size);
 
             let final_offset_adjusted = if base_ty != cranelift::prelude::types::I64 {
@@ -879,6 +879,14 @@ fn lower_cast(
         CastKind::FPToUI => fx.ins().fcvt_to_uint(cl_dst, src),
         CastKind::FPromote => fx.ins().fpromote(cl_dst, src),
         CastKind::FTrunc => fx.ins().fdemote(cl_dst, src),
+        CastKind::IntToPtr | CastKind::PtrToInt => {
+            let cl_src = fx.func.dfg.value_type(src);
+            match cl_src.bits().cmp(&cl_dst.bits()) {
+                std::cmp::Ordering::Less => fx.ins().uextend(cl_dst, src),
+                std::cmp::Ordering::Greater => fx.ins().ireduce(cl_dst, src),
+                std::cmp::Ordering::Equal => src,
+            }
+        }
     }
 }
 

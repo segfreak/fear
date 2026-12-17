@@ -3,7 +3,6 @@ DOT  			?= dot
 CC 				?= cc
 CFLAGS 			?= -O2 -fPIC -Wall -Wextra -Werror
 OBJDUMP			?= objdump
-
 FEARC 			?= cargo run --quiet --features fear_compiler_api/llvm23-1 --bin fearc --
 FEARC_FLAGS 	?= --pic -b llvm --opt full --host-cpu
 FEAROPT 		?= cargo run --quiet --bin fear-opt --

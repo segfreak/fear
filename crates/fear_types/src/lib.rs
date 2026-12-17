@@ -27,7 +27,7 @@ pub enum Type {
     #[default]
     #[display("void")]
     Void,
-    #[display("bool")]
+    #[display("i1")]
     Int1,
     #[display("i8")]
     Int8,
@@ -51,7 +51,7 @@ impl TryFrom<&str> for Type {
     fn try_from(value: &str) -> Result<Self, Self::Error> {
         match value {
             "void" => Ok(Type::Void),
-            "bool" => Ok(Type::Int1),
+            "i1" => Ok(Type::Int1),
             "i8" => Ok(Type::Int8),
             "i16" => Ok(Type::Int16),
             "i32" => Ok(Type::Int32),
@@ -82,7 +82,7 @@ impl Type {
     }
 
     // Get size in bytes
-    pub fn get_size(&self, triple: &Triple) -> usize {
+    pub fn size(&self, triple: &Triple) -> usize {
         match self {
             Self::Void => 0,
             Self::Int1 => 1,
@@ -100,7 +100,7 @@ impl Type {
         }
     }
 
-    pub fn get_align(&self, triple: &Triple) -> usize {
+    pub fn align(&self, triple: &Triple) -> usize {
         match self {
             // naturally aligned types
             Self::Void
@@ -111,13 +111,13 @@ impl Type {
             | Self::Int64
             | Self::Float32
             | Self::Float64
-            | Self::Pointer => self.get_size(triple),
+            | Self::Pointer => self.size(triple),
         }
     }
 
     // Get size in bits
-    pub fn get_bitwidth(&self, triple: &Triple) -> usize {
-        self.get_size(triple) * 8
+    pub fn bitwidth(&self, triple: &Triple) -> usize {
+        self.size(triple) * 8
     }
 }
 
@@ -346,17 +346,17 @@ pub enum CastKind {
     Bitcast,
 
     /// Signed integer to float-point
-    #[display("s2f")]
+    #[display("stof")]
     SIToFP,
     /// Unsigned integer to float-point
-    #[display("u2f")]
+    #[display("utof")]
     UIToFP,
 
     /// Float-point to signed integer
-    #[display("f2s")]
+    #[display("ftos")]
     FPToSI,
     /// Float-point to unsigned integer
-    #[display("f2u")]
+    #[display("ftou")]
     FPToUI,
 
     /// promotes float precision, for example: Float32 -> Float64
@@ -365,6 +365,11 @@ pub enum CastKind {
     /// truncates float precision, for example: Float64 -> Float32
     #[display("ftrunc")]
     FTrunc,
+
+    #[display("itop")]
+    IntToPtr,
+    #[display("ptoi")]
+    PtrToInt,
 }
 
 impl TryFrom<&str> for CastKind {
@@ -382,6 +387,8 @@ impl TryFrom<&str> for CastKind {
             "ftou" => Ok(Self::FPToUI),
             "fpromote" => Ok(Self::FPromote),
             "ftrunc" => Ok(Self::FTrunc),
+            "itop" => Ok(Self::IntToPtr),
+            "ptoi" => Ok(Self::PtrToInt),
             _ => Err(format!("Unknown cast kind: '{value}'")),
         }
     }

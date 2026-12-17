@@ -143,7 +143,15 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
 
     match &inst.kind {
         IConst(v) => w!(o, "iconst {res_ty} {v}"),
-        FConst(b) => w!(o, "fconst {res_ty} {b:#018x}"),
+        FConst(b) => match res_ty {
+            Type::Float32 => {
+                w!(o, "fconst {res_ty} {}", f32::from_bits(*b as u32));
+            }
+            Type::Float64 => {
+                w!(o, "fconst {res_ty} {}", f64::from_bits(*b));
+            }
+            _ => unreachable!(),
+        },
         Undef => w!(o, "undef {res_ty}"),
         Cmp(k) => w!(o, "cmp {k} {}", vlist(ops)),
         FCmp(k) => w!(o, "fcmp {k} {}", vlist(ops)),
@@ -167,7 +175,7 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
                 .unwrap_or_else(|| format!("@\"#{id}\""));
             w!(o, "call {res_ty} {name}({})", vlist(ops));
         }
-        Cast(k) => w!(o, "cast {k} {res_ty} {}", vlist(ops)),
+        Cast(k) => w!(o, "cast {} {k} {res_ty}", vlist(ops)),
         Select => w!(o, "select {res_ty} {}", vlist(ops)),
         GlobalAddr(g) => {
             let name = names
@@ -285,7 +293,6 @@ pub fn print_module(m: &Module) -> String {
             None => {}
             Some(GlobalConstant::Zeroinit) => {
                 w!(o, " = zeroinit");
-
             }
             Some(GlobalConstant::Bytes(bytes)) => {
                 let hex = bytes
@@ -595,18 +602,15 @@ impl<'a> Cur<'a> {
         }
     }
 
-    fn int<T: TryFrom<i128>>(&mut self, what: &str) -> R<T> {
-        let w = self.word()?;
-        match parse_int(&w).and_then(|v| T::try_from(v).ok()) {
+    fn int_impl<T: TryFrom<i128>>(&mut self, w: &str, what: &str) -> R<T> {
+        match parse_int(&w, true).and_then(|v| T::try_from(v).ok()) {
             Some(v) => Ok(v),
             None => self.err(format!("invalid {what} `{w}`")),
         }
     }
 
-    fn int_or_char_literal<T: TryFrom<i128>>(&mut self, what: &str) -> R<T> {
-        let w = self.word()?;
-
-        let val = parse_int(&w).or_else(|| parse_ascii_char(&w));
+    fn int_or_char_literal_impl<T: TryFrom<i128>>(&mut self, w: &str, what: &str) -> R<T> {
+        let val = parse_int(&w, true).or_else(|| parse_ascii_char(&w));
 
         match val.and_then(|v| T::try_from(v).ok()) {
             Some(v) => Ok(v),
@@ -614,13 +618,11 @@ impl<'a> Cur<'a> {
         }
     }
 
-    fn float32<T: TryFrom<f32>>(&mut self, what: &str) -> R<T> {
-        let w = self.word()?;
-
+    fn float32_impl<T: TryFrom<f32>>(&mut self, w: &str, what: &str) -> R<T> {
         let v = w
             .parse::<f32>()
             .ok()
-            .or_else(|| parse_int(&w).map(|v| v as f32));
+            .or_else(|| parse_int(&w, false).map(|v| v as f32));
 
         match v.and_then(|v| T::try_from(v).ok()) {
             Some(v) => Ok(v),
@@ -628,18 +630,36 @@ impl<'a> Cur<'a> {
         }
     }
 
-    fn float64<T: TryFrom<f64>>(&mut self, what: &str) -> R<T> {
-        let w = self.word()?;
-
+    fn float64_impl<T: TryFrom<f64>>(&mut self, w: &str, what: &str) -> R<T> {
         let v = w
             .parse::<f64>()
             .ok()
-            .or_else(|| parse_int(&w).map(|v| v as f64));
+            .or_else(|| parse_int(&w, false).map(|v| v as f64));
 
         match v.and_then(|v| T::try_from(v).ok()) {
             Some(v) => Ok(v),
             None => self.err(format!("invalid {what} `{w}`")),
         }
+    }
+
+    fn int<T: TryFrom<i128>>(&mut self, what: &str) -> R<T> {
+        let w = self.word()?;
+        self.int_impl(&w, what)
+    }
+
+    fn int_or_char_literal<T: TryFrom<i128>>(&mut self, what: &str) -> R<T> {
+        let w = self.word()?;
+        self.int_or_char_literal_impl(&w, what)
+    }
+
+    fn float32<T: TryFrom<f32>>(&mut self, what: &str) -> R<T> {
+        let w = self.word()?;
+        self.float32_impl(&w, what)
+    }
+
+    fn float64<T: TryFrom<f64>>(&mut self, what: &str) -> R<T> {
+        let w = self.word()?;
+        self.float64_impl(&w, what)
     }
 
     fn symbol(&mut self) -> R<String> {
@@ -651,12 +671,14 @@ impl<'a> Cur<'a> {
     }
 }
 
-fn parse_int(s: &str) -> Option<i128> {
+fn parse_int(s: &str, allow_hex: bool) -> Option<i128> {
     let (neg, rest) = match s.strip_prefix('-') {
         Some(r) => (true, r),
         None => (false, s.strip_prefix('+').unwrap_or(s)),
     };
-    let v = if let Some(h) = rest.strip_prefix("0x") {
+    let v = if let Some(h) = rest.strip_prefix("0x")
+        && allow_hex
+    {
         i128::from_str_radix(h, 16).ok()?
     } else {
         rest.parse::<i128>().ok()?
@@ -676,6 +698,7 @@ struct Symbols {
 
 struct Body {
     func: FuncId,
+    retype: Type,
     start: usize, // index into lines, first body line
     end: usize,   // exclusive
 }
@@ -723,14 +746,61 @@ fn parse_function_attrs(c: &mut Cur) -> R<(Linkage, CallingConvention)> {
     Ok((linkage, callconv))
 }
 
-pub fn parse_module(src: &str) -> R<Module> {
-    let mut lines: Vec<Line> = Vec::new();
-    for (i, l) in src.lines().enumerate() {
-        let toks = tokenize(l, i + 1)?;
-        if !toks.is_empty() {
-            lines.push((i + 1, toks));
+fn tokenize_source(src: &str) -> R<Vec<Line>> {
+    let mut lines = Vec::new();
+
+    let mut current = Vec::new();
+    let mut current_ln = 0;
+    let mut depth = 0i32;
+
+    for (i, line) in src.lines().enumerate() {
+        let ln = i + 1;
+        let toks = tokenize(line, ln)?;
+
+        if toks.is_empty() {
+            continue;
+        }
+
+        if current.is_empty() {
+            current_ln = ln;
+        }
+
+        for tok in toks {
+            match tok {
+                Tok::P('(') => depth += 1,
+                Tok::P(')') => {
+                    depth -= 1;
+
+                    if depth < 0 {
+                        return Err(ParseError {
+                            line: ln,
+                            msg: "unexpected `)`".into(),
+                        });
+                    }
+                }
+                _ => {}
+            }
+
+            current.push(tok);
+        }
+
+        if depth == 0 {
+            lines.push((current_ln, std::mem::take(&mut current)));
         }
     }
+
+    if depth != 0 {
+        return Err(ParseError {
+            line: current_ln,
+            msg: "unclosed `(`".into(),
+        });
+    }
+
+    Ok(lines)
+}
+
+pub fn parse_module(src: &str) -> R<Module> {
+    let lines = tokenize_source(src)?;
 
     let mut module = Module::new("");
     let mut syms = Symbols::default();
@@ -770,10 +840,10 @@ pub fn parse_module(src: &str) -> R<Module> {
                     }
                 }
                 c.expect_word("->")?;
-                let ret: Type = c.val("type")?;
+                let retype: Type = c.val("type")?;
                 let (linkage, cc) = parse_function_attrs(&mut c)?;
 
-                let id = module.declare_function(&name, make_sig(params, ret), linkage, cc);
+                let id = module.declare_function(&name, make_sig(params, retype), linkage, cc);
                 syms.funcs.insert(name, id);
 
                 if kw == "define" {
@@ -788,6 +858,7 @@ pub fn parse_module(src: &str) -> R<Module> {
                     }
                     bodies.push(Body {
                         func: id,
+                        retype,
                         start,
                         end: j,
                     });
@@ -800,7 +871,7 @@ pub fn parse_module(src: &str) -> R<Module> {
     }
 
     for b in bodies {
-        let def = parse_body(&lines[b.start..b.end], &syms)?;
+        let def = parse_body(&module, b.retype, &lines[b.start..b.end], &syms)?;
         module
             .define_function(b.func, def)
             .map_err(|m| ParseError {
@@ -838,9 +909,7 @@ fn parse_global(c: &mut Cur) -> R<(Global, String)> {
 
     let value = if c.eat('=') {
         match c.word()?.as_str() {
-            "zeroinit" => {
-                Some(GlobalConstant::Zeroinit)
-            },
+            "zeroinit" => Some(GlobalConstant::Zeroinit),
             "bytes" => {
                 c.expect('[')?;
                 let mut bytes = Vec::new();
@@ -882,15 +951,77 @@ struct Ctx<'a> {
     syms: &'a Symbols,
     vals: HashMap<String, ValueId>,
     blocks: HashMap<String, BlockId>,
+    retype: Type,
 }
 
 impl Ctx<'_> {
-    fn value(&self, c: &mut Cur) -> R<ValueId> {
+    fn value(
+        &self,
+        def: &mut FunctionDef,
+        blk: BlockId,
+        c: &mut Cur,
+        expected: Option<Type>,
+    ) -> R<ValueId> {
         let w = c.word()?;
-        match self.vals.get(&w) {
-            Some(v) => Ok(*v),
-            None => c.err(format!("undefined value `{w}`")),
+
+        // Existing SSA value.
+        if w.starts_with('%') {
+            let Some(&v) = self.vals.get(&w) else {
+                return c.err(format!("undefined value `{w}`"));
+            };
+
+            if let Some(expected) = expected {
+                let actual = def.get_type_of(v);
+                if actual != expected {
+                    return c.err(format!("expected `{expected}` value, got `{actual}`"));
+                }
+            }
+
+            return Ok(v);
         }
+
+        // Explicitly typed or inferred constant.
+        let (ty, literal) = match w.parse::<Type>() {
+            Ok(ty) => (ty, None),
+            Err(_) => {
+                let Some(ty) = expected else {
+                    return c.err(format!("expected a type before constant `{w}`"));
+                };
+                (ty, Some(w))
+            }
+        };
+
+        if let Some(expected) = expected {
+            if ty != expected {
+                return c.err(format!("expected `{expected}` constant, got `{ty}`"));
+            }
+        }
+
+        let w = match literal {
+            Some(w) => w,
+            None => c.word()?,
+        };
+
+        if ty.is_integer() {
+            let v = c.int_or_char_literal_impl(&w, "integer")?;
+            return Ok(def.make_int_const(blk, ty, v));
+        }
+
+        match ty {
+            Type::Float32 => {
+                let v: f32 = c.float32_impl(&w, "float")?;
+                Ok(def.make_float_const_from_bits(blk, ty, v.to_bits() as u64))
+            }
+            Type::Float64 => {
+                let v: f64 = c.float64_impl(&w, "float")?;
+                Ok(def.make_float_const(blk, ty, v))
+            }
+            _ => c.err(format!("unsupported constant type `{ty}`")),
+        }
+    }
+
+    fn value_of(&self, def: &mut FunctionDef, blk: BlockId, c: &mut Cur, ty: Type) -> R<ValueId> {
+        self.value(def, blk, c, Some(ty))
     }
 
     fn block(&self, c: &mut Cur) -> R<BlockId> {
@@ -901,29 +1032,110 @@ impl Ctx<'_> {
         }
     }
 
-    fn args(&self, c: &mut Cur) -> R<Vec<ValueId>> {
+    fn block_args(
+        &self,
+        def: &mut FunctionDef,
+        blk: BlockId,
+        to: BlockId,
+        c: &mut Cur,
+    ) -> R<Vec<ValueId>> {
         c.expect('(')?;
-        let mut v = Vec::new();
+
+        let params = def.get_block(to).unwrap().get_params().clone();
+        let mut values = Vec::with_capacity(params.len());
+
         if c.eat(')') {
-            return Ok(v);
+            if !params.is_empty() {
+                return c.err("incorrect number of block arguments");
+            }
+            return Ok(values);
         }
+
         loop {
-            v.push(self.value(c)?);
+            let index = values.len();
+
+            let Some(&param) = params.get(index) else {
+                return c.err("too many block arguments");
+            };
+
+            let ty = def.get_type_of(param);
+            values.push(self.value(def, blk, c, Some(ty))?);
+
             if c.eat(',') {
                 continue;
             }
+
             c.expect(')')?;
-            return Ok(v);
+            break;
         }
+
+        if values.len() != params.len() {
+            return c.err("incorrect number of block arguments");
+        }
+
+        Ok(values)
     }
 
-    fn target(&self, c: &mut Cur) -> R<(BlockId, Vec<ValueId>)> {
+    fn fn_args(
+        &self,
+        module: &Module,
+        def: &mut FunctionDef,
+        blk: BlockId,
+        to: FuncId,
+        c: &mut Cur,
+    ) -> R<Vec<ValueId>> {
+        c.expect('(')?;
+
+        let callee = module.get_function(to).unwrap();
+        let ptypes = callee.signature.params.clone();
+
+        let mut values = Vec::with_capacity(ptypes.len());
+
+        if c.eat(')') {
+            if !ptypes.is_empty() {
+                return c.err("incorrect number of block arguments");
+            }
+            return Ok(values);
+        }
+
+        loop {
+            let index = values.len();
+
+            let Some(&pty) = ptypes.get(index) else {
+                return c.err("too many block arguments");
+            };
+
+            values.push(self.value(def, blk, c, Some(pty))?);
+
+            if c.eat(',') {
+                continue;
+            }
+
+            c.expect(')')?;
+            break;
+        }
+
+        if values.len() != ptypes.len() {
+            return c.err("incorrect number of block arguments");
+        }
+
+        Ok(values)
+    }
+
+    fn target(
+        &self,
+        def: &mut FunctionDef,
+        blk: BlockId,
+        c: &mut Cur,
+    ) -> R<(BlockId, Vec<ValueId>)> {
         let b = self.block(c)?;
+
         let args = if c.peek() == Some(&Tok::P('(')) {
-            self.args(c)?
+            self.block_args(def, blk, b, c)?
         } else {
             Vec::new()
         };
+
         Ok((b, args))
     }
 }
@@ -933,12 +1145,13 @@ fn is_block_header(toks: &[Tok]) -> bool {
         && toks.last() == Some(&Tok::P(':'))
 }
 
-fn parse_body(lines: &[Line], syms: &Symbols) -> R<FunctionDef> {
+fn parse_body(module: &Module, retype: Type, lines: &[Line], syms: &Symbols) -> R<FunctionDef> {
     let mut def = FunctionDef::new();
     let mut ctx = Ctx {
         syms,
         vals: HashMap::new(),
         blocks: HashMap::new(),
+        retype,
     };
 
     // pass 1: blocks and their params
@@ -1014,7 +1227,7 @@ fn parse_body(lines: &[Line], syms: &Symbols) -> R<FunctionDef> {
             }
         }
 
-        let v = parse_inst(&mut def, blk, &mut c, &ctx)?;
+        let v = parse_inst(module, &mut def, blk, &mut c, &ctx)?;
 
         if !c.done() {
             return c.err(format!("trailing tokens: {:?}", &toks[c.p..]));
@@ -1034,64 +1247,45 @@ fn parse_body(lines: &[Line], syms: &Symbols) -> R<FunctionDef> {
 }
 
 #[allow(unused_macros)]
-fn parse_inst(def: &mut FunctionDef, blk: BlockId, c: &mut Cur, ctx: &Ctx) -> R<ValueId> {
+fn parse_inst(
+    module: &Module,
+    def: &mut FunctionDef,
+    blk: BlockId,
+    c: &mut Cur,
+    ctx: &Ctx,
+) -> R<ValueId> {
     let m = c.word()?;
 
-    macro_rules! binop {
-        ($f:ident) => {{
-            let ty: Type = c.val("type")?;
-            let a = ctx.value(c)?;
-            c.expect(',')?;
-            let b = ctx.value(c)?;
-            def.$f(blk, ty, a, b)
-        }};
-        ($f:ident, $signed:expr) => {{
-            let ty: Type = c.val("type")?;
-            let a = ctx.value(c)?;
-            c.expect(',')?;
-            let b = ctx.value(c)?;
-            def.$f(blk, $signed, ty, a, b)
-        }};
-    }
-
     macro_rules! binop_checked {
-        ($c:expr, $f:ident, $check:ident, $checkname:expr) => {{
+        ($def:expr, $blk:expr, $c:expr, $f:ident, $check:ident, $checkname:expr) => {{
             let ty: Type = c.val("type")?;
             if !ty.$check() {
                 return $c.err(format!("expected {} type", $checkname));
             }
-            let a = ctx.value(c)?;
+            let a = ctx.value_of($def, $blk, $c, ty)?;
             c.expect(',')?;
-            let b = ctx.value(c)?;
+            let b = ctx.value_of($def, $blk, $c, ty)?;
             def.$f(blk, ty, a, b)
         }};
-        ($c:expr, $f:ident, $signed:expr, $check:ident, $checkname:expr) => {{
+        ($def:expr, $blk:expr, $c:expr, $f:ident, $signed:expr, $check:ident, $checkname:expr) => {{
             let ty: Type = c.val("type")?;
             if !ty.$check() {
                 return $c.err(format!("expected {} type", $checkname));
             }
-            let a = ctx.value(c)?;
+            let a = ctx.value_of($def, $blk, $c, ty)?;
             c.expect(',')?;
-            let b = ctx.value(c)?;
+            let b = ctx.value_of($def, $blk, $c, ty)?;
             def.$f(blk, $signed, ty, a, b)
-        }};
-    }
-
-    macro_rules! unop {
-        ($f:ident) => {{
-            let ty: Type = c.val("type")?;
-            let a = ctx.value(c)?;
-            def.$f(blk, ty, a)
         }};
     }
 
     macro_rules! unop_checked {
-        ($c:expr, $f:ident, $check:ident, $checkname:expr) => {{
+        ($def:expr, $blk:expr, $c:expr, $f:ident, $check:ident, $checkname:expr) => {{
             let ty: Type = c.val("type")?;
             if !ty.$check() {
                 return $c.err(format!("expected {} type", $checkname));
             }
-            let a = ctx.value(c)?;
+            let a = ctx.value_of($def, $blk, $c, ty)?;
             def.$f(blk, ty, a)
         }};
         ($c:expr, $f:ident, $signed:expr, $check:ident, $checkname:expr) => {{
@@ -1099,7 +1293,7 @@ fn parse_inst(def: &mut FunctionDef, blk: BlockId, c: &mut Cur, ctx: &Ctx) -> R<
             if !ty.$check() {
                 return $c.err(format!("expected {} type", $checkname));
             }
-            let a = ctx.value(c)?;
+            let a = ctx.value($def, $blk, $c)?;
             def.$f(blk, $signed, ty, a)
         }};
     }
@@ -1130,45 +1324,44 @@ fn parse_inst(def: &mut FunctionDef, blk: BlockId, c: &mut Cur, ctx: &Ctx) -> R<
             def.make_undef(blk, ty)
         }
 
-        "add" => binop_checked!(c, make_int_add, is_integer, "integer"),
-        "sub" => binop_checked!(c, make_int_sub, is_integer, "integer"),
-        "mul" => binop_checked!(c, make_int_mul, is_integer, "integer"),
-        "sdiv" => binop_checked!(c, make_int_div, true, is_integer, "integer"),
-        "udiv" => binop_checked!(c, make_int_div, false, is_integer, "integer"),
-        "srem" => binop_checked!(c, make_int_rem, true, is_integer, "integer"),
-        "urem" => binop_checked!(c, make_int_rem, false, is_integer, "integer"),
-        "neg" => unop_checked!(c, make_int_neg, is_integer, "integer"),
+        "add" => binop_checked!(def, blk, c, make_int_add, is_integer, "integer"),
+        "sub" => binop_checked!(def, blk, c, make_int_sub, is_integer, "integer"),
+        "mul" => binop_checked!(def, blk, c, make_int_mul, is_integer, "integer"),
+        "sdiv" => binop_checked!(def, blk, c, make_int_div, true, is_integer, "integer"),
+        "udiv" => binop_checked!(def, blk, c, make_int_div, false, is_integer, "integer"),
+        "srem" => binop_checked!(def, blk, c, make_int_rem, true, is_integer, "integer"),
+        "urem" => binop_checked!(def, blk, c, make_int_rem, false, is_integer, "integer"),
+        "neg" => unop_checked!(def, blk, c, make_int_neg, is_integer, "integer"),
 
-        "fadd" => binop_checked!(c, make_float_add, is_float, "float"),
-        "fsub" => binop_checked!(c, make_float_sub, is_float, "float"),
-        "fmul" => binop_checked!(c, make_float_mul, is_float, "float"),
-        "fdiv" => binop_checked!(c, make_float_div, is_float, "float"),
-        "frem" => binop_checked!(c, make_float_rem, is_float, "float"),
-        "fneg" => unop_checked!(c, make_float_neg, is_float, "float"),
+        "fadd" => binop_checked!(def, blk, c, make_float_add, is_float, "float"),
+        "fsub" => binop_checked!(def, blk, c, make_float_sub, is_float, "float"),
+        "fmul" => binop_checked!(def, blk, c, make_float_mul, is_float, "float"),
+        "fdiv" => binop_checked!(def, blk, c, make_float_div, is_float, "float"),
+        "frem" => binop_checked!(def, blk, c, make_float_rem, is_float, "float"),
+        "fneg" => unop_checked!(def, blk, c, make_float_neg, is_float, "float"),
 
-        "and" => binop_checked!(c, make_bitand, is_integer, "integer"),
-        "or" => binop_checked!(c, make_bitor, is_integer, "integer"),
-        "xor" => binop_checked!(c, make_bitxor, is_integer, "integer"),
-        "not" => unop_checked!(c, make_bitnot, is_integer, "integer"),
-        "shl" => binop_checked!(c, make_lshl, is_integer, "integer"),
-        "lshr" => binop_checked!(c, make_lshr, is_integer, "integer"),
-        "ashr" => binop_checked!(c, make_ashr, is_integer, "integer"),
+        "and" => binop_checked!(def, blk, c, make_bitand, is_integer, "integer"),
+        "or" => binop_checked!(def, blk, c, make_bitor, is_integer, "integer"),
+        "xor" => binop_checked!(def, blk, c, make_bitxor, is_integer, "integer"),
+        "not" => unop_checked!(def, blk, c, make_bitnot, is_integer, "integer"),
+        "shl" => binop_checked!(def, blk, c, make_lshl, is_integer, "integer"),
+        "lshr" => binop_checked!(def, blk, c, make_lshr, is_integer, "integer"),
+        "ashr" => binop_checked!(def, blk, c, make_ashr, is_integer, "integer"),
 
         "cmp" => {
             let k: IntCmp = c.val("integer predicate")?;
-            let a = ctx.value(c)?;
+            let a = ctx.value(def, blk, c, None)?;
             c.expect(',')?;
-            let b = ctx.value(c)?;
+            let b = ctx.value(def, blk, c, None)?;
             def.make_int_cmp(blk, k, a, b)
         }
         "fcmp" => {
             let k: FloatCmp = c.val("float predicate")?;
-            let a = ctx.value(c)?;
+            let a = ctx.value(def, blk, c, None)?;
             c.expect(',')?;
-            let b = ctx.value(c)?;
+            let b = ctx.value(def, blk, c, None)?;
             def.make_float_cmp(blk, k, a, b)
         }
-
         "alloca" => {
             let ty: Type = c.val("type")?;
             def.make_alloca(blk, ty)
@@ -1181,42 +1374,41 @@ fn parse_inst(def: &mut FunctionDef, blk: BlockId, c: &mut Cur, ctx: &Ctx) -> R<
         }
         "load" | "load.volatile" => {
             let ty: Type = c.val("type")?;
-            let p = ctx.value(c)?;
+            let p = ctx.value_of(def, blk, c, Type::Pointer)?;
             def.make_load(blk, m == "load.volatile", ty, p)
         }
         "store" | "store.volatile" => {
-            let p = ctx.value(c)?;
+            let p = ctx.value_of(def, blk, c, Type::Pointer)?;
             c.expect(',')?;
-            let v = ctx.value(c)?;
+            let v = ctx.value(def, blk, c, None)?;
             def.make_store(blk, m == "store.volatile", p, v)
         }
         "ptroffset" => {
-            let b = ctx.value(c)?;
+            let b = ctx.value_of(def, blk, c, Type::Pointer)?;
             c.expect(',')?;
-            let o = ctx.value(c)?;
+            let o = ctx.value(def, blk, c, None)?;
             def.make_ptr_offset(blk, b, o)
         }
         "elementptr" => {
             let ty: Type = c.val("type")?;
-            let b = ctx.value(c)?;
+            let b = ctx.value_of(def, blk, c, Type::Pointer)?;
             c.expect(',')?;
-            let o = ctx.value(c)?;
+            let o = ctx.value(def, blk, c, None)?;
             def.make_element_ptr(blk, ty, b, o)
         }
-
         "cast" => {
+            let v = ctx.value(def, blk, c, None)?;
             let k: CastKind = c.val("cast kind")?;
             let ty: Type = c.val("type")?;
-            let v = ctx.value(c)?;
             def.make_cast(blk, k, ty, v)
         }
         "select" => {
             let ty: Type = c.val("type")?;
-            let cond = ctx.value(c)?;
+            let cond = ctx.value_of(def, blk, c, Type::Int1)?;
             c.expect(',')?;
-            let a = ctx.value(c)?;
+            let a = ctx.value_of(def, blk, c, ty)?;
             c.expect(',')?;
-            let b = ctx.value(c)?;
+            let b = ctx.value_of(def, blk, c, ty)?;
             def.make_select(blk, ty, cond, a, b)
         }
         "globaddr" => {
@@ -1232,25 +1424,29 @@ fn parse_inst(def: &mut FunctionDef, blk: BlockId, c: &mut Cur, ctx: &Ctx) -> R<
             let Some(&f) = ctx.syms.funcs.get(&name) else {
                 return c.err(format!("unknown function `@{name}`"));
             };
-            let args = ctx.args(c)?;
+            let args = ctx.fn_args(module, def, blk, f, c)?;
             def.make_call(blk, ty, f, args)
         }
         "br" => {
-            let (t, args) = ctx.target(c)?;
+            let (t, args) = ctx.target(def, blk, c)?;
             def.make_jump(blk, t, args);
             ValueId::MAX
         }
         "condbr" => {
-            let cond = ctx.value(c)?;
+            let cond = ctx.value_of(def, blk, c, Type::Int1)?;
             c.expect(',')?;
-            let (tb, ta) = ctx.target(c)?;
+            let (tb, ta) = ctx.target(def, blk, c)?;
             c.expect(',')?;
-            let (eb, ea) = ctx.target(c)?;
+            let (eb, ea) = ctx.target(def, blk, c)?;
             def.make_jumpif(blk, cond, tb, ta, eb, ea);
             ValueId::MAX
         }
         "ret" => {
-            let v = if c.done() { None } else { Some(ctx.value(c)?) };
+            let v = if c.done() {
+                None
+            } else {
+                Some(ctx.value_of(def, blk, c, ctx.retype)?)
+            };
             def.make_ret(blk, v);
             ValueId::MAX
         }

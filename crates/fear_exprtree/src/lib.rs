@@ -244,6 +244,9 @@ impl ExprKind {
     fn cast_cost(kind: CastKind) -> u32 {
         use CastKind::*;
         match kind {
+            IntToPtr => 0,
+            PtrToInt => 0,
+
             // zero extension is free in x86
             Zext => 0,
             Sext => 1,

@@ -2051,8 +2051,8 @@ pub mod tests {
 
         let counter = module.add_global(Global {
             symbol: "counter".into(),
-            size: Type::Int32.get_size(triple),
-            align: Type::Int32.get_align(triple),
+            size: Type::Int32.size(triple),
+            align: Type::Int32.align(triple),
             initializer: Some(GlobalConstant::Bytes(vec![42, 0, 0, 0])),
             linkage: Linkage::Internal,
             writable: true,
@@ -2061,8 +2061,8 @@ pub mod tests {
 
         let constant = module.add_global(Global {
             symbol: "constant".into(),
-            size: Type::Int32.get_size(triple),
-            align: Type::Int32.get_align(triple),
+            size: Type::Int32.size(triple),
+            align: Type::Int32.align(triple),
             initializer: Some(GlobalConstant::Bytes(vec![100, 0, 0, 0])),
             linkage: Linkage::Internal,
             writable: false,
