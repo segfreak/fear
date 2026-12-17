@@ -833,7 +833,7 @@ impl FunctionDef {
         }
     }
 
-    pub fn recompute_control_flow(&mut self) {
+    pub fn recompute_control_flow_legacy(&mut self) {
         for b in self.blocks.values_mut() {
             b.succs.clear();
             b.preds.clear();
@@ -1244,6 +1244,368 @@ impl Module {
 
     pub fn iter_functions_mut(&mut self) -> impl Iterator<Item = (FuncId, &mut Function)> {
         self.functions.iter_mut().map(|(id, f)| (*id, f))
+    }
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct CfgEdge {
+    pub from: BlockId,
+    pub to: BlockId,
+    pub kind: EdgeKind,
+    pub args: Vec<ValueId>,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub enum EdgeKind {
+    #[default]
+    Jump,
+    Then,
+    Else,
+}
+
+
+impl FunctionDef {
+    /// Returns all control-flow edges in the function.
+    pub fn edges(&self) -> Vec<CfgEdge> {
+        let mut edges = Vec::new();
+
+        for (&from, block) in &self.blocks {
+            let Some(term_id) = block.term else {
+                continue;
+            };
+
+            let Some(term) = self.insts.get(&term_id) else {
+                continue;
+            };
+
+            match term.kind {
+                InstKind::Jump(target) => {
+                    edges.push(CfgEdge {
+                        from,
+                        to: target,
+                        kind: EdgeKind::Jump,
+                        args: term.operands.clone(),
+                    });
+                }
+
+                InstKind::JumpIf {
+                    then_block,
+                    else_block,
+                } => {
+                    let then_count = self
+                        .blocks
+                        .get(&then_block)
+                        .map_or(0, |b| b.params.len());
+
+                    let else_count = self
+                        .blocks
+                        .get(&else_block)
+                        .map_or(0, |b| b.params.len());
+
+                    if term.operands.len() < 1 + then_count + else_count {
+                        continue;
+                    }
+
+                    edges.push(CfgEdge {
+                        from,
+                        to: then_block,
+                        kind: EdgeKind::Then,
+                        args: term.operands[1..1 + then_count].to_vec(),
+                    });
+
+                    edges.push(CfgEdge {
+                        from,
+                        to: else_block,
+                        kind: EdgeKind::Else,
+                        args: term.operands
+                            [1 + then_count..1 + then_count + else_count]
+                            .to_vec(),
+                    });
+                }
+
+                _ => {}
+            }
+        }
+
+        edges
+    }
+
+    /// Recomputes predecessor and successor lists.
+    pub fn recompute_control_flow(&mut self) {
+        for block in self.blocks.values_mut() {
+            block.preds.clear();
+            block.succs.clear();
+        }
+
+        let edges = self.edges();
+
+        for edge in edges {
+            if let Some(block) = self.blocks.get_mut(&edge.from) {
+                block.succs.push(edge.to);
+            }
+
+            if let Some(block) = self.blocks.get_mut(&edge.to) {
+                block.preds.push(edge.from);
+            }
+        }
+    }
+
+    /// Replaces a block terminator.
+    ///
+    /// Existing instruction ID is preserved.
+    pub fn replace_terminator(
+        &mut self,
+        block: BlockId,
+        mut term: Inst,
+    ) {
+        assert!(term.kind.is_terminator());
+        assert!(self.blocks.contains_key(&block));
+
+        match term.kind {
+            InstKind::Jump(target) => {
+                assert!(self.blocks.contains_key(&target));
+                assert_eq!(
+                    term.operands.len(),
+                    self.blocks[&target].params.len()
+                );
+            }
+
+            InstKind::JumpIf {
+                then_block,
+                else_block,
+            } => {
+                assert!(self.blocks.contains_key(&then_block));
+                assert!(self.blocks.contains_key(&else_block));
+
+                let expected = 1
+                    + self.blocks[&then_block].params.len()
+                    + self.blocks[&else_block].params.len();
+
+                assert_eq!(term.operands.len(), expected);
+            }
+
+            InstKind::Ret => {
+                // assert_eq!(term.operands.len(), 1);
+            }
+
+            _ => unreachable!(),
+        }
+
+        term.parent = block;
+        term.result = None;
+
+        if let Some(old_id) = self.blocks[&block].term {
+            let old = self.insts.get(&old_id)
+                .expect("block terminator does not exist");
+
+            assert!(old.kind.is_terminator());
+
+            self.replace_inst(old_id, term);
+        } else {
+            let id = self.next_inst;
+            self.next_inst += 1;
+
+            for (index, &operand) in term.operands.iter().enumerate() {
+                self.add_use(operand, id, index as u32);
+            }
+
+            self.insts.insert(id, term);
+            self.blocks.get_mut(&block).unwrap().insts.push(id);
+            self.blocks.get_mut(&block).unwrap().term = Some(id);
+        }
+
+        self.recompute_control_flow();
+    }
+
+    /// Redirects one edge from `old` to `new`.
+    ///
+    /// For JumpIf, Then is preferred when both edges
+    /// target the same block.
+    pub fn redirect_edge(
+        &mut self,
+        from: BlockId,
+        old: BlockId,
+        new: BlockId,
+        args: Vec<ValueId>,
+    ) -> bool {
+        if !self.blocks.contains_key(&new) {
+            return false;
+        }
+
+        let Some(term_id) = self.blocks
+            .get(&from)
+            .and_then(|b| b.term)
+        else {
+            return false;
+        };
+
+        let Some(mut term) = self.insts.get(&term_id).cloned() else {
+            return false;
+        };
+
+        let params = &self.blocks[&new].params;
+
+        if args.len() != params.len()
+            || args.iter().zip(params).any(|(&a, &b)| {
+                self.get_type_of(a) != self.get_type_of(b)
+            })
+        {
+            return false;
+        }
+
+        match &mut term.kind {
+            InstKind::Jump(target) => {
+                if *target != old {
+                    return false;
+                }
+
+                *target = new;
+                term.operands = args;
+            }
+
+            InstKind::JumpIf {
+                then_block,
+                else_block,
+            } => {
+                let then_count = self.blocks[then_block].params.len();
+                let else_count = self.blocks[else_block].params.len();
+
+                if term.operands.len() != 1 + then_count + else_count {
+                    return false;
+                }
+
+                if *then_block == old {
+                    *then_block = new;
+
+                    term.operands.splice(
+                        1..1 + then_count,
+                        args,
+                    );
+                } else if *else_block == old {
+                    *else_block = new;
+
+                    let start = 1 + then_count;
+                    let end = start + else_count;
+
+                    term.operands.splice(start..end, args);
+                } else {
+                    return false;
+                }
+            }
+
+            _ => return false,
+        }
+
+        self.replace_terminator(from, term);
+        true
+    }
+
+    /// Removes one edge from `from` to `to`.
+    ///
+    /// For JumpIf, removes the matching branch and converts
+    /// the terminator into an unconditional Jump to the
+    /// remaining branch.
+    pub fn remove_edge(
+        &mut self,
+        from: BlockId,
+        to: BlockId,
+    ) -> bool {
+        let Some(term_id) = self.blocks
+            .get(&from)
+            .and_then(|b| b.term)
+        else {
+            return false;
+        };
+
+        let Some(term) = self.insts.get(&term_id).cloned() else {
+            return false;
+        };
+
+        match term.kind {
+            InstKind::Jump(target) => {
+                if target != to {
+                    return false;
+                }
+
+                // An unconditional edge cannot be removed
+                // without leaving the block unterminated.
+                self.blocks.get_mut(&from).unwrap().term = None;
+                self.remove_inst(term_id);
+            }
+
+            InstKind::JumpIf {
+                then_block,
+                else_block,
+            } => {
+                let then_count = self.blocks
+                    .get(&then_block)
+                    .map_or(0, |b| b.params.len());
+
+                let else_count = self.blocks
+                    .get(&else_block)
+                    .map_or(0, |b| b.params.len());
+
+                if term.operands.len() != 1 + then_count + else_count {
+                    return false;
+                }
+
+                let condition = term.operands[0];
+
+                if then_block == to && else_block == to {
+                    let then_args = &term.operands[1..1 + then_count];
+                    let else_args = &term.operands
+                        [1 + then_count..1 + then_count + else_count];
+
+                    // Cannot collapse branches with different
+                    // arguments into a single unconditional edge.
+                    if then_args != else_args {
+                        return false;
+                    }
+
+                    let jump = Inst {
+                        kind: InstKind::Jump(to),
+                        operands: then_args.to_vec(),
+                        parent: from,
+                        result: None,
+                    };
+
+                    self.replace_terminator(from, jump);
+                } else if then_block == to {
+                    let args = term.operands
+                        [1 + then_count..1 + then_count + else_count]
+                        .to_vec();
+
+                    let jump = Inst {
+                        kind: InstKind::Jump(else_block),
+                        operands: args,
+                        parent: from,
+                        result: None,
+                    };
+
+                    let _ = condition;
+                    self.replace_terminator(from, jump);
+                } else if else_block == to {
+                    let args = term.operands[1..1 + then_count].to_vec();
+
+                    let jump = Inst {
+                        kind: InstKind::Jump(then_block),
+                        operands: args,
+                        parent: from,
+                        result: None,
+                    };
+
+                    let _ = condition;
+                    self.replace_terminator(from, jump);
+                } else {
+                    return false;
+                }
+            }
+
+            _ => return false,
+        }
+
+        self.recompute_control_flow();
+        true
     }
 }
 

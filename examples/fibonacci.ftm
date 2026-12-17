@@ -20,3 +20,11 @@ bb2(%9: i32, %10: i64, %11: i64, %12: i32):
 bb3(%15: i64):
   ret %15
 }
+
+define @main() -> i32 {
+bb0:
+  %zero = iconst i32 0
+  %n = iconst i32 10
+  %res = call i32 @fibonacci(%n)
+  ret %zero
+}

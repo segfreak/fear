@@ -5,13 +5,13 @@ use target_lexicon::Triple;
 
 use super::{FuncId, Module};
 
-pub mod cfg_simplify;
+pub mod cfg;
+pub mod vn;
+
 pub mod constfold;
 pub mod copyprop;
-pub mod cse;
 pub mod dce;
 pub mod dse;
-pub mod gvn;
 pub mod mem2reg;
 pub mod simplify;
 pub mod strength_reduction;
@@ -92,9 +92,9 @@ impl PassManager {
                     PassKind::StrengthReduction
                 );
                 run_pass!(copyprop::copyprop, PassKind::CopyPropagation);
-                run_pass!(gvn::gvn, PassKind::GlobalValueNumbering);
-                run_pass!(cse::cse, PassKind::CommonSubexpressionElimination);
-                run_pass!(cfg_simplify::cfg_simplify, PassKind::CFGSimplify);
+                run_pass!(vn::gvn::gvn, PassKind::GlobalValueNumbering);
+                run_pass!(vn::cse::cse, PassKind::CommonSubexpressionElimination);
+                run_pass!(cfg::cfg, PassKind::CFGSimplify);
                 run_pass!(tcf::tcf, PassKind::TrivialComparesFolding);
                 run_pass!(dse::dse, PassKind::DeadStoreElimination);
                 run_pass!(dce::dce, PassKind::DeadCodeElimination);
