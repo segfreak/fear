@@ -85,10 +85,6 @@ impl<'ctx> LlvmCodegen<'ctx> {
         }
     }
 
-    pub fn take_module(&mut self) -> Module<'ctx> {
-        std::mem::replace(&mut self.module, self.context.create_module(""))
-    }
-
     pub fn get_module(&self) -> &Module<'ctx> {
         &self.module
     }
@@ -182,7 +178,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
         match l {
             Linkage::External => inkwell::module::Linkage::External,
             Linkage::Internal => inkwell::module::Linkage::Internal,
-            Linkage::Weak => inkwell::module::Linkage::ExternalWeak,
+            Linkage::Weak => inkwell::module::Linkage::WeakAny,
         }
     }
 
@@ -229,9 +225,10 @@ impl<'ctx> LlvmCodegen<'ctx> {
     fn declare_global(&mut self, id: GlobalId, global: &Global) {
         let i8_ty = self.context.i8_type();
 
-        let llvm_ty = match &global.value {
-            Some(GlobalInitializer::Bytes(bytes)) => i8_ty.array_type(bytes.len() as u32),
-            Some(GlobalInitializer::CString(string)) => {
+        let llvm_ty = match &global.initializer {
+            Some(GlobalConstant::Zeroinit) => i8_ty.array_type(global.size as u32),
+            Some(GlobalConstant::Bytes(bytes)) => i8_ty.array_type(bytes.len() as u32),
+            Some(GlobalConstant::CString(string)) => {
                 let len = string.as_bytes().len() + 1;
                 i8_ty.array_type(len as u32)
             }
@@ -245,8 +242,11 @@ impl<'ctx> LlvmCodegen<'ctx> {
         llvm_global.set_constant(!global.writable);
         llvm_global.set_thread_local(global.tls);
 
-        match &global.value {
-            Some(GlobalInitializer::Bytes(bytes)) => {
+        match &global.initializer {
+            Some(GlobalConstant::Zeroinit) => {
+                llvm_global.set_initializer(&llvm_ty.const_zero());
+            }
+            Some(GlobalConstant::Bytes(bytes)) => {
                 let values: Vec<_> = bytes
                     .iter()
                     .map(|&byte| i8_ty.const_int(byte as u64, false))
@@ -254,12 +254,12 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let initializer = i8_ty.const_array(&values);
                 llvm_global.set_initializer(&initializer);
             }
-            Some(GlobalInitializer::CString(string)) => {
+            Some(GlobalConstant::CString(string)) => {
                 let initializer = self.context.const_string(string.as_bytes(), true);
                 llvm_global.set_initializer(&initializer);
             }
             None => {
-                llvm_global.set_initializer(&llvm_ty.const_zero());
+                llvm_global.set_externally_initialized(true);
             }
         }
 
@@ -280,6 +280,8 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 self.lower_function(m, fid);
             }
         }
+
+        log::trace!("\n\n{}\n\n", self.module.to_string());
     }
 
     fn lower_function(&mut self, m: &fear::Module, fid: FuncId) {
@@ -372,6 +374,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
         }
     }
 
+    // todo
     fn fill_phi_incoming(&mut self, def: &FunctionDef, bid: BlockId) {
         if bid == def.get_entry() {
             return; /* entry params are function args */
@@ -389,10 +392,9 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let pred_block = def.get_block(pred_bid).unwrap();
                 let pred_bb = self.blocks[&pred_bid];
 
-                let term_id = match *pred_block.get_terminator() {
-                    Some(t) => t,
-                    None => continue,
-                };
+                let term_id = pred_block
+                    .get_terminator()
+                    .expect("basic block has no terminator");
                 let term = def.get_inst(term_id).unwrap();
 
                 let incoming_val: BasicValueEnum = match &term.kind {
@@ -537,11 +539,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 });
             }
             InstKind::FNeg => {
-                self.un_float(def, inst, |b, v| {
-                    let ty = v.get_type();
-                    let neg_zero = ty.const_float(-0.0);
-                    b.build_float_sub(neg_zero, v, "").unwrap()
-                });
+                self.un_float(def, inst, |b, v| b.build_float_neg(v, "").unwrap());
             }
 
             InstKind::Not => self.un_int(def, inst, |b, v| b.build_not(v, "").unwrap()),
@@ -639,6 +637,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let meta_args: Vec<_> = args.iter().map(|v| (*v).into()).collect();
 
                 let call = self.builder.build_call(callee, &meta_args, "").unwrap();
+                call.set_call_convention(callee.get_call_conventions());
 
                 if let Some(res) = inst.result {
                     let ret_val = call
@@ -716,6 +715,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
         src: BasicValueEnum<'ctx>,
         dst_ty: Type,
     ) -> BasicValueEnum<'ctx> {
+        // todo: type checking when cast
         match kind {
             CastKind::Zext => {
                 let int_ty = self.map_int_type(dst_ty);
@@ -738,26 +738,13 @@ impl<'ctx> LlvmCodegen<'ctx> {
                     .unwrap()
                     .into()
             }
-            CastKind::Bitcast => match (src, dst_ty) {
-                (BasicValueEnum::IntValue(i), Type::Float32) => self
-                    .builder
-                    .build_bit_cast(i, self.context.f32_type(), &kind.to_string())
-                    .unwrap(),
-                (BasicValueEnum::IntValue(i), Type::Float64) => self
-                    .builder
-                    .build_bit_cast(i, self.context.f64_type(), &kind.to_string())
-                    .unwrap(),
-                (
-                    BasicValueEnum::FloatValue(f),
-                    Type::Int32 | Type::Int64 | Type::Int8 | Type::Int16,
-                ) => {
-                    let int_ty = self.map_int_type(dst_ty);
-                    self.builder
-                        .build_bit_cast(f, int_ty, &kind.to_string())
-                        .unwrap()
-                }
-                (v, _) => v,
-            },
+            CastKind::Bitcast => {
+                let dst = self.map_type(dst_ty);
+                self.builder
+                    .build_bit_cast(src, dst, &kind.to_string())
+                    .unwrap()
+                    .into()
+            }
             CastKind::SIToFP => {
                 let int_val = src.into_int_value();
                 let float_ty = self.map_float_type(dst_ty);
@@ -887,10 +874,15 @@ impl<'ctx> LlvmCodegen<'ctx> {
     fn get_or_const(&self, def: &FunctionDef, v: ValueId) -> BasicValueEnum<'ctx> {
         if let Some(c) = def.get_int_const(v) {
             let ty = self.map_int_type(def.get_type_of(v));
-            ty.const_int(c as u64, true).into()
-        } else {
-            self.get(v)
+            return ty.const_int(c as u64, true).into();
         }
+
+        if let Some(c) = def.get_float_const(v) {
+            let ty = self.map_float_type(def.get_type_of(v));
+            return ty.const_float(c).into();
+        }
+
+        self.get(v)
     }
 
     fn get_int_or_const(&self, def: &FunctionDef, v: ValueId) -> IntValue<'ctx> {

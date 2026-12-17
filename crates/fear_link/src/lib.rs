@@ -101,7 +101,7 @@ impl Linker {
 
         existing.align = existing.align.max(incoming.align);
 
-        match (&existing.value, incoming.value) {
+        match (&existing.initializer, incoming.initializer) {
             (Some(_), Some(incoming_value)) => {
                 match (existing.linkage, incoming.linkage) {
                     (
@@ -122,7 +122,7 @@ impl Linker {
                             LinkWarning::WeakOverridden { name },
                         );
 
-                        existing.value = Some(incoming_value);
+                        existing.initializer = Some(incoming_value);
                         existing.linkage = incoming.linkage;
                     }
 
@@ -135,7 +135,7 @@ impl Linker {
             }
 
             (None, Some(incoming_value)) => {
-                existing.value = Some(incoming_value);
+                existing.initializer = Some(incoming_value);
                 existing.linkage = incoming.linkage;
             }
 

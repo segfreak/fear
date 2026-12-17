@@ -281,9 +281,13 @@ pub fn print_module(m: &Module) -> String {
 
         w!(o, " align {} size {}", g.align, g.size);
 
-        match &g.value {
+        match &g.initializer {
             None => {}
-            Some(GlobalInitializer::Bytes(bytes)) => {
+            Some(GlobalConstant::Zeroinit) => {
+                w!(o, " = zeroinit");
+
+            }
+            Some(GlobalConstant::Bytes(bytes)) => {
                 let hex = bytes
                     .iter()
                     .map(|b| format!("{b:02x}"))
@@ -292,7 +296,7 @@ pub fn print_module(m: &Module) -> String {
 
                 w!(o, " = bytes [{hex}]");
             }
-            Some(GlobalInitializer::CString(s)) => {
+            Some(GlobalConstant::CString(s)) => {
                 w!(o, " = cstring \"{}\"", escape(s));
             }
         }
@@ -834,6 +838,9 @@ fn parse_global(c: &mut Cur) -> R<(Global, String)> {
 
     let value = if c.eat('=') {
         match c.word()?.as_str() {
+            "zeroinit" => {
+                Some(GlobalConstant::Zeroinit)
+            },
             "bytes" => {
                 c.expect('[')?;
                 let mut bytes = Vec::new();
@@ -844,9 +851,9 @@ fn parse_global(c: &mut Cur) -> R<(Global, String)> {
                         Err(_) => return c.err(format!("bad byte `{h}`")),
                     }
                 }
-                Some(GlobalInitializer::Bytes(bytes))
+                Some(GlobalConstant::Bytes(bytes))
             }
-            "cstring" => Some(GlobalInitializer::CString(c.string()?)),
+            "cstring" => Some(GlobalConstant::CString(c.string()?)),
             other => return c.err(format!("unknown initializer `{other}`")),
         }
     } else {
@@ -861,7 +868,7 @@ fn parse_global(c: &mut Cur) -> R<(Global, String)> {
             linkage,
             writable,
             tls,
-            value,
+            initializer: value,
         },
         name,
     ))

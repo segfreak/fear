@@ -21,16 +21,14 @@ pub type JitError = Box<dyn std::error::Error + Send + Sync>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JitConfig {
     pub backend: Backend,
-    pub triple: Triple,
     pub opt_level: OptLevel,
     pub pic: bool,
 }
 
 impl JitConfig {
-    pub fn new(backend: Backend, triple: Triple, opt_level: OptLevel, pic: bool) -> Self {
+    pub fn new(backend: Backend, opt_level: OptLevel, pic: bool) -> Self {
         Self {
             backend,
-            triple,
             opt_level,
             pic,
         }
@@ -41,7 +39,6 @@ impl Default for JitConfig {
     fn default() -> Self {
         Self {
             backend: Backend::new_for_jit().expect("backend new_for_jit failure"),
-            triple: Triple::host(),
             opt_level: OptLevel::Default,
             pic: false,
         }
@@ -329,8 +326,13 @@ mod cranelift_jit_impl {
             let mut flag_builder = settings::builder();
             flag_builder.set("is_pic", if config.pic { "true" } else { "false" })?;
             let flags = settings::Flags::new(flag_builder);
-            let isa =
-                crate::cranelift::codegen::isa::lookup(config.triple.clone())?.finish(flags)?;
+
+            let isa_builder = fear_codegen_cranelift::cranelift_native::builder()
+                .map_err(|e| format!("failed to detect host CPU: {}", e))?;
+
+            let isa = isa_builder
+                .finish(flags)
+                .map_err(|e| format!("failed to initialize cranelift isa: {}", e))?;
 
             let lookup = move |name: &str| -> Option<*const u8> {
                 let addr = symbols
@@ -345,7 +347,7 @@ mod cranelift_jit_impl {
             };
 
             Ok(CraneliftCodegen::new_jit_with_symbol_lookup(
-                config.triple.clone(),
+                Triple::host(),
                 isa,
                 default_libcall_names(),
                 Box::new(lookup),
@@ -404,7 +406,7 @@ mod llvm_jit_impl {
             self,
             context::Context,
             execution_engine::ExecutionEngine,
-            targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetTriple},
+            targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetTriple, TargetMachine},
         },
     };
 
@@ -427,15 +429,18 @@ mod llvm_jit_impl {
 
             Target::initialize_all(&InitializationConfig::default());
 
-            let triple = TargetTriple::create(&config.triple.to_string());
+            let triple = TargetTriple::create(&Triple::host().to_string());
             let target =
                 Target::from_triple(&triple).map_err(|e| format!("llvm target error: {e}"))?;
+
+            let cpu = TargetMachine::get_host_cpu_name().to_string();
+            let features = TargetMachine::get_host_cpu_features().to_string();
 
             let machine = target
                 .create_target_machine(
                     &triple,
-                    "generic",
-                    "",
+                    &cpu,
+                    &features,
                     config.opt_level.to_llvm(),
                     reloc_mode,
                     CodeModel::JITDefault,
@@ -446,7 +451,7 @@ mod llvm_jit_impl {
 
             Ok(Self {
                 engine: None,
-                target: LlvmTarget::new(config.triple.clone(), machine),
+                target: LlvmTarget::new(Triple::host(), machine),
                 context,
                 opt_level: config.opt_level.to_llvm(),
                 symbols,
@@ -458,7 +463,7 @@ mod llvm_jit_impl {
 
             let mut codegen = LlvmCodegen::new(&module.name, &self.target, context);
             codegen.lower_module(module);
-            let llvm_module = codegen.take_module();
+            let llvm_module = codegen.get_module().clone();
 
             if let Some(engine) = &self.engine {
                 engine
@@ -576,7 +581,6 @@ mod tests {
     fn jit_config_default() {
         let config = JitConfig::default();
 
-        assert_eq!(config.triple, Triple::host());
         assert_eq!(config.opt_level, OptLevel::Default);
         assert!(!config.pic);
     }
@@ -722,14 +726,14 @@ mod tests {
         let m = fear::tests::build_global_test(&Triple::host());
 
         let mut jit = JitSession::new(JitConfig::default()).unwrap();
-        jit.module(&m);
-        jit.finalize();
+        jit.module(&m).unwrap();
+        jit.finalize().unwrap();
 
-        let get_counter = m.lookup_function("get_counter").unwrap();
-        let set_counter = m.lookup_function("set_counter").unwrap();
-        let increment_counter = m.lookup_function("increment_counter").unwrap();
-        let get_constant = m.lookup_function("get_constant").unwrap();
-        let get_message = m.lookup_function("get_message").unwrap();
+        // let get_counter = m.lookup_function("get_counter").unwrap();
+        // let set_counter = m.lookup_function("set_counter").unwrap();
+        // let increment_counter = m.lookup_function("increment_counter").unwrap();
+        // let get_constant = m.lookup_function("get_constant").unwrap();
+        // let get_message = m.lookup_function("get_message").unwrap();
 
         unsafe {
             let get_counter = jit
@@ -747,20 +751,17 @@ mod tests {
             let get_message = jit
                 .symbol::<unsafe extern "C" fn() -> *const c_char>("get_message")
                 .unwrap();
+            set_counter(10);
+            assert_eq!(get_counter(), 10);
+            assert_eq!(increment_counter(), 11);
 
-            unsafe {
-                set_counter(10);
-                assert_eq!(get_counter(), 10);
-                assert_eq!(increment_counter(), 11);
+            println!("get_constant() = {}", get_constant());
 
-                let constant = get_constant();
+            let msg_ptr = get_message();
+            assert!(!msg_ptr.is_null());
 
-                let msg_ptr = get_message();
-                assert!(!msg_ptr.is_null());
-
-                let msg = CStr::from_ptr(msg_ptr).to_str().expect("Invalid UTF-8");
-                assert_eq!(msg, "Hello from fear!");
-            }
+            let msg = CStr::from_ptr(msg_ptr).to_str().expect("Invalid UTF-8");
+            assert_eq!(msg, "Hello from fear!");
         }
     }
 }

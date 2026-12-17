@@ -2,7 +2,7 @@ module "hello_world"
 
 declare @puts(ptr) -> i32
 
-global @format internal align 1 size 64 = cstring "Hello, World, lil bitch"
+global @format internal align 1 size 64 = cstring "Hello, World!"
 
 define @main() -> i32 {
 bb0:

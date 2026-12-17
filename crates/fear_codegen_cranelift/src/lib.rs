@@ -12,6 +12,7 @@ use std::collections::HashMap;
 
 pub use cranelift;
 pub use cranelift_module;
+pub use cranelift_native;
 
 #[cfg(feature = "jit")]
 pub use cranelift_jit::JITModule;
@@ -52,7 +53,7 @@ fn map_type(triple: &Triple, ty: Type) -> cranelift::prelude::types::Type {
 }
 
 fn map_global_linkage(global: &fear::Global) -> CLinkage {
-    match (&global.linkage, global.value.is_some()) {
+    match (&global.linkage, global.is_defined()) {
         (Linkage::External, true) => CLinkage::Export,
         (Linkage::External, false) => CLinkage::Import,
 
@@ -290,10 +291,14 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
     fn encode_global(global: &fear::Global, _triple: &Triple) -> Box<[u8]> {
         let size = global.size;
 
-        let mut bytes = match global.value.as_ref().unwrap() {
-            fear::GlobalInitializer::Bytes(data) => data.clone(),
+        let mut bytes = match global.initializer.as_ref().unwrap() {
+            fear::GlobalConstant::Zeroinit => {
+                vec![0; size]
+            },
 
-            fear::GlobalInitializer::CString(value) => {
+            fear::GlobalConstant::Bytes(data) => data.clone(),
+
+            fear::GlobalConstant::CString(value) => {
                 let mut data = value.as_bytes().to_vec();
 
                 if !data.ends_with(&[0]) {
@@ -326,7 +331,7 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
 
         self.globals.insert(gid, data_id);
 
-        if global.value.is_none() {
+        if !global.is_defined() {
             return;
         }
 

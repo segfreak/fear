@@ -64,7 +64,7 @@ struct Cli {
     ///
     /// Controls the intensity of IR and backend optimization passes applied
     /// before code generation.
-    #[arg(long = "opt", value_enum, value_name = "LEVEL", default_value = "default")]
+    #[arg(long = "opt", value_enum, value_name = "LEVEL", default_value_t = OptLevel::None)]
     opt_level: OptLevel,
 
     /// Enable high-level Expression Tree optimizations.
@@ -111,12 +111,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let triple = cli.triple.unwrap_or_else(Triple::host);
     let level = cli.opt_level;
 
-    let config = aot::CompilerConfig::setup(
+    let config = aot::CompilerConfig::new(
         output_type,
         triple.clone(),
         cli.opt_level,
         cli.pic,
-        if cli.host_cpu { Some("native") } else { None },
+        cli.host_cpu
     );
 
     let mut module = read_module(&cli.input)?;

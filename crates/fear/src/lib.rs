@@ -1104,7 +1104,8 @@ impl Function {
 }
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-pub enum GlobalInitializer {
+pub enum GlobalConstant {
+    Zeroinit,
     Bytes(Vec<u8>),
     CString(String),
 }
@@ -1117,16 +1118,20 @@ pub struct Global {
     pub linkage: Linkage,
     pub writable: bool,
     pub tls: bool,
-    pub value: Option<GlobalInitializer>,
+    pub initializer: Option<GlobalConstant>,
 }
 
 impl Global {
-    pub fn is_declaration(&self) -> bool {
-        self.value.is_none()
+    pub fn is_defined(&self) -> bool {
+        self.initializer.is_some()
     }
 
-    pub fn is_definition(&self) -> bool {
-        self.value.is_some()
+    pub fn is_external(&self) -> bool {
+        self.initializer.is_none()
+    }
+
+    pub fn is_constant(&self) -> bool {
+        !self.writable
     }
 }
 
@@ -2048,7 +2053,7 @@ pub mod tests {
             symbol: "counter".into(),
             size: Type::Int32.get_size(triple),
             align: Type::Int32.get_align(triple),
-            value: Some(GlobalInitializer::Bytes(vec![42, 0, 0, 0])),
+            initializer: Some(GlobalConstant::Bytes(vec![42, 0, 0, 0])),
             linkage: Linkage::Internal,
             writable: true,
             tls: false,
@@ -2058,7 +2063,7 @@ pub mod tests {
             symbol: "constant".into(),
             size: Type::Int32.get_size(triple),
             align: Type::Int32.get_align(triple),
-            value: Some(GlobalInitializer::Bytes(vec![100, 0, 0, 0])),
+            initializer: Some(GlobalConstant::Bytes(vec![100, 0, 0, 0])),
             linkage: Linkage::Internal,
             writable: false,
             tls: false,
@@ -2068,7 +2073,7 @@ pub mod tests {
             symbol: "message".into(),
             size: 17,
             align: 1,
-            value: Some(GlobalInitializer::CString("Hello from fear!".into())),
+            initializer: Some(GlobalConstant::CString("Hello from fear!".into())),
             linkage: Linkage::Internal,
             writable: false,
             tls: false,

@@ -40,7 +40,7 @@ struct Cli {
         long = "opt",
         value_enum,
         value_name = "LEVEL",
-        default_value = "default"
+        default_value_t = OptLevel::None
     )]
     opt_level: OptLevel,
 
@@ -112,7 +112,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let config = JitConfig::new(
         Backend::new_for_jit().ok_or("no jit backend avaible")?,
-        triple,
         cli.opt_level,
         false,
     );

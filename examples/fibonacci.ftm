@@ -21,7 +21,7 @@ bb3(%15: i64):
   ret %15
 }
 
-global @stdout external writable align 8 size 8
+global @stdout external align 8 size 8
 
 declare @putld(i64) -> void
 declare @putc(i32, ptr) -> void

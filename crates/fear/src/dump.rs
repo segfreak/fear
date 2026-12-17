@@ -298,7 +298,7 @@ impl Module {
             writeln!(
                 s,
                 "!{id} [symbol({}), writable({}), tls({})] = {:?}",
-                glob.symbol, glob.writable, glob.tls, glob.value
+                glob.symbol, glob.writable, glob.tls, glob.initializer
             )
             .unwrap();
         }

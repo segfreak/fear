@@ -68,8 +68,8 @@ pub struct CompilerConfig {
     pub opt_level: OptLevel,
     /// position independent code
     pub pic: bool,
-    /// -mcpu
-    pub cpu: Option<String>,
+    // Host CPU Mode
+    pub host_cpu: bool,
 }
 
 impl Default for CompilerConfig {
@@ -80,18 +80,18 @@ impl Default for CompilerConfig {
             triple: Triple::host(),
             opt_level: OptLevel::Default,
             pic: true,
-            cpu: Some("generic".into()),
+            host_cpu: false,
         }
     }
 }
 
 impl CompilerConfig {
-    pub fn setup(
+    pub fn new(
         output_type: OutputType,
         triple: Triple,
         opt_level: OptLevel,
         pic: bool,
-        cpu: Option<&str>,
+        host_cpu: bool,
     ) -> Self {
         let error_msg = format!("cannot select backend for {}", output_type);
         let backend = Backend::new_for_aot(output_type).expect(&error_msg);
@@ -101,7 +101,7 @@ impl CompilerConfig {
             triple,
             opt_level,
             pic,
-            cpu: cpu.map(|s| s.into()),
+            host_cpu,
         }
     }
 
@@ -147,7 +147,7 @@ pub fn compile_module<W: Write>(
                 use fear_codegen_llvm::inkwell::{
                     self,
                     context::Context,
-                    targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetTriple},
+                    targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetTriple, TargetMachine},
                 };
                 use fear_codegen_llvm::{LlvmCodegen, LlvmTarget};
 
@@ -156,8 +156,19 @@ pub fn compile_module<W: Write>(
                 Target::initialize_all(&InitializationConfig::default());
 
                 let triple = config.triple.clone();
-                let cpu = config.cpu.clone().unwrap_or("generic".into());
                 let llvm_ctx = Context::create();
+
+                let cpu = if config.host_cpu {
+                    TargetMachine::get_host_cpu_name().to_string()
+                } else {
+                    "generic".to_string()
+                };
+
+                let features = if config.host_cpu {
+                    TargetMachine::get_host_cpu_features().to_string()
+                } else {
+                    String::new()
+                };
 
                 let target_triple = TargetTriple::create(&triple.to_string());
                 let target = Target::from_triple(&target_triple).expect("invalid target triple");
@@ -165,7 +176,7 @@ pub fn compile_module<W: Write>(
                     .create_target_machine(
                         &target_triple,
                         &cpu,
-                        "",
+                        &features,
                         config.opt_level.to_llvm(),
                         if config.pic {
                             RelocMode::PIC
@@ -237,10 +248,6 @@ pub fn compile_module<W: Write>(
                 use crate::cranelift_module::default_libcall_names;
                 use fear_codegen_cranelift::CraneliftCodegen;
 
-                if let Some(cpu) = &config.cpu {
-                    log::warn!("cpu handling is not implemented in cranelift backend. ignoring");
-                }
-
                 let mut flag_builder = crate::cranelift::codegen::settings::builder();
                 flag_builder
                     .set("use_colocated_libcalls", "false")
@@ -259,8 +266,19 @@ pub fn compile_module<W: Write>(
                     .map_err(|e| format!("cranelift config error: {:?}", e))?;
 
                 let flags = crate::cranelift::codegen::settings::Flags::new(flag_builder);
-                let isa = crate::cranelift::codegen::isa::lookup(config.triple.clone())
-                    .map_err(|e| format!("unsupported target triple: {}", e))?
+                let isa_builder = if config.host_cpu {
+                    log::debug!("using native host CPU");
+
+                    fear_codegen_cranelift::cranelift_native::builder()
+                        .map_err(|e| format!("failed to detect host CPU: {}", e))?
+                } else {
+                    log::debug!("using target triple: {}", config.triple);
+
+                    fear_codegen_cranelift::cranelift::codegen::isa::lookup(config.triple.clone())
+                        .map_err(|e| format!("unsupported target triple: {}", e))?
+                };
+
+                let isa = isa_builder
                     .finish(flags)
                     .map_err(|e| format!("failed to initialize cranelift isa: {}", e))?;
 
