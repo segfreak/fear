@@ -1,0 +1,15 @@
+
+declare @putchar(i32) -> void linkage(external) callconv(default)
+declare @puts(ptr) -> void linkage(external) callconv(default)
+declare @exit(i32) -> void
+
+define @main() -> void {
+bb0:
+    %foop = alloca i32
+    %foov = iconst i32 0x006f6f66
+    store %foop, %foov
+    call void @puts(%foop)
+    %ec = iconst i32 0
+    call void @exit(%ec)
+    ret
+}

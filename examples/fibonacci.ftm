@@ -21,10 +21,20 @@ bb3(%15: i64):
   ret %15
 }
 
+global @stdout external writable align 8 size 8
+
+declare @putld(i64) -> void
+declare @putc(i32, ptr) -> void
+
 define @main() -> i32 {
 bb0:
   %zero = iconst i32 0
   %n = iconst i32 10
-  %res = call i32 @fibonacci(%n)
+  %res = call i64 @fibonacci(%n)
+  call void @putld(%res)
+  %newl = iconst i32 '\n'
+  %streamptr = globaddr @stdout
+  %stream = load ptr %streamptr
+  call void @putc(%newl, %stream)
   ret %zero
 }
