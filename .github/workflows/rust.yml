@@ -2,9 +2,9 @@ name: Rust
 
 on:
   push:
-    branches: [ "master", "ng" ]
+    branches: [ "master", "dev" ]
   pull_request:
-    branches: [ "master", "ng" ]
+    branches: [ "master", "dev" ]
 
 env:
   CARGO_TERM_COLOR: always
