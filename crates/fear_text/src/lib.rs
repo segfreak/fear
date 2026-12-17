@@ -1,6 +1,6 @@
 use fear::prelude::*;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{hash_map::Entry, HashMap, HashSet},
     fmt::{self, Write as _},
     fs::File,
     io::{self, BufReader, BufWriter, Read, Write},
@@ -41,6 +41,7 @@ fn escape(s: &str) -> String {
             '\n' => o.push_str("\\n"),
             '\r' => o.push_str("\\r"),
             '\t' => o.push_str("\\t"),
+            '\0' => o.push_str("\\0"),
             c if (c as u32) < 0x20 => w!(o, "\\x{:02x}", c as u32),
             c => o.push(c),
         }
@@ -421,25 +422,37 @@ fn read_string(it: &mut std::iter::Peekable<std::str::Chars<'_>>, ln: usize) -> 
         line: ln,
         msg: m.to_string(),
     };
-    let mut s = String::new();
+    let mut bytes: Vec<u8> = Vec::new();
     loop {
         match it.next() {
             None => return Err(err("unterminated string")),
-            Some('"') => return Ok(s),
+            Some('"') => {
+                return String::from_utf8(bytes).map_err(|_| err("invalid UTF-8 in string"));
+            }
             Some('\\') => match it.next() {
-                Some('n') => s.push('\n'),
-                Some('r') => s.push('\r'),
-                Some('t') => s.push('\t'),
-                Some('"') => s.push('"'),
-                Some('\\') => s.push('\\'),
+                Some('n') => bytes.push(b'\n'),
+                Some('r') => bytes.push(b'\r'),
+                Some('t') => bytes.push(b'\t'),
+                Some('0') => bytes.push(b'\0'),
+                Some('\'') => bytes.push(b'\''),
+                Some('"') => bytes.push(b'"'),
+                Some('\\') => bytes.push(b'\\'),
                 Some('x') => {
-                    let h: String = [it.next(), it.next()].into_iter().flatten().collect();
-                    let v = u8::from_str_radix(&h, 16).map_err(|_| err("bad \\x escape"))?;
-                    s.push(v as char);
+                    let h1 = it.next().ok_or_else(|| err("bad \\x escape"))?;
+                    let h2 = it.next().ok_or_else(|| err("bad \\x escape"))?;
+                    if !h1.is_ascii_hexdigit() || !h2.is_ascii_hexdigit() {
+                        return Err(err("bad \\x escape"));
+                    }
+                    let v = u8::from_str_radix(&format!("{h1}{h2}"), 16)
+                        .map_err(|_| err("bad \\x escape"))?;
+                    bytes.push(v);
                 }
                 _ => return Err(err("bad escape")),
             },
-            Some(c) => s.push(c),
+            Some(c) => {
+                let mut buf = [0u8; 4];
+                bytes.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+            }
         }
     }
 }
@@ -617,14 +630,14 @@ impl<'a> Cur<'a> {
     }
 
     fn int_impl<T: TryFrom<i128>>(&mut self, w: &str, what: &str) -> R<T> {
-        match parse_int(&w, true).and_then(|v| T::try_from(v).ok()) {
+        match parse_int(w, true).and_then(|v| T::try_from(v).ok()) {
             Some(v) => Ok(v),
             None => self.err(format!("invalid {what} `{w}`")),
         }
     }
 
     fn int_or_char_literal_impl<T: TryFrom<i128>>(&mut self, w: &str, what: &str) -> R<T> {
-        let val = parse_int(&w, true).or_else(|| parse_ascii_char(&w));
+        let val = parse_int(w, true).or_else(|| parse_ascii_char(w));
 
         match val.and_then(|v| T::try_from(v).ok()) {
             Some(v) => Ok(v),
@@ -636,7 +649,7 @@ impl<'a> Cur<'a> {
         let v = w
             .parse::<f32>()
             .ok()
-            .or_else(|| parse_int(&w, false).map(|v| v as f32));
+            .or_else(|| parse_int(w, false).map(|v| v as f32));
 
         match v.and_then(|v| T::try_from(v).ok()) {
             Some(v) => Ok(v),
@@ -648,7 +661,7 @@ impl<'a> Cur<'a> {
         let v = w
             .parse::<f64>()
             .ok()
-            .or_else(|| parse_int(&w, false).map(|v| v as f64));
+            .or_else(|| parse_int(w, false).map(|v| v as f64));
 
         match v.and_then(|v| T::try_from(v).ok()) {
             Some(v) => Ok(v),
@@ -674,20 +687,6 @@ impl<'a> Cur<'a> {
     fn float64<T: TryFrom<f64>>(&mut self, what: &str) -> R<T> {
         let w = self.word()?;
         self.float64_impl(&w, what)
-    }
-
-    fn raw_int<T: TryFrom<i128>>(&mut self, what: &str) -> R<T> {
-        let w = self.word()?;
-        self.raw_int_impl(&w, what)
-    }
-
-    fn raw_int_impl<T: TryFrom<i128>>(&mut self, w: &str, what: &str) -> R<T> {
-        let v = w.parse::<i128>().ok().and_then(|v| T::try_from(v).ok());
-
-        match v {
-            Some(v) => Ok(v),
-            None => self.err(format!("invalid {what} `{w}`")),
-        }
     }
 
     fn symbol(&mut self) -> R<String> {
@@ -843,11 +842,24 @@ pub fn parse_module(src: &str) -> R<Module> {
         match kw.as_str() {
             "module" => {
                 module.name = c.string()?;
+                if !c.done() {
+                    return c.err(format!("trailing tokens: {:?}", &toks[c.p..]));
+                }
             }
             "global" => {
                 let (g, name) = parse_global(&mut c)?;
-                let id = module.add_global(g);
-                syms.globals.insert(name, id);
+                if !c.done() {
+                    return c.err(format!("trailing tokens: {:?}", &toks[c.p..]));
+                }
+                match syms.globals.entry(name.clone()) {
+                    Entry::Occupied(_) => {
+                        return c.err(format!("duplicate global symbol `@{name}`"));
+                    }
+                    Entry::Vacant(entry) => {
+                        let id = module.add_global(g);
+                        entry.insert(id);
+                    }
+                }
             }
             "declare" | "define" => {
                 let name = c.symbol()?;
@@ -867,18 +879,41 @@ pub fn parse_module(src: &str) -> R<Module> {
                 let retype: Type = c.val("type")?;
                 let (linkage, cc) = parse_function_attrs(&mut c)?;
 
-                let id = module.declare_function(&name, make_sig(params, retype), linkage, cc);
-                syms.funcs.insert(name, id);
-
                 if kw == "define" {
                     c.expect('{')?;
+                    if !c.done() {
+                        return c.err(format!("trailing tokens: {:?}", &toks[c.p..]));
+                    }
+                } else if !c.done() {
+                    return c.err(format!("trailing tokens: {:?}", &toks[c.p..]));
+                }
+
+                let id = match syms.funcs.entry(name.clone()) {
+                    Entry::Occupied(_) => {
+                        return c.err(format!("duplicate function symbol `@{name}`"));
+                    }
+                    Entry::Vacant(entry) => {
+                        let id =
+                            module.declare_function(&name, make_sig(params, retype), linkage, cc);
+                        entry.insert(id);
+                        id
+                    }
+                };
+
+                if kw == "define" {
                     let start = i + 1;
                     let mut j = start;
-                    while j < lines.len() && lines[j].1 != [Tok::P('}')] {
+                    while j < lines.len() && lines[j].1.first() != Some(&Tok::P('}')) {
                         j += 1;
                     }
                     if j >= lines.len() {
                         return c.err("unterminated function body");
+                    }
+                    if lines[j].1.len() > 1 {
+                        return Err(ParseError {
+                            line: lines[j].0,
+                            msg: format!("trailing tokens: {:?}", &lines[j].1[1..]),
+                        });
                     }
                     bodies.push(Body {
                         func: id,
@@ -912,16 +947,47 @@ fn parse_global(c: &mut Cur) -> R<(Global, String)> {
     let mut linkage: Option<Linkage> = None;
     let (mut writable, mut tls) = (false, false);
     let (mut align, mut size) = (1usize, 0usize);
+    let (mut seen_writable, mut seen_tls, mut seen_align, mut seen_size) =
+        (false, false, false, false);
 
     while !c.done() && c.peek() != Some(&Tok::P('=')) {
         let w = c.word()?;
         match w.as_str() {
-            "writable" => writable = true,
-            "tls" => tls = true,
-            "align" => align = c.int("align")?,
-            "size" => size = c.int("size")?,
+            "writable" => {
+                if seen_writable {
+                    return c.err("duplicate `writable` attribute");
+                }
+                seen_writable = true;
+                writable = true;
+            }
+            "tls" => {
+                if seen_tls {
+                    return c.err("duplicate `tls` attribute");
+                }
+                seen_tls = true;
+                tls = true;
+            }
+            "align" => {
+                if seen_align {
+                    return c.err("duplicate `align` attribute");
+                }
+                seen_align = true;
+                align = c.int("align")?;
+            }
+            "size" => {
+                if seen_size {
+                    return c.err("duplicate `size` attribute");
+                }
+                seen_size = true;
+                size = c.int("size")?;
+            }
             _ => match w.parse::<Linkage>() {
-                Ok(l) => linkage = Some(l),
+                Ok(l) => {
+                    if linkage.is_some() {
+                        return c.err("duplicate linkage");
+                    }
+                    linkage = Some(l);
+                }
                 Err(_) => return c.err(format!("unknown global attribute `{w}`")),
             },
         }
@@ -939,6 +1005,9 @@ fn parse_global(c: &mut Cur) -> R<(Global, String)> {
                 let mut bytes = Vec::new();
                 while !c.eat(']') {
                     let h = c.word()?;
+                    if h.len() != 2 {
+                        return c.err(format!("bad byte `{h}`"));
+                    }
                     match u8::from_str_radix(&h, 16) {
                         Ok(b) => bytes.push(b),
                         Err(_) => return c.err(format!("bad byte `{h}`")),
@@ -1021,8 +1090,8 @@ impl Ctx<'_> {
         };
 
         if ty.is_integer() {
-            let v = c.int_or_char_literal_impl(&w, "integer")?;
-            return Ok(def.make_int_const(blk, ty, v));
+            let v = c.int_or_char_literal_impl::<i128>(&w, "integer")?;
+            return Ok(def.make_int_const(blk, ty, v as i64));
         }
 
         match ty {
@@ -1316,8 +1385,8 @@ fn parse_inst(
     let v = match m.as_str() {
         "iconst" => {
             let ty: Type = c.val("type")?;
-            let v: i64 = c.int_or_char_literal("integer")?;
-            def.make_int_const(blk, ty, v)
+            let v: i128 = c.int_or_char_literal("integer")?;
+            def.make_int_const(blk, ty, v as i64)
         }
         "fconst" => {
             let ty: Type = c.val("type")?;
@@ -1384,7 +1453,7 @@ fn parse_inst(
         "nalloca" => {
             let ty: Type = c.val("type")?;
             c.expect(',')?;
-            let n: usize = c.raw_int("count")?;
+            let n: usize = c.int("count")?;
             def.make_nalloca(blk, ty, n)
         }
         "load" | "load.volatile" => {
@@ -1458,9 +1527,15 @@ fn parse_inst(
             ValueId::MAX
         }
         "ret" => {
-            let v = if c.done() {
+            let v = if ctx.retype.is_void() {
+                if !c.done() {
+                    return c.err("void function cannot return a value");
+                }
                 None
             } else {
+                if c.done() {
+                    return c.err(format!("expected return value of type `{}`", ctx.retype));
+                }
                 Some(ctx.value_of(def, blk, c, ctx.retype)?)
             };
             def.make_ret(blk, v);

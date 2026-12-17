@@ -1,4 +1,8 @@
+<div align="center">
+
 # Fear IR
+
+</div>
 
 <div align="center">
 
@@ -23,7 +27,7 @@ Fear is under active development. Its APIs, intermediate representations, optimi
 - [x] SSA Intermediate Representation
 - [x] LLVM Backend
 - [x] Cranelift Backend
-- [x] [Text Representation](crates/fear_text/SPECIFICATION.md)
+- [x] [Text Representation](crates/fear_text/SPEC.md)
 - [ ] Instruction Selection
 - [ ] Register Allocation
 - [ ] x86-64 Backend
