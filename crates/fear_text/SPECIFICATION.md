@@ -296,6 +296,26 @@ The canonical printer escapes control characters and quotation marks.
 
 A string literal is a sequence of characters, not necessarily a null-terminated byte sequence. Null termination is a property of the global initializer or the consuming operation.
 
+## 3.8. Character Literals
+
+Character literals are enclosed in single quotes.
+
+```text
+'A'
+'0'
+'\n'
+'\t'
+'\x41'
+'\\'
+'\''
+```
+
+Character literals represent one ASCII character or one supported escape sequence.
+
+Their value is converted to an integer before being used as an integer literal.
+
+Non-ASCII character literals are not supported in the current format.
+
 ---
 
 # 4. Formal Grammar
@@ -392,12 +412,6 @@ type_list =
     type,
     { ",", type } ;
 
-function_attributes =
-    "[",
-    function_attribute,
-    { ",", function_attribute },
-    "]" ;
-
 function_attribute =
       "linkage", "(", linkage, ")"
     | "callconv", "(", calling_convention, ")" ;
@@ -480,7 +494,8 @@ block_identifier =
 
 integer =
       decimal_integer
-    | hexadecimal_integer ;
+    | hexadecimal_integer
+    | character_literal ;
 
 hex_byte =
     hexadecimal_digit,
@@ -496,6 +511,11 @@ hexadecimal_integer =
     "0x",
     hexadecimal_digit,
     { hexadecimal_digit } ;
+
+character_literal =
+    "'",
+    ascii_character | character_escape,
+    "'" ;
 
 type =
     type_token ;
@@ -551,13 +571,22 @@ global @counter internal writable align 4 size 4 = bytes 00 00 00 00
 
 ## 6.1. Linkage
 
-Every global declaration specifies a linkage.
+Every global declaration MUST specify a linkage that determines the visibility and linkage behavior of the declared global entity.
 
-The textual spelling MUST correspond to a valid FEAR `Linkage` value.
+The textual representation of a linkage MUST be one of the values supported by the FEAR `Linkage` parser.
 
-The accepted values are determined by the `Linkage` parser.
+The following linkage values are recognized:
 
-Implementations MUST NOT assume that arbitrary strings are valid linkage values.
+| Keyword | Description |
+|---|---|
+| `external` | Declares an externally linked entity. The entity may be referenced from other modules and may be resolved by the linker. |
+| `internal` | Declares an entity whose linkage is restricted to the current module. It MUST NOT be exposed as an externally linkable symbol. |
+| `weak` | Declares a weakly linked entity. A linker may prefer a strong definition over a weak definition when resolving symbols. |
+| `default` | A special keyword that resolves to the default variant. |
+
+The `default` keyword is an alias for `Linkage::default()` and MUST NOT be treated as an independent linkage kind.
+
+The default linkage variant is determined by the Rust `Default` implementation for `Linkage`. Implementations MUST NOT assume that `default` always corresponds to a particular variant unless that behavior is explicitly guaranteed by the specification.
 
 ## 6.2. Attributes
 
@@ -731,7 +760,7 @@ The function body consists of basic blocks.
 Function attributes are enclosed in square brackets.
 
 ```text
-define @main() -> i32 [linkage(internal), callconv(C)] {
+define @main() -> i32 linkage(internal) callconv(C) {
 bb0:
   %0 = iconst i32 0
   ret %0
@@ -922,53 +951,112 @@ The opcode determines the instruction semantics.
 
 This section defines the instruction spellings emitted by the current printer.
 
-## 9.1. Integer and Floating-Point Constants
+### 9.1.1. Floating-point constant
 
-### Integer constant
+```text
+%0 = fconst f64 42.0
+%1 = fconst f64 42
+%2 = fconst f32 0x42280000
+```
+
+General syntax:
+
+```text
+%result = fconst TYPE FLOAT_LITERAL
+```
+
+The operand supports three representations:
+
+**Decimal floating-point literal**
+
+```text
+%0 = fconst f32 42.0
+%1 = fconst f64 -3.141592653589793
+%2 = fconst f64 1.0e10
+```
+
+The literal is parsed as a floating-point numeric value and converted to the specified floating-point type.
+
+**Integer literal**
+
+```text
+%0 = fconst f32 42
+%1 = fconst f64 -100
+%2 = fconst f64 0
+```
+
+Integer literals are interpreted as numeric values and converted to the specified floating-point type. They are not interpreted as raw bit patterns.
+
+**Raw hexadecimal bit pattern**
+
+```text
+%0 = fconst f32 0x42280000
+%1 = fconst f64 0x4045000000000000
+```
+
+Hexadecimal literals represent the exact raw bit pattern of the floating-point constant.
+
+The bit pattern is interpreted according to the specified floating-point type. Its width MUST match the width of that type.
+
+Raw hexadecimal bit patterns MUST be parsed using an unsigned integer representation. They MUST NOT be converted through a signed integer representation that could reject valid bit patterns.
+
+The three representations have distinct semantics: decimal and integer literals specify numeric values, whereas hexadecimal literals specify their exact binary representation.
+
+### 9.1.2 Integer constant
 
 ```text
 %0 = iconst i32 42
-```
-
-General syntax:
-
-```text
-%result = iconst TYPE INTEGER
-```
-
-The integer literal may use decimal or hexadecimal notation.
-
-Examples:
-
-```text
-%0 = iconst i8 127
 %1 = iconst i32 -42
-%2 = iconst i64 0x1000
-```
-
-The textual integer is converted to the specified result type.
-
-The exact accepted value range depends on the target type and integer conversion implementation.
-
-### Floating-point constant
-
-```text
-%0 = fconst f64 0x3ff0000000000000
+%2 = iconst i32 0x2A
+%3 = iconst i64 0x1000
 ```
 
 General syntax:
 
 ```text
-%result = fconst TYPE BITS
+%result = iconst TYPE INTEGER_LITERAL
 ```
 
-The operand represents the raw bit pattern of the floating-point constant.
+The operand supports three representations:
 
-The value is not written as a decimal floating-point number.
+**Decimal integer literal**
 
-This representation preserves the exact bit pattern, including distinctions such as signed zero and NaN payloads, subject to the parser's integer range limitations.
+```text
+%0 = iconst i32 42
+%1 = iconst i64 -100
+%2 = iconst i8 127
+```
 
-The bit pattern is interpreted according to the specified floating-point type.
+Decimal literals represent signed integer numeric values.
+
+**Hexadecimal integer literal**
+
+```text
+%0 = iconst i32 0xFF
+%1 = iconst i64 0x1000
+%2 = iconst i32 -0x10
+```
+
+Hexadecimal literals represent integer numeric values.
+
+Hexadecimal digits are case-insensitive.
+
+**Character literal**
+
+```text
+%0 = iconst i8 'A'
+%1 = iconst i8 '0'
+%2 = iconst i8 '\n'
+%3 = iconst i8 '\x41'
+```
+
+Character literals represent one ASCII character or one supported escape sequence.
+
+Their value is converted to its corresponding ASCII integer value before conversion to the specified integer type.
+
+The literal is converted to the specified integer type according to the FEAR integer conversion rules.
+
+The parser MUST distinguish integer numeric literals from floating-point literals and MUST NOT interpret integer hexadecimal literals as raw bit patterns.
 
 ## 9.2. Undefined Values
 
@@ -1066,43 +1154,105 @@ Examples:
 %4 = not i32 %5
 ```
 
-## 9.5. Integer Comparison
+
+
+### 9.5. Integer Comparison
 
 ```text
 %result = cmp CONDITION %lhs, %rhs
 ```
 
-The condition is a valid FEAR `IntCmp` textual value.
+Performs an integer comparison between two operands and produces a boolean result.
 
-Example:
+Both operands MUST have the same integer type. The result MUST have type `i1`.
+
+The comparison condition determines how the operands are interpreted and compared.
+
+The following conditions are supported:
+
+| Condition | Semantics |
+|---|---|
+| `eq` | Equal |
+| `ne` | Not equal |
+| `slt` | Signed less than |
+| `sle` | Signed less than or equal |
+| `sgt` | Signed greater than |
+| `sge` | Signed greater than or equal |
+| `ult` | Unsigned less than |
+| `ule` | Unsigned less than or equal |
+| `ugt` | Unsigned greater than |
+| `uge` | Unsigned greater than or equal |
+
+`eq` and `ne` compare integer values for equality and inequality, respectively, independently of signedness.
+
+Signed conditions (`slt`, `sle`, `sgt`, `sge`) interpret operands as signed two's-complement integers.
+
+Unsigned conditions (`ult`, `ule`, `ugt`, `uge`) interpret operands as unsigned integers.
+
+The result is `1` if the comparison evaluates to true, or `0` otherwise.
+
+**Examples:**
 
 ```text
 %0 = cmp eq %1, %2
+%1 = cmp slt %2, %3
+%2 = cmp uge %3, %4
 ```
 
-The comparison condition determines the integer comparison operation.
+The condition MUST be one of the supported textual values listed above. Any other condition is invalid.
 
-The result is a boolean-like IR value according to the FEAR type system.
-
-The exact accepted condition names are defined by `IntCmp::from_str`.
-
-## 9.6. Floating-Point Comparison
+### 9.6. Floating-Point Comparison
 
 ```text
 %result = fcmp CONDITION %lhs, %rhs
 ```
 
-The condition is a valid FEAR `FloatCmp` textual value.
+Performs a floating-point comparison between two operands and produces a boolean result.
 
-Example:
+Both operands MUST have the same floating-point type. The result MUST have type `i1`.
+
+Floating-point comparisons follow IEEE 754 comparison behavior, including unordered comparisons involving NaN.
+
+A comparison is **ordered** when neither operand is NaN. Otherwise, the comparison is **unordered**.
+
+The following conditions are supported:
+
+| Condition | Semantics |
+|---|---|
+| `ord` | True if both operands are not NaN |
+| `oeq` | Ordered and equal |
+| `one` | Ordered and not equal |
+| `olt` | Ordered and less than |
+| `ole` | Ordered and less than or equal |
+| `ogt` | Ordered and greater than |
+| `oge` | Ordered and greater than or equal |
+| `uno` | True if either operand is NaN |
+| `ueq` | Unordered or equal |
+| `une` | Unordered or not equal |
+| `ult` | Unordered or less than |
+| `ule` | Unordered or less than or equal |
+| `ugt` | Unordered or greater than |
+| `uge` | Unordered or greater than or equal |
+
+For ordered conditions, the comparison evaluates to false whenever either operand is NaN.
+
+For unordered conditions, the comparison evaluates to true whenever either operand is NaN.
+
+When neither operand is NaN, the underlying relational comparison is performed normally.
+
+The result is `1` if the comparison evaluates to true, or `0` otherwise.
+
+Positive zero (`+0.0`) and negative zero (`-0.0`) compare as equal.
+
+**Examples:**
 
 ```text
 %0 = fcmp olt %1, %2
+%1 = fcmp oeq %2, %3
+%2 = fcmp uno %3, %4
 ```
 
-Floating-point comparison conditions MUST be interpreted according to the FEAR floating-point comparison semantics.
-
-The exact accepted condition names are defined by `FloatCmp::from_str`.
+The condition MUST be one of the supported textual values listed above. Any other condition is invalid.
 
 ## 9.7. Stack Allocation
 
@@ -1273,25 +1423,178 @@ The function signature, argument types, return type and calling convention MUST 
 
 Variadic call semantics, where supported by the IR, are defined by the function signature and call implementation.
 
-## 9.12. Type Cast
+
+
+### 9.12. Type Cast
 
 ```text
 %result = cast KIND TYPE %value
 ```
 
-Example:
+Performs an explicit type conversion of the operand.
+
+`KIND` specifies the conversion operation.
+
+`TYPE` specifies the destination type.
+
+`%value` is the value being converted.
+
+The result MUST have the specified destination type.
+
+The following cast kinds are supported:
+
+| Kind | Source type | Destination type | Semantics |
+|---|---|---|---|
+| `zext` | Integer | Wider integer | Zero extension |
+| `sext` | Integer | Wider integer | Sign extension |
+| `trunc` | Integer | Narrower integer | Integer truncation |
+| `bitcast` | Supported scalar type | Same-size supported scalar type | Bit reinterpretation |
+| `stof` | Integer | Floating-point | Signed integer to floating-point |
+| `utof` | Integer | Floating-point | Unsigned integer to floating-point |
+| `ftos` | Floating-point | Integer | Floating-point to signed integer |
+| `ftou` | Floating-point | Integer | Floating-point to unsigned integer |
+| `fpromote` | Floating-point | Wider floating-point | Floating-point extension |
+| `ftrunc` | Floating-point | Narrower floating-point | Floating-point truncation |
+
+#### Integer Casts
+
+**`zext` — Zero Extension**
+
+Extends an integer to a wider integer type by filling the newly introduced high-order bits with zeros.
+
+```text
+%0 = cast zext i64 %1
+```
+
+The source integer type MUST be narrower than the destination type.
+
+**`sext` — Sign Extension**
+
+Extends an integer to a wider integer type by replicating its sign bit into the newly introduced high-order bits.
 
 ```text
 %0 = cast sext i64 %1
 ```
 
-`KIND` is a valid FEAR `CastKind` textual value.
+The source integer type MUST be narrower than the destination type.
 
-`TYPE` specifies the destination type.
+**`trunc` — Integer Truncation**
 
-The operand is the value being converted.
+Converts an integer to a narrower integer type by discarding its high-order bits.
 
-The exact set of cast kinds and their semantics are defined by `CastKind::from_str` and the FEAR IR semantics.
+```text
+%0 = cast trunc i8 %1
+```
+
+The source integer type MUST be wider than the destination type.
+
+The resulting value consists of the lowest-order bits of the source integer.
+
+#### Bitcast
+
+**`bitcast` — Bit Reinterpretation**
+
+Reinterprets the bit representation of a value as another supported type without changing its underlying bits.
+
+```text
+%0 = cast bitcast f32 %1
+```
+
+The source and destination types MUST have identical bit widths.
+
+A bitcast MUST NOT perform numerical conversion or change the bit representation.
+
+The set of types supported by `bitcast` is defined by the FEAR IR type system.
+
+#### Integer-to-Floating-Point Casts
+
+**`stof` — Signed Integer to Floating-Point**
+
+Converts a signed integer to a floating-point value.
+
+```text
+%0 = cast stof f64 %1
+```
+
+The source MUST have an integer type and the destination MUST have a floating-point type.
+
+If the source value cannot be represented exactly, the result is rounded according to the active floating-point rounding mode.
+
+**`utof` — Unsigned Integer to Floating-Point**
+
+Converts an unsigned integer to a floating-point value.
+
+```text
+%0 = cast utof f64 %1
+```
+
+The source MUST have an integer type and the destination MUST have a floating-point type.
+
+If the source value cannot be represented exactly, the result is rounded according to the active floating-point rounding mode.
+
+#### Floating-Point-to-Integer Casts
+
+**`ftos` — Floating-Point to Signed Integer**
+
+Converts a floating-point value to a signed integer.
+
+```text
+%0 = cast ftos i32 %1
+```
+
+The conversion truncates the fractional part toward zero.
+
+The source MUST have a floating-point type and the destination MUST have an integer type.
+
+**`ftou` — Floating-Point to Unsigned Integer**
+
+Converts a floating-point value to an unsigned integer.
+
+```text
+%0 = cast ftou i32 %1
+```
+
+The conversion truncates the fractional part toward zero.
+
+The source MUST have a floating-point type and the destination MUST have an integer type.
+
+The behavior of `ftos` and `ftou` when the source is NaN, infinity, or a value outside the representable range of the destination integer type is defined by the FEAR IR semantics.
+
+#### Floating-Point Casts
+
+**`fpromote` — Floating-Point Extension**
+
+Converts a floating-point value to a wider floating-point type.
+
+```text
+%0 = cast fpromote f64 %1
+```
+
+The source MUST have a narrower floating-point type than the destination.
+
+The conversion preserves the numerical value whenever it is exactly representable in the destination format.
+
+**`ftrunc` — Floating-Point Truncation**
+
+Converts a floating-point value to a narrower floating-point type.
+
+```text
+%0 = cast ftrunc f32 %1
+```
+
+The source MUST have a wider floating-point type than the destination.
+
+If the value cannot be represented exactly, the result is rounded according to the active floating-point rounding mode.
+
+#### Validity Requirements
+
+A cast instruction is invalid if:
+
+- `KIND` is not a supported cast kind.
+- The source type is incompatible with the specified cast kind.
+- The destination type is incompatible with the specified cast kind.
+- The source and destination widths violate the requirements of the cast operation.
+- The cast is otherwise invalid according to the FEAR IR type system.
 
 ## 9.13. Select
 
@@ -1444,16 +1747,25 @@ A conforming consumer SHOULD invoke the FEAR verifier after parsing.
 
 ---
 
+
+
 # 11. Types
+
+## 11.1. Overview
+
+Types describe the interpretation, representation, and constraints of values in the FEAR IR.
+
+Every value-producing instruction MUST define the type of its result. Function parameters, basic block parameters, global variables, and instruction results are also associated with types.
 
 Types are represented by textual type tokens.
 
-Examples of type spellings used in the format include:
+Examples of supported type spellings include:
 
 ```text
 void
 i1
 i8
+i16
 i32
 i64
 f32
@@ -1461,7 +1773,7 @@ f64
 ptr
 ```
 
-These examples illustrate common FEAR type spellings.
+These examples illustrate common FEAR type spellings and do not necessarily represent the complete set of supported types.
 
 The authoritative set of supported types is defined by the FEAR `Type` implementation.
 
@@ -1472,10 +1784,259 @@ The following rules apply:
 3. The printer's output is the canonical spelling for that type.
 4. Type aliases MUST NOT be assumed unless explicitly supported by the type parser.
 5. Type compatibility is checked by IR semantics and verification.
+6. A textual type token alone does not define the complete semantics of a value.
 
-A textual type token alone does not define the full semantics of a value.
+## 11.2. Type Categories
 
-For example, pointer size and alignment may depend on the target architecture.
+FEAR types are divided into the following conceptual categories.
+
+### 11.2.1. Void Type
+
+The `void` type represents the absence of a value.
+
+It is used to describe functions that do not return a value.
+
+Example:
+
+```text
+define @print(i32) -> void {
+bb0(%0: i32):
+  ret
+}
+```
+
+The `void` type MUST NOT be used as the type of an instruction result, function parameter, or basic block parameter unless explicitly permitted by the IR semantics.
+
+A `void` function MUST terminate with a return instruction that does not carry a value.
+
+### 11.2.2. Integer Types
+
+Integer types represent fixed-width integer values.
+
+An integer type is identified by its bit width.
+
+Examples:
+
+```text
+i1
+i8
+i16
+i32
+i64
+```
+
+An integer type `iN` represents an integer value consisting of exactly `N` bits.
+
+The bit width determines the representable bit patterns:
+
+\[
+2^N
+\]
+
+Integer values are represented using fixed-width bit patterns.
+
+Signedness is not encoded in the integer type itself. Instead, signedness is determined by the operation interpreting the value.
+
+For example:
+
+- `add` performs integer addition.
+- `cmp slt` interprets operands as signed integers.
+- `cmp ult` interprets operands as unsigned integers.
+- `cast sext` performs sign extension.
+- `cast zext` performs zero extension.
+
+Integer arithmetic and conversion behavior MUST follow the semantics defined for the corresponding instruction.
+
+The `i1` type represents a one-bit integer value. It is commonly used for boolean-like results, such as integer comparisons and floating-point comparisons.
+
+Unless otherwise specified, integer types MUST NOT be implicitly converted into other integer types.
+
+### 11.2.3. Floating-Point Types
+
+Floating-point types represent values encoded using floating-point representations.
+
+Examples:
+
+```text
+f32
+f64
+```
+
+The type determines the floating-point format and its representation width.
+
+For conventional IEEE 754 binary formats:
+
+| Type | Format | Width |
+|---|---|---:|
+| `f32` | binary32 | 32 bits |
+| `f64` | binary64 | 64 bits |
+
+Floating-point values MAY represent:
+
+- Finite positive and negative numbers.
+- Positive and negative zero.
+- Positive and negative infinity.
+- NaN (Not a Number).
+
+Floating-point arithmetic, comparisons, and conversions MUST follow the corresponding FEAR instruction semantics.
+
+Floating-point types are distinct from integer types, even when their representation widths are identical.
+
+For example, `i32` and `f32` are different types and MUST NOT be treated as interchangeable without an explicit conversion.
+
+Unless otherwise specified, floating-point types MUST NOT be implicitly converted into other floating-point types.
+
+### 11.2.4. Pointer Type
+
+The `ptr` type represents a pointer value.
+
+Pointers are used to reference memory locations and are consumed by memory-related instructions, including:
+
+- `alloca`
+- `nalloca`
+- `load`
+- `load.volatile`
+- `store`
+- `store.volatile`
+- `ptroffset`
+- `elementptr`
+- `globaddr`
+
+The textual `ptr` type does not encode the size of the pointer.
+
+Pointer representation is target-dependent.
+
+The following properties MAY depend on the target architecture and data layout:
+
+- Pointer size.
+- Pointer alignment.
+- Pointer representation.
+- Address space.
+- Pointer arithmetic constraints.
+
+A pointer MUST NOT be assumed to have a particular bit width based solely on its textual type spelling.
+
+Pointer operations MUST follow the FEAR memory and pointer semantics.
+
+Unless explicitly supported by the IR, pointers MUST NOT be implicitly converted to integer or floating-point types.
+
+## 11.3. Type Identity
+
+Two types are considered identical when they represent the same FEAR type according to the type system.
+
+Textual spelling alone MUST NOT be used as a substitute for semantic type identity.
+
+For example:
+
+```text
+i32
+f32
+```
+
+These types have identical representation widths but are not identical types.
+
+Likewise, pointer types and integer types MUST remain distinct regardless of their target-dependent representation sizes.
+
+Type identity is determined by the FEAR `Type` implementation.
+
+## 11.4. Type Compatibility
+
+Type compatibility defines whether values of particular types may be used together in an instruction or operation.
+
+Unless explicitly specified otherwise, FEAR instructions require their operands to have exactly the types prescribed by their respective semantics.
+
+Examples:
+
+- Integer arithmetic requires compatible integer operands.
+- Floating-point arithmetic requires compatible floating-point operands.
+- Integer comparisons require compatible integer operands.
+- Floating-point comparisons require compatible floating-point operands.
+- Memory operations require pointer operands where specified.
+- Function calls require arguments compatible with the corresponding function parameters.
+- Branch arguments MUST match the parameter types of the destination basic block.
+
+Type compatibility MUST be checked by the IR verifier.
+
+Implicit conversions MUST NOT be assumed.
+
+Explicit conversions MUST use the appropriate `cast` instruction.
+
+## 11.5. Type Restrictions
+
+Not every type is valid in every context.
+
+The following restrictions apply unless explicitly overridden by the semantics of an operation:
+
+1. `void` MUST NOT be used where a concrete value is required.
+2. Integer operations MUST NOT accept floating-point operands.
+3. Floating-point operations MUST NOT accept integer operands.
+4. Pointer operations MUST NOT accept non-pointer operands where a pointer is required.
+5. Function arguments MUST match the corresponding parameter types.
+6. Basic block arguments MUST match the types declared by the destination block.
+7. Instruction results MUST have types permitted by the corresponding instruction.
+8. Global variables MUST have valid object types.
+
+Violations of these restrictions make the IR invalid.
+
+## 11.6. Target-Dependent Type Properties
+
+Some type properties cannot be determined from the textual type spelling alone.
+
+These properties are determined by the target architecture and, where applicable, the target data layout.
+
+Examples include:
+
+- Pointer size.
+- Pointer alignment.
+- ABI alignment.
+- Memory layout.
+- Aggregate layout, if aggregate types are supported.
+- Calling convention representation.
+- Target-specific restrictions on certain operations.
+
+The same textual IR MAY therefore have different physical representations when compiled for different targets.
+
+Target-dependent properties MUST NOT alter the abstract type identity unless explicitly specified by the FEAR type system.
+
+The target configuration MUST be available to components that require target-dependent type information.
+
+## 11.7. Type Parsing and Canonical Representation
+
+A textual type token is parsed using the FEAR type parser.
+
+The parser MUST reject unsupported or malformed type spellings.
+
+The type formatter produces the canonical textual representation of a type.
+
+For every supported type `T`, the following round-trip property MUST hold:
+
+\[
+parse(format(T)) = T
+\]
+
+The formatter's output is the authoritative canonical spelling.
+
+Different textual representations MUST NOT be assumed equivalent unless the parser explicitly supports them as aliases.
+
+## 11.8. Type Verification
+
+An IR verifier MUST validate type correctness throughout the module.
+
+At minimum, verification MUST check:
+
+- Validity of all referenced types.
+- Validity of instruction result types.
+- Operand type compatibility.
+- Function parameter and return types.
+- Basic block parameter types.
+- Branch argument types.
+- Function call argument and return types.
+- Global variable types.
+- Pointer operand requirements.
+- Cast source and destination type constraints.
+- Restrictions on the use of `void`.
+
+An IR module that violates the type system MUST be rejected by the verifier.
 
 ---
 
@@ -1483,9 +2044,9 @@ For example, pointer size and alignment may depend on the target architecture.
 
 ## 12.1. Integer Literals
 
-Integer literals support decimal and hexadecimal notation.
+Integer constants support decimal, hexadecimal and character literal representations.
 
-Decimal:
+**Decimal notation:**
 
 ```text
 0
@@ -1495,7 +2056,7 @@ Decimal:
 +42
 ```
 
-Hexadecimal:
+**Hexadecimal notation:**
 
 ```text
 0x0
@@ -1506,30 +2067,72 @@ Hexadecimal:
 
 Hexadecimal digits are case-insensitive.
 
-The current parser converts integer tokens through an intermediate signed 128-bit integer representation.
-
-Consequently, not every possible unsigned 128-bit bit pattern is representable by the current parser.
-
-## 12.2. Floating-Point Bit Patterns
-
-Floating-point constants are represented as integer bit patterns.
-
-Example:
+**Character notation:**
 
 ```text
-%0 = fconst f32 0x3f800000
-%1 = fconst f64 0x3ff0000000000000
+'A'
+'0'
+'\n'
+'\t'
+'\x41'
+'\\'
+'\''
 ```
 
-This representation is deliberately independent of decimal floating-point formatting.
+Character literals represent a single ASCII character or supported escape sequence.
 
-It avoids ambiguity introduced by decimal rounding and formatting.
+The character value is converted to an integer before conversion to the destination type.
 
-The bit pattern MUST have a width compatible with the specified floating-point type.
+All integer literal representations specify numeric integer values rather than raw bit patterns.
 
-**Implementation limitation:** the current integer parser may reject hexadecimal bit patterns whose unsigned value exceeds the maximum signed `i128` value. This means that certain valid 64-bit bit patterns are not currently guaranteed to round-trip through the parser.
+The parser MUST preserve the literal's mathematical value during parsing and apply destination-type conversion separately.
 
-A future implementation SHOULD parse floating-point bit patterns using an unsigned integer representation of the appropriate width.
+The implementation SHOULD use an integer parsing representation capable of handling the full supported integer range without unnecessarily restricting unsigned values.
+
+## 12.2. Floating-Point Literals
+
+Floating-point constants support three literal representations.
+
+**Decimal floating-point notation:**
+
+```text
+42.0
+-3.14
+1.0e10
+```
+
+Decimal literals represent numeric floating-point values.
+
+**Integer notation:**
+
+```text
+42
+-100
+0
+```
+
+Integer literals are interpreted as numeric values and converted to the destination floating-point type.
+
+**Raw hexadecimal bit patterns:**
+
+```text
+0x42280000
+0x4045000000000000
+```
+
+Hexadecimal literals represent the exact bit pattern of the destination floating-point type.
+
+The interpretation of a literal depends on its lexical form:
+
+- Decimal literals represent floating-point numeric values.
+- Integer literals represent integer numeric values converted to floating point.
+- Hexadecimal literals represent raw floating-point bits.
+
+This distinction allows convenient numeric constants while preserving exact representations when required, including signed zero, infinities and NaN payloads.
+
+The parser SHOULD use separate conversion paths for numeric literals and raw bit patterns.
+
+Raw bit patterns MUST be parsed using an unsigned integer representation of the appropriate width.
 
 ---
 
@@ -1702,13 +2305,54 @@ bb0:
 }
 ```
 
+
+
 ## 14.5. Result Formatting
 
-Instructions with a result are printed as:
+Instructions that produce a result MUST be printed using the following format:
 
 ```text
 %N = instruction ...
 ```
+
+`%N` represents the textual identifier assigned to the instruction result.
+
+The identifier MUST uniquely identify the result within its function.
+
+The result identifier MUST be followed by a single `=` separator and the instruction representation.
+
+Examples:
+
+```text
+%0 = iconst i32 42
+%1 = add %0, %0
+%2 = cmp eq %0, %1
+%3 = load i64 %ptr
+```
+
+Instructions that do not produce a result MUST be printed without a result assignment.
+
+Example:
+
+```text
+store %value, %ptr
+br bb1
+ret
+```
+
+The following rules apply:
+
+1. Every instruction that produces a result MUST have exactly one result assignment.
+2. Instructions that do not produce a result MUST NOT have a result assignment.
+3. Result identifiers MUST be unique within their function.
+4. Result identifiers MUST use the `%N` textual representation, where `N` is a valid value identifier.
+5. The result assignment MUST precede the instruction opcode.
+6. The result assignment MUST be separated from the opcode by ` = `.
+7. The result type is determined by the instruction semantics and MUST NOT be inferred from the textual result identifier.
+8. An instruction MUST NOT produce multiple results unless explicitly supported by the FEAR IR.
+
+The textual identifier is a representation of an IR value and does not necessarily correspond to its internal storage identifier.
+
 
 Instructions without a result are printed without an assignment.
 
@@ -2023,9 +2667,9 @@ bb0(%0: f64, %1: f64):
 ```text
 module "attributes"
 
-declare @external_function(i32) -> i32 [linkage(external), callconv(C)]
+declare @external_function(i32) -> i32 linkage(external) callconv(C)
 
-define @internal_function(i32) -> i32 [linkage(internal), callconv(C)] {
+define @internal_function(i32) -> i32 linkage(internal) callconv(C) {
 bb0(%0: i32):
   ret %0
 }

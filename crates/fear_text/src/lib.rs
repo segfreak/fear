@@ -1,6 +1,11 @@
 use fear::prelude::*;
 use std::{
-    collections::{HashMap, HashSet}, fmt::{self, Write as _}, fs::File, io::{self, BufReader, BufWriter, Read, Write}, path::Path, str::FromStr,
+    collections::{HashMap, HashSet},
+    fmt::{self, Write as _},
+    fs::File,
+    io::{self, BufReader, BufWriter, Read, Write},
+    path::Path,
+    str::FromStr,
 };
 
 macro_rules! w {
@@ -336,7 +341,7 @@ pub fn print_module(m: &Module) -> String {
         }
 
         if !attrs.is_empty() {
-            w!(o, " [{}]", attrs.join(", "));
+            w!(o, " {}", attrs.join(" "));
         }
 
         // Function body
@@ -365,6 +370,27 @@ enum Tok {
 
 fn is_word_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '$' | '%' | '-' | '+' | '#' | '>')
+}
+
+fn parse_ascii_char(s: &str) -> Option<i128> {
+    let inner = s.strip_prefix('\'')?.strip_suffix('\'')?;
+    let mut chars = inner.chars();
+    let c = match chars.next()? {
+        '\\' => match chars.next()? {
+            'n' => '\n',
+            'r' => '\r',
+            't' => '\t',
+            '0' => '\0',
+            '\\' => '\\',
+            '\'' => '\'',
+            _ => return None,
+        },
+        c => c,
+    };
+    if chars.next().is_some() || !c.is_ascii() {
+        return None;
+    }
+    Some(c as u8 as i128)
 }
 
 fn read_string(it: &mut std::iter::Peekable<std::str::Chars<'_>>, ln: usize) -> R<String> {
@@ -407,6 +433,34 @@ fn tokenize(line: &str, ln: usize) -> R<Vec<Tok>> {
         } else if c == '"' {
             it.next();
             toks.push(Tok::Str(read_string(&mut it, ln)?));
+        } else if c == '\'' {
+            let mut s = String::from("'");
+            it.next();
+
+            let ch = it.next().ok_or_else(|| ParseError {
+                line: ln,
+                msg: "unterminated character literal".into(),
+            })?;
+
+            s.push(ch);
+
+            if ch == '\\' {
+                let escaped = it.next().ok_or_else(|| ParseError {
+                    line: ln,
+                    msg: "unterminated character escape".into(),
+                })?;
+                s.push(escaped);
+            }
+
+            if it.next() != Some('\'') {
+                return Err(ParseError {
+                    line: ln,
+                    msg: "expected closing `'` in character literal".into(),
+                });
+            }
+
+            s.push('\'');
+            toks.push(Tok::Word(s));
         } else if c == '@' {
             it.next();
             if it.peek() == Some(&'"') {
@@ -476,6 +530,13 @@ impl<'a> Cur<'a> {
         self.p >= self.t.len()
     }
 
+    fn peek_word(&self) -> Option<&str> {
+        match self.peek() {
+            Some(Tok::Word(w)) => Some(w),
+            _ => None,
+        }
+    }
+
     fn word(&mut self) -> R<String> {
         match self.t.get(self.p) {
             Some(Tok::Word(w)) => {
@@ -538,6 +599,45 @@ impl<'a> Cur<'a> {
         }
     }
 
+    fn int_or_char_literal<T: TryFrom<i128>>(&mut self, what: &str) -> R<T> {
+        let w = self.word()?;
+
+        let val = parse_int(&w).or_else(|| parse_ascii_char(&w));
+
+        match val.and_then(|v| T::try_from(v).ok()) {
+            Some(v) => Ok(v),
+            None => self.err(format!("invalid {what} '{w}'")),
+        }
+    }
+
+    fn float32<T: TryFrom<f32>>(&mut self, what: &str) -> R<T> {
+        let w = self.word()?;
+
+        let v = w
+            .parse::<f32>()
+            .ok()
+            .or_else(|| parse_int(&w).map(|v| v as f32));
+
+        match v.and_then(|v| T::try_from(v).ok()) {
+            Some(v) => Ok(v),
+            None => self.err(format!("invalid {what} `{w}`")),
+        }
+    }
+
+    fn float64<T: TryFrom<f64>>(&mut self, what: &str) -> R<T> {
+        let w = self.word()?;
+
+        let v = w
+            .parse::<f64>()
+            .ok()
+            .or_else(|| parse_int(&w).map(|v| v as f64));
+
+        match v.and_then(|v| T::try_from(v).ok()) {
+            Some(v) => Ok(v),
+            None => self.err(format!("invalid {what} `{w}`")),
+        }
+    }
+
     fn symbol(&mut self) -> R<String> {
         let w = self.word()?;
         match w.strip_prefix('@') {
@@ -578,25 +678,17 @@ struct Body {
 
 type Line = (usize, Vec<Tok>);
 
-fn parse_function_attrs(
-    c: &mut Cur,
-) -> R<(Linkage, CallingConvention)> {
-    let mut linkage = Linkage::External;
-    let mut callconv = CallingConvention::C;
+fn parse_function_attrs(c: &mut Cur) -> R<(Linkage, CallingConvention)> {
+    let mut linkage = Linkage::default();
+    let mut callconv = CallingConvention::default();
 
     let mut seen_linkage = false;
     let mut seen_callconv = false;
 
-    if !c.eat('[') {
-        return Ok((linkage, callconv));
-    }
+    while let Some(attr) = c.peek_word() {
+        let attr = attr.to_string();
+        c.word()?;
 
-    if c.eat(']') {
-        return Ok((linkage, callconv));
-    }
-
-    loop {
-        let attr = c.word()?;
         c.expect('(')?;
 
         match attr.as_str() {
@@ -622,12 +714,6 @@ fn parse_function_attrs(
         }
 
         c.expect(')')?;
-
-        if c.eat(']') {
-            break;
-        }
-
-        c.expect(',')?;
     }
 
     Ok((linkage, callconv))
@@ -940,6 +1026,7 @@ fn parse_body(lines: &[Line], syms: &Symbols) -> R<FunctionDef> {
     Ok(def)
 }
 
+#[allow(unused_macros)]
 fn parse_inst(def: &mut FunctionDef, blk: BlockId, c: &mut Cur, ctx: &Ctx) -> R<ValueId> {
     let m = c.word()?;
 
@@ -959,6 +1046,30 @@ fn parse_inst(def: &mut FunctionDef, blk: BlockId, c: &mut Cur, ctx: &Ctx) -> R<
             def.$f(blk, $signed, ty, a, b)
         }};
     }
+
+    macro_rules! binop_checked {
+        ($c:expr, $f:ident, $check:ident, $checkname:expr) => {{
+            let ty: Type = c.val("type")?;
+            if !ty.$check() {
+                return $c.err(format!("expected {} type", $checkname));
+            }
+            let a = ctx.value(c)?;
+            c.expect(',')?;
+            let b = ctx.value(c)?;
+            def.$f(blk, ty, a, b)
+        }};
+        ($c:expr, $f:ident, $signed:expr, $check:ident, $checkname:expr) => {{
+            let ty: Type = c.val("type")?;
+            if !ty.$check() {
+                return $c.err(format!("expected {} type", $checkname));
+            }
+            let a = ctx.value(c)?;
+            c.expect(',')?;
+            let b = ctx.value(c)?;
+            def.$f(blk, $signed, ty, a, b)
+        }};
+    }
+
     macro_rules! unop {
         ($f:ident) => {{
             let ty: Type = c.val("type")?;
@@ -967,55 +1078,84 @@ fn parse_inst(def: &mut FunctionDef, blk: BlockId, c: &mut Cur, ctx: &Ctx) -> R<
         }};
     }
 
+    macro_rules! unop_checked {
+        ($c:expr, $f:ident, $check:ident, $checkname:expr) => {{
+            let ty: Type = c.val("type")?;
+            if !ty.$check() {
+                return $c.err(format!("expected {} type", $checkname));
+            }
+            let a = ctx.value(c)?;
+            def.$f(blk, ty, a)
+        }};
+        ($c:expr, $f:ident, $signed:expr, $check:ident, $checkname:expr) => {{
+            let ty: Type = c.val("type")?;
+            if !ty.$check() {
+                return $c.err(format!("expected {} type", $checkname));
+            }
+            let a = ctx.value(c)?;
+            def.$f(blk, $signed, ty, a)
+        }};
+    }
+
     let v = match m.as_str() {
         "iconst" => {
             let ty: Type = c.val("type")?;
-            let v: i64 = c.int("integer")?;
+            let v: i64 = c.int_or_char_literal("integer")?;
             def.make_int_const(blk, ty, v)
         }
         "fconst" => {
             let ty: Type = c.val("type")?;
-            let bits: u64 = c.int("float bits")?;
-            def.make_float_const_from_bits(blk, ty, bits)
+
+            match ty {
+                Type::Float32 => {
+                    let v: f32 = c.float32("float")?;
+                    def.make_float_const_from_bits(blk, ty, v.to_bits() as u64)
+                }
+                Type::Float64 => {
+                    let v: f64 = c.float64("float")?;
+                    def.make_float_const(blk, ty, v)
+                }
+                _ => panic!(),
+            }
         }
         "undef" => {
             let ty: Type = c.val("type")?;
             def.make_undef(blk, ty)
         }
 
-        "add" => binop!(make_int_add),
-        "sub" => binop!(make_int_sub),
-        "mul" => binop!(make_int_mul),
-        "sdiv" => binop!(make_int_div, true),
-        "udiv" => binop!(make_int_div, false),
-        "srem" => binop!(make_int_rem, true),
-        "urem" => binop!(make_int_rem, false),
-        "neg" => unop!(make_int_neg),
+        "add" => binop_checked!(c, make_int_add, is_integer, "integer"),
+        "sub" => binop_checked!(c, make_int_sub, is_integer, "integer"),
+        "mul" => binop_checked!(c, make_int_mul, is_integer, "integer"),
+        "sdiv" => binop_checked!(c, make_int_div, true, is_integer, "integer"),
+        "udiv" => binop_checked!(c, make_int_div, false, is_integer, "integer"),
+        "srem" => binop_checked!(c, make_int_rem, true, is_integer, "integer"),
+        "urem" => binop_checked!(c, make_int_rem, false, is_integer, "integer"),
+        "neg" => unop_checked!(c, make_int_neg, is_integer, "integer"),
 
-        "fadd" => binop!(make_float_add),
-        "fsub" => binop!(make_float_sub),
-        "fmul" => binop!(make_float_mul),
-        "fdiv" => binop!(make_float_div),
-        "frem" => binop!(make_float_rem),
-        "fneg" => unop!(make_float_neg),
+        "fadd" => binop_checked!(c, make_float_add, is_float, "float"),
+        "fsub" => binop_checked!(c, make_float_sub, is_float, "float"),
+        "fmul" => binop_checked!(c, make_float_mul, is_float, "float"),
+        "fdiv" => binop_checked!(c, make_float_div, is_float, "float"),
+        "frem" => binop_checked!(c, make_float_rem, is_float, "float"),
+        "fneg" => unop_checked!(c, make_float_neg, is_float, "float"),
 
-        "and" => binop!(make_bitand),
-        "or" => binop!(make_bitor),
-        "xor" => binop!(make_bitxor),
-        "not" => unop!(make_bitnot),
-        "shl" => binop!(make_lshl),
-        "lshr" => binop!(make_lshr),
-        "ashr" => binop!(make_ashr),
+        "and" => binop_checked!(c, make_bitand, is_integer, "integer"),
+        "or" => binop_checked!(c, make_bitor, is_integer, "integer"),
+        "xor" => binop_checked!(c, make_bitxor, is_integer, "integer"),
+        "not" => unop_checked!(c, make_bitnot, is_integer, "integer"),
+        "shl" => binop_checked!(c, make_lshl, is_integer, "integer"),
+        "lshr" => binop_checked!(c, make_lshr, is_integer, "integer"),
+        "ashr" => binop_checked!(c, make_ashr, is_integer, "integer"),
 
         "cmp" => {
-            let k: IntCmp = c.val("int comparison")?;
+            let k: IntCmp = c.val("integer predicate")?;
             let a = ctx.value(c)?;
             c.expect(',')?;
             let b = ctx.value(c)?;
             def.make_int_cmp(blk, k, a, b)
         }
         "fcmp" => {
-            let k: FloatCmp = c.val("float comparison")?;
+            let k: FloatCmp = c.val("float predicate")?;
             let a = ctx.value(c)?;
             c.expect(',')?;
             let b = ctx.value(c)?;
@@ -1088,7 +1228,6 @@ fn parse_inst(def: &mut FunctionDef, blk: BlockId, c: &mut Cur, ctx: &Ctx) -> R<
             let args = ctx.args(c)?;
             def.make_call(blk, ty, f, args)
         }
-
         "br" => {
             let (t, args) = ctx.target(c)?;
             def.make_jump(blk, t, args);
@@ -1126,15 +1265,10 @@ pub fn read<R: Read>(mut reader: R) -> io::Result<Module> {
     let mut src = String::new();
     reader.read_to_string(&mut src)?;
 
-    parse_module(&src).map_err(|e| {
-        io::Error::new(io::ErrorKind::InvalidData, e)
-    })
+    parse_module(&src).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
-pub fn write_to_file(
-    value: &Module,
-    path: &Path,
-) -> io::Result<()> {
+pub fn write_to_file(value: &Module, path: &Path) -> io::Result<()> {
     let file = File::create(path)?;
     let writer = BufWriter::new(file);
     write(value, writer)

@@ -135,6 +135,7 @@ fn should_inline(
     !matches!(
         func.get_expr(v).kind,
         ExprKind::Alloca(_)
+            | ExprKind::NAlloca(_, _)
             | ExprKind::Load(_, _)
             | ExprKind::Store(_, _, _)
             | ExprKind::Call(_, _)
@@ -168,7 +169,7 @@ fn expand_expr(
     changed: &mut bool,
 ) -> Expr {
     let kind = match expr.kind {
-        ExprKind::Const(_) | ExprKind::FConst(_)| ExprKind::GlobalAddr(_) => expr.kind,
+        ExprKind::Const(_) | ExprKind::FConst(_) | ExprKind::GlobalAddr(_) => expr.kind,
 
         ExprKind::Var(v) => {
             if should_inline(func, v, uses, params) {

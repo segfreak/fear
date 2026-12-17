@@ -85,8 +85,11 @@ pub enum VerifyError {
 impl Module {
     pub fn verify(&self) -> Result<(), HashMap<FuncId, VerifyError>> {
         let mut errs = HashMap::<FuncId, VerifyError>::new();
-        for (id, f) in self.iter_functions().filter(|(_, f)| f.get_definition().is_some()) {
-            if let Err(e) = self.verify_function( f) {
+        for (id, f) in self
+            .iter_functions()
+            .filter(|(_, f)| f.get_definition().is_some())
+        {
+            if let Err(e) = self.verify_function(f) {
                 errs.insert(id, e.clone());
                 log::error!("at {}::{} - {}", self.name, f.name, e);
             }
@@ -95,10 +98,7 @@ impl Module {
         if errs.is_empty() { Ok(()) } else { Err(errs) }
     }
 
-    fn verify_function(
-        &self,
-        fun: &Function,
-    ) -> Result<(), VerifyError> {
+    fn verify_function(&self, fun: &Function) -> Result<(), VerifyError> {
         let sig = fun.signature.clone();
         let f = fun.get_definition().unwrap();
 
@@ -170,7 +170,10 @@ impl Module {
                     let rhs = f.get_type_of(inst.operands[1]);
 
                     if lhs != rhs {
-                        return Err(VerifyError::TypeMismatch { expected: lhs, got: rhs })
+                        return Err(VerifyError::TypeMismatch {
+                            expected: lhs,
+                            got: rhs,
+                        });
                     }
                 }
 
@@ -304,6 +307,17 @@ impl Module {
                     let func = self
                         .get_function(fid)
                         .ok_or(VerifyError::UndeclaredFunction(fid))?;
+
+                    let expected = func.signature.returns;
+                    let actual = if let Some(r) = inst.result {
+                        f.get_type_of(r)
+                    } else {
+                        Type::Void
+                    };
+
+                    if expected != actual {
+                        return Err(VerifyError::TypeMismatch { expected, got: actual });
+                    }
 
                     let expected = func.signature.params.len();
                     let actual = inst.operands.len();
