@@ -26,7 +26,13 @@ pub fn read_module(path: &Path) -> io::Result<Module> {
     }
 }
 
-pub fn optimize_module(module: &mut Module, triple: &Triple, level: OptLevel, exprtree: bool, exprtree_max_passes: i32) {
+pub fn optimize_module(
+    module: &mut Module,
+    triple: &Triple,
+    level: OptLevel,
+    exprtree: bool,
+    exprtree_max_passes: i32,
+) {
     module.verify().expect("pre-opt verify failed");
     module.optimize(level, triple);
     module.verify().expect("post-opt verify failed");

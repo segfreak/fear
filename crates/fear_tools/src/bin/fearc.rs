@@ -101,7 +101,6 @@ struct Cli {
     host_cpu: bool,
 }
 
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     pretty_env_logger::init();
 
@@ -116,11 +115,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         triple.clone(),
         cli.opt_level,
         cli.pic,
-        cli.host_cpu
+        cli.host_cpu,
     );
 
     let mut module = read_module(&cli.input)?;
-    optimize_module(&mut module, &triple, level, cli.exprtree, cli.exprtree_max_passes);
+    optimize_module(
+        &mut module,
+        &triple,
+        level,
+        cli.exprtree,
+        cli.exprtree_max_passes,
+    );
 
     let writer: Box<dyn std::io::Write> = match cli.output {
         Some(path) => Box::new(

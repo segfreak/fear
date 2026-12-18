@@ -175,6 +175,10 @@ impl FunctionDef {
             InstKind::GlobalAddr(globid) => {
                 format!("globaddr !{globid}")
             }
+
+            InstKind::FuncAddr(funcid) => {
+                format!("funcaddr f{funcid}")
+            }
         }
     }
 

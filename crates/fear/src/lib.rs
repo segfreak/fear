@@ -161,12 +161,18 @@ pub enum InstKind {
 
     // globaddr {global}
     GlobalAddr(GlobalId),
+
+    // funcaddr {func}
+    FuncAddr(FuncId),
 }
 
 impl InstKind {
     pub fn optional_result(&self) -> bool {
         // call has optional result, but store doesnt have a result
-        matches!(self, Self::Call(_) | Self::CallIndirect(_, _) | Self::Store { .. })
+        matches!(
+            self,
+            Self::Call(_) | Self::CallIndirect(_, _) | Self::Store { .. }
+        )
     }
 
     pub fn operand_count(&self) -> usize {
@@ -176,6 +182,7 @@ impl InstKind {
             IConst(_) | FConst(_) => 0,
             Undef => 0,
             GlobalAddr(_) => 0,
+            FuncAddr(_) => 0,
 
             // binary instructions
             Add
@@ -216,6 +223,8 @@ impl InstKind {
     pub fn get_cost(&self) -> u8 {
         match self {
             Self::GlobalAddr(_) => 0,
+            Self::FuncAddr(_) => 0,
+
             Self::Undef => 0, // Purely a compiler placeholder, emits zero instructions.
             Self::IConst(_) => 0, // Almost always encoded as an immediate or zeroed via XOR.
             Self::FConst(_) => 1, // May force a constant pool load on RISC architectures.
@@ -256,7 +265,6 @@ impl InstKind {
 
             Self::Call(_) => 200,
             Self::CallIndirect(_, _) => 220,
-
         }
     }
 

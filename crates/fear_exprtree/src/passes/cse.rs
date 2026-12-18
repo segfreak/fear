@@ -151,7 +151,8 @@ fn rewrite(
         | ExprKind::Var(_)
         | ExprKind::Alloca(_)
         | ExprKind::NAlloca(_, _)
-        | ExprKind::GlobalAddr(_) => expr,
+        | ExprKind::GlobalAddr(_)
+        | ExprKind::FuncAddr(_) => expr,
 
         ExprKind::Undef => expr,
 

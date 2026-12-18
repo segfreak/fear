@@ -167,7 +167,8 @@ impl FunctionDef {
                 Self::fmt_expr(t),
                 Self::fmt_expr(e)
             ),
-            ExprKind::GlobalAddr(glob) => format!("(globaladdr {glob})")
+            ExprKind::GlobalAddr(glob) => format!("(globaladdr {glob})"),
+            ExprKind::FuncAddr(func) => format!("(funcaddr {func})"),
         }
     }
 

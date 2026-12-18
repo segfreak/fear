@@ -1,0 +1,21 @@
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
+define @foo(i32, i32) -> i32 callconv(fast) {
+bb0(%left: i32, %right: i32):
+  %a = add i32 %left, %right
+  ret %a
+}
+
+define @main() -> i32 {
+bb0:
+  %0 = funcaddr @foo
+  %1 = iconst i32 10
+  %2 = iconst i32 20
+  %3 = indcall fast %0 i32 (i32 %1, i32 %2)
+  %4 = funcaddr @putd
+  indcall %4 void (i32 %3)
+  %5 = funcaddr @putchar
+  indcall %5 void (i32 '\n')
+  ret 0
+}

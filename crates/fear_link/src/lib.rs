@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 
 use fear::prelude::*;
@@ -8,9 +7,7 @@ pub enum LinkError {
     #[error("duplicate definition of `{0}`")]
     DuplicateDefinition(String),
 
-    #[error(
-        "signature mismatch for `{name}`: existing `{existing}`, incoming `{incoming}`"
-    )]
+    #[error("signature mismatch for `{name}`: existing `{existing}`, incoming `{incoming}`")]
     SignatureMismatch {
         name: String,
         existing: String,
@@ -58,11 +55,7 @@ impl Linker {
         }
     }
 
-    fn merge_global(
-        &mut self,
-        existing_gid: GlobalId,
-        incoming: Global,
-    ) -> Result<(), LinkError> {
+    fn merge_global(&mut self, existing_gid: GlobalId, incoming: Global) -> Result<(), LinkError> {
         let mut existing = self.output.globals[&existing_gid].clone();
         let name = incoming.symbol.clone();
 
@@ -74,24 +67,16 @@ impl Linker {
                 name,
                 existing: format!(
                     "size={}, align={}, writable={}, tls={}",
-                    existing.size,
-                    existing.align,
-                    existing.writable,
-                    existing.tls
+                    existing.size, existing.align, existing.writable, existing.tls
                 ),
                 incoming: format!(
                     "size={}, align={}, writable={}, tls={}",
-                    incoming.size,
-                    incoming.align,
-                    incoming.writable,
-                    incoming.tls
+                    incoming.size, incoming.align, incoming.writable, incoming.tls
                 ),
             });
         }
 
-        if !existing.align.is_power_of_two()
-            || !incoming.align.is_power_of_two()
-        {
+        if !existing.align.is_power_of_two() || !incoming.align.is_power_of_two() {
             return Err(LinkError::GlobalMismatch {
                 name,
                 existing: format!("invalid alignment {}", existing.align),
@@ -102,37 +87,26 @@ impl Linker {
         existing.align = existing.align.max(incoming.align);
 
         match (&existing.initializer, incoming.initializer) {
-            (Some(_), Some(incoming_value)) => {
-                match (existing.linkage, incoming.linkage) {
-                    (
-                        Linkage::External | Linkage::Internal,
-                        Linkage::External | Linkage::Internal,
-                    ) => {
-                        return Err(LinkError::DuplicateDefinition(name));
-                    }
-
-                    (Linkage::External | Linkage::Internal, Linkage::Weak) => {
-                        self.warnings.push(
-                            LinkWarning::WeakKept { name },
-                        );
-                    }
-
-                    (Linkage::Weak, Linkage::External | Linkage::Internal) => {
-                        self.warnings.push(
-                            LinkWarning::WeakOverridden { name },
-                        );
-
-                        existing.initializer = Some(incoming_value);
-                        existing.linkage = incoming.linkage;
-                    }
-
-                    (Linkage::Weak, Linkage::Weak) => {
-                        self.warnings.push(
-                            LinkWarning::WeakKept { name },
-                        );
-                    }
+            (Some(_), Some(incoming_value)) => match (existing.linkage, incoming.linkage) {
+                (Linkage::External | Linkage::Internal, Linkage::External | Linkage::Internal) => {
+                    return Err(LinkError::DuplicateDefinition(name));
                 }
-            }
+
+                (Linkage::External | Linkage::Internal, Linkage::Weak) => {
+                    self.warnings.push(LinkWarning::WeakKept { name });
+                }
+
+                (Linkage::Weak, Linkage::External | Linkage::Internal) => {
+                    self.warnings.push(LinkWarning::WeakOverridden { name });
+
+                    existing.initializer = Some(incoming_value);
+                    existing.linkage = incoming.linkage;
+                }
+
+                (Linkage::Weak, Linkage::Weak) => {
+                    self.warnings.push(LinkWarning::WeakKept { name });
+                }
+            },
 
             (None, Some(incoming_value)) => {
                 existing.initializer = Some(incoming_value);
@@ -147,10 +121,7 @@ impl Linker {
         Ok(())
     }
 
-    pub fn link_module(
-        &mut self,
-        module: Module,
-    ) -> Result<(), LinkError> {
+    pub fn link_module(&mut self, module: Module) -> Result<(), LinkError> {
         let mut function_remap = HashMap::new();
         let mut global_remap = HashMap::new();
 
@@ -160,11 +131,7 @@ impl Linker {
             if incoming_global.linkage == Linkage::Internal {
                 let mut global = incoming_global;
 
-                global.symbol = format!(
-                    "{}.__internal.{}",
-                    name,
-                    incoming_gid
-                );
+                global.symbol = format!("{}.__internal.{}", name, incoming_gid);
 
                 let out_gid = self.output.add_global(global);
                 global_remap.insert(incoming_gid, out_gid);
@@ -191,11 +158,7 @@ impl Linker {
             let name = func.name.clone();
 
             if func.linkage == Linkage::Internal {
-                let unique_name = format!(
-                    "{}.__internal.{}",
-                    name,
-                    incoming_id
-                );
+                let unique_name = format!("{}.__internal.{}", name, incoming_id);
 
                 let out_id = self.output.declare_function(
                     &unique_name,
@@ -232,13 +195,11 @@ impl Linker {
                             name,
                             existing: format!(
                                 "{:?}, {:?}",
-                                existing.signature,
-                                existing.calling_convention
+                                existing.signature, existing.calling_convention
                             ),
                             incoming: format!(
                                 "{:?}, {:?}",
-                                func.signature,
-                                func.calling_convention
+                                func.signature, func.calling_convention
                             ),
                         });
                     }
@@ -257,15 +218,10 @@ impl Linker {
 
             let name = func.name.clone();
 
-            let existing_has_def = self.output.functions[&out_id]
-                .get_definition()
-                .is_some();
+            let existing_has_def = self.output.functions[&out_id].get_definition().is_some();
 
             if existing_has_def {
-                match (
-                    self.output.functions[&out_id].linkage,
-                    func.linkage,
-                ) {
+                match (self.output.functions[&out_id].linkage, func.linkage) {
                     (
                         Linkage::External | Linkage::Internal,
                         Linkage::External | Linkage::Internal,
@@ -274,55 +230,35 @@ impl Linker {
                     }
 
                     (Linkage::External | Linkage::Internal, Linkage::Weak) => {
-                        self.warnings.push(
-                            LinkWarning::WeakKept { name },
-                        );
+                        self.warnings.push(LinkWarning::WeakKept { name });
                     }
 
                     (Linkage::Weak, Linkage::External | Linkage::Internal) => {
-                        self.warnings.push(
-                            LinkWarning::WeakOverridden {
-                                name: name.clone(),
-                            },
-                        );
+                        self.warnings
+                            .push(LinkWarning::WeakOverridden { name: name.clone() });
 
-                        let remapped = remap_function_def(
-                            incoming_def,
-                            &function_remap,
-                            &global_remap,
-                        );
+                        let remapped =
+                            remap_function_def(incoming_def, &function_remap, &global_remap);
 
                         self.output
                             .set_definition(out_id, remapped)
                             .expect("failed to replace function definition");
 
-                        self.output.functions
-                            .get_mut(&out_id)
-                            .unwrap()
-                            .linkage = func.linkage;
+                        self.output.functions.get_mut(&out_id).unwrap().linkage = func.linkage;
                     }
 
                     (Linkage::Weak, Linkage::Weak) => {
-                        self.warnings.push(
-                            LinkWarning::WeakKept { name },
-                        );
+                        self.warnings.push(LinkWarning::WeakKept { name });
                     }
                 }
             } else {
-                let remapped = remap_function_def(
-                    incoming_def,
-                    &function_remap,
-                    &global_remap,
-                );
+                let remapped = remap_function_def(incoming_def, &function_remap, &global_remap);
 
                 self.output
                     .define_function(out_id, remapped)
                     .expect("failed to define function");
 
-                self.output.functions
-                    .get_mut(&out_id)
-                    .unwrap()
-                    .linkage = func.linkage;
+                self.output.functions.get_mut(&out_id).unwrap().linkage = func.linkage;
             }
         }
 
@@ -333,14 +269,9 @@ impl Linker {
         for (name, &out_id) in &self.function_table {
             let func = &self.output.functions[&out_id];
 
-            if func.get_definition().is_none()
-                && func.linkage == Linkage::External
-            {
-                self.warnings.push(
-                    LinkWarning::UndefinedSymbol {
-                        name: name.clone(),
-                    },
-                );
+            if func.get_definition().is_none() && func.linkage == Linkage::External {
+                self.warnings
+                    .push(LinkWarning::UndefinedSymbol { name: name.clone() });
 
                 log::warn!("undefined symbol {name}");
             }

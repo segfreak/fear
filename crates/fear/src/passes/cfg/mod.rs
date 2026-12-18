@@ -2,13 +2,13 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use target_lexicon::Triple;
 
-pub mod fold_constant_branches;
-pub mod simplify_redundant_branches;
 pub mod eliminate_dead_blocks;
-pub mod merge_blocks;
 pub mod eliminate_forwarding_blocks;
-pub mod thread_jumps;
 pub mod eliminate_redundant_block_params;
+pub mod fold_constant_branches;
+pub mod merge_blocks;
+pub mod simplify_redundant_branches;
+pub mod thread_jumps;
 
 use crate::*;
 
@@ -55,7 +55,12 @@ pub(super) fn terminator(func: &FunctionDef, block: BlockId) -> Option<(InstId, 
     Some((id, func.get_inst(id)?.clone()))
 }
 
-pub(super) fn set_terminator(func: &mut FunctionDef, block: BlockId, kind: InstKind, operands: Vec<ValueId>) {
+pub(super) fn set_terminator(
+    func: &mut FunctionDef,
+    block: BlockId,
+    kind: InstKind,
+    operands: Vec<ValueId>,
+) {
     let term = Inst {
         kind,
         operands,
@@ -65,17 +70,21 @@ pub(super) fn set_terminator(func: &mut FunctionDef, block: BlockId, kind: InstK
     func.replace_terminator(block, term);
 }
 
-
 pub(super) fn value_available_at(func: &FunctionDef, value: ValueId, block: BlockId) -> bool {
-    if func.get_block(block).is_some_and(|b| b.params.contains(&value)) {
+    if func
+        .get_block(block)
+        .is_some_and(|b| b.params.contains(&value))
+    {
         return true;
     }
-    if func.get_block(func.get_entry()).is_some_and(|b| b.params.contains(&value)) {
+    if func
+        .get_block(func.get_entry())
+        .is_some_and(|b| b.params.contains(&value))
+    {
         return true;
     }
     func.get_value_def_in(value) == Some(block)
 }
-
 
 /// Debug-only structural check. `preds`/`succs` intentionally retain one entry
 /// per edge, so parallel Then/Else edges are represented twice.

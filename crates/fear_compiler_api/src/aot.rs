@@ -147,7 +147,10 @@ pub fn compile_module<W: Write>(
                 use fear_codegen_llvm::inkwell::{
                     self,
                     context::Context,
-                    targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetTriple, TargetMachine},
+                    targets::{
+                        CodeModel, InitializationConfig, RelocMode, Target, TargetMachine,
+                        TargetTriple,
+                    },
                 };
                 use fear_codegen_llvm::{LlvmCodegen, LlvmTarget};
 

@@ -37,7 +37,6 @@ struct Cli {
     stdout: bool,
 }
 
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     pretty_env_logger::init();
 
@@ -61,4 +60,3 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     Ok(())
 }
-

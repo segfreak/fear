@@ -42,7 +42,13 @@ impl FunctionDef {
         )
     }
 
-    pub fn make_indirect_call(&mut self, block: BlockId, sig: FunctionSignature, cc: CallingConvention, params: Vec<Expr>) -> Expr {
+    pub fn make_indirect_call(
+        &mut self,
+        block: BlockId,
+        sig: FunctionSignature,
+        cc: CallingConvention,
+        params: Vec<Expr>,
+    ) -> Expr {
         self.append_expr(
             block,
             Expr {
@@ -398,6 +404,16 @@ impl FunctionDef {
             Expr {
                 ty: Type::Pointer,
                 kind: ExprKind::GlobalAddr(glob),
+            },
+        )
+    }
+
+    pub fn make_func_addr(&mut self, block: BlockId, func: FuncId) -> Expr {
+        self.append_expr(
+            block,
+            Expr {
+                ty: Type::Pointer,
+                kind: ExprKind::FuncAddr(func),
             },
         )
     }

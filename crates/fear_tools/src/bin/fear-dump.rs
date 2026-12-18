@@ -1,7 +1,9 @@
 use clap::*;
 use fear_tools::{read_module, styles};
 use std::{
-    fs, io::{self, Write}, path::{Path, PathBuf},
+    fs,
+    io::{self, Write},
+    path::{Path, PathBuf},
 };
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, ValueEnum)]

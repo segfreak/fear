@@ -42,7 +42,10 @@ pub fn merge_blocks(func: &mut FunctionDef) -> bool {
 
         // Move ordinary instructions before A's existing terminator.
         if let Some(pred_block) = func.get_block_mut(pred) {
-            let pos = pred_block.insts.iter().position(|id| *id == pred_term_id)
+            let pos = pred_block
+                .insts
+                .iter()
+                .position(|id| *id == pred_term_id)
                 .unwrap_or(pred_block.insts.len());
             for (offset, id) in moved.iter().copied().enumerate() {
                 pred_block.insts.insert(pos + offset, id);

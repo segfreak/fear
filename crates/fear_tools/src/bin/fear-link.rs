@@ -3,7 +3,6 @@ use fear::prelude::*;
 use fear_tools::{read_module, styles};
 use std::path::PathBuf;
 
-
 #[derive(Parser, Debug)]
 #[command(
     name = "fear-link",
@@ -31,7 +30,6 @@ struct Cli {
     #[arg(short = 'o', long = "output", value_name = "FILE")]
     output_path: Option<PathBuf>,
 }
-
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     pretty_env_logger::init();

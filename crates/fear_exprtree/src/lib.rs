@@ -80,8 +80,11 @@ pub enum ExprKind {
     ),
 
     Call(/* using fear modules */ FuncId, Vec<Expr>),
-    CallIndirect(/* using fear modules */ FunctionSignature, CallingConvention, Vec<Expr>),
-
+    CallIndirect(
+        /* using fear modules */ FunctionSignature,
+        CallingConvention,
+        Vec<Expr>,
+    ),
 
     Undef,
     Select(
@@ -91,6 +94,7 @@ pub enum ExprKind {
     ),
 
     GlobalAddr(GlobalId),
+    FuncAddr(FuncId),
 }
 
 impl From<ValueId> for ExprKind {
@@ -102,7 +106,11 @@ impl From<ValueId> for ExprKind {
 impl ExprKind {
     pub fn get_operands(&self) -> Vec<Expr> {
         match self {
-            Self::Var(_) | Self::Const(_) | Self::FConst(_) | Self::GlobalAddr(_) => vec![],
+            Self::Var(_)
+            | Self::Const(_)
+            | Self::FConst(_)
+            | Self::GlobalAddr(_)
+            | Self::FuncAddr(_) => vec![],
 
             Self::Add(a, b)
             | Self::Sub(a, b)
@@ -159,7 +167,11 @@ impl ExprKind {
 
     pub fn get_operands_mut(&mut self) -> Vec<&mut Expr> {
         match self {
-            Self::Var(_) | Self::Const(_) | Self::FConst(_) | Self::GlobalAddr(_) => vec![],
+            Self::Var(_)
+            | Self::Const(_)
+            | Self::FConst(_)
+            | Self::GlobalAddr(_)
+            | Self::FuncAddr(_) => vec![],
 
             Self::Add(a, b)
             | Self::Sub(a, b)
@@ -268,7 +280,7 @@ impl ExprKind {
     pub fn get_cost(&self) -> u32 {
         match self {
             Self::Var(_) | Self::Const(_) | Self::FConst(_) => 0,
-            Self::Undef | Self::GlobalAddr(_) => 0,
+            Self::Undef | Self::GlobalAddr(_) | Self::FuncAddr(_) => 0,
 
             Self::Add(a, b) | Self::Sub(a, b) => 1 + a.get_cost() + b.get_cost(),
             Self::BitShl(a, b)

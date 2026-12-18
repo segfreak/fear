@@ -491,6 +491,14 @@ impl<'ctx> LlvmCodegen<'ctx> {
                     .insert(inst.result.unwrap(), global.as_pointer_value().into());
             }
 
+            InstKind::FuncAddr(func) => {
+                let fn_val = *self.function(*func).expect("undeclared function");
+
+                let ptr = fn_val.as_global_value().as_pointer_value();
+
+                self.values.insert(inst.result.unwrap(), ptr.into());
+            }
+
             InstKind::Add => self.bin_int(def, inst, |b, l, r| b.build_int_add(l, r, "").unwrap()),
             InstKind::Sub => self.bin_int(def, inst, |b, l, r| b.build_int_sub(l, r, "").unwrap()),
             InstKind::Mul => self.bin_int(def, inst, |b, l, r| b.build_int_mul(l, r, "").unwrap()),

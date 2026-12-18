@@ -197,7 +197,16 @@ impl TryFrom<&str> for Linkage {
 
 #[repr(C)]
 #[derive(
-    Debug, Clone, Copy, EnumDisplay, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+    Debug,
+    Clone,
+    Copy,
+    EnumDisplay,
+    Default,
+    PartialEq,
+    Eq,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
 )]
 pub enum CallingConvention {
     /// C ABI
@@ -412,11 +421,4 @@ macro_rules! impl_from_str {
     };
 }
 
-impl_from_str!(
-    Type,
-    Linkage,
-    CallingConvention,
-    IntCmp,
-    FloatCmp,
-    CastKind,
-);
+impl_from_str!(Type, Linkage, CallingConvention, IntCmp, FloatCmp, CastKind,);

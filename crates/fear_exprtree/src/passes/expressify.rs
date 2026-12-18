@@ -170,7 +170,10 @@ fn expand_expr(
     changed: &mut bool,
 ) -> Expr {
     let kind = match expr.kind {
-        ExprKind::Const(_) | ExprKind::FConst(_) | ExprKind::GlobalAddr(_) => expr.kind,
+        ExprKind::Const(_)
+        | ExprKind::FConst(_)
+        | ExprKind::GlobalAddr(_)
+        | ExprKind::FuncAddr(_) => expr.kind,
 
         ExprKind::Alloca(_)
         | ExprKind::NAlloca(_, _)

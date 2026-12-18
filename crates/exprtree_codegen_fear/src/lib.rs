@@ -125,6 +125,7 @@ impl FearCodegen {
             ExprKind::Const(c) => dst.make_int_const(block, ty, *c),
             ExprKind::FConst(c) => dst.make_float_const_from_bits(block, ty, *c),
             ExprKind::GlobalAddr(glob) => dst.make_global_addr(block, *glob),
+            ExprKind::FuncAddr(func) => dst.make_func_addr(block, *func),
 
             ExprKind::Call(func, params) => {
                 let params: Vec<_> = params

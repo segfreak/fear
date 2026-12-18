@@ -17,7 +17,8 @@ pub fn simplify_expr(expr: Expr, changed: &mut bool) -> Expr {
         | ExprKind::Alloca(_)
         | ExprKind::NAlloca(_, _)
         | ExprKind::Undef
-        | ExprKind::GlobalAddr(_) => expr.kind,
+        | ExprKind::GlobalAddr(_)
+        | ExprKind::FuncAddr(_) => expr.kind,
 
         ExprKind::Neg(a) => {
             let a = simplify_expr(*a, changed);

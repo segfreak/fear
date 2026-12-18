@@ -26,7 +26,11 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
         let InstKind::Jump(target) = term.kind else {
             continue;
         };
-        let incoming: Vec<_> = func.edges().into_iter().filter(|e| e.to == block_id).collect();
+        let incoming: Vec<_> = func
+            .edges()
+            .into_iter()
+            .filter(|e| e.to == block_id)
+            .collect();
         if incoming.len() != 1 {
             continue;
         }
@@ -36,7 +40,11 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
             // Self-loops are not forwarding opportunities.
             continue;
         }
-        if term.operands.iter().any(|v| !value_available_at(func, *v, pred)) {
+        if term
+            .operands
+            .iter()
+            .any(|v| !value_available_at(func, *v, pred))
+        {
             continue;
         }
 
@@ -57,11 +65,19 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
                 *then_block = target;
                 replacement.operands.splice(1..1, term.operands.clone());
             }
-            (InstKind::JumpIf { then_block, else_block }, EdgeKind::Else) if *else_block == block_id => {
+            (
+                InstKind::JumpIf {
+                    then_block,
+                    else_block,
+                },
+                EdgeKind::Else,
+            ) if *else_block == block_id => {
                 let then_params = func.get_block(*then_block).map_or(0, |b| b.params.len());
                 let old_else_params = block.params.len();
                 let start = 1 + then_params;
-                replacement.operands.splice(start..start + old_else_params, term.operands.clone());
+                replacement
+                    .operands
+                    .splice(start..start + old_else_params, term.operands.clone());
                 *else_block = target;
             }
             _ => continue,

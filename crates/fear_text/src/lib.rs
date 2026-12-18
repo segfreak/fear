@@ -255,6 +255,14 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
                 .unwrap_or_else(|| format!("@\"#{g}\""));
             w!(o, "globaddr {name}");
         }
+        FuncAddr(f) => {
+            let name = names
+                .funcs
+                .get(f)
+                .cloned()
+                .unwrap_or_else(|| format!("@\"#{f}\""));
+            w!(o, "funcaddr {name}");
+        }
         Jump(b) => w!(o, "br {}", target(*b, ops)),
         JumpIf {
             then_block,
@@ -1532,6 +1540,13 @@ fn parse_inst(
                 return c.err(format!("unknown global `@{name}`"));
             };
             def.make_global_addr(blk, g)
+        }
+        "funcaddr" => {
+            let name = c.symbol()?;
+            let Some(&f) = ctx.syms.funcs.get(&name) else {
+                return c.err(format!("unknown function  `@{name}`"));
+            };
+            def.make_func_addr(blk, f)
         }
         "call" => {
             let ty: Type = c.val("type")?;

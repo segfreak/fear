@@ -152,6 +152,12 @@ impl Module {
                     }
                 }
 
+                InstKind::FuncAddr(func) => {
+                    if let None = self.get_function(func) {
+                        return Err(VerifyError::UndeclaredFunction(func))
+                    }
+                }
+
                 InstKind::Add
                 | InstKind::Sub
                 | InstKind::Mul

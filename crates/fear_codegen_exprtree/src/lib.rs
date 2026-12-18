@@ -107,6 +107,7 @@ impl ExprTreeCodegen {
                 dst.make_fconst(block, src.get_type_of(inst.result.unwrap()), *bits)
             }
             ssa::InstKind::GlobalAddr(glob) => dst.make_global_addr(block, *glob),
+            ssa::InstKind::FuncAddr(func) => dst.make_func_addr(block, *func),
 
             ssa::InstKind::Add => {
                 dst.make_add(block, ty, &self.v(ops[0], dst), &self.v(ops[1], dst))
@@ -199,7 +200,7 @@ impl ExprTreeCodegen {
                 let args = ops.iter().map(|&op| self.v(op, dst)).collect();
                 dst.make_call(block, ty, *func_id, args)
             }
-            
+
             ssa::InstKind::CallIndirect(sig, cc) => {
                 let args: Vec<_> = ops.iter().map(|&op| self.v(op, dst)).collect();
                 dst.make_indirect_call(block, sig.clone(), *cc, args)

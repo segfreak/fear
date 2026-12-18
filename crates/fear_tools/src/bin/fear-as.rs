@@ -51,7 +51,6 @@ struct Cli {
     compression: Compression,
 }
 
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     pretty_env_logger::init();
 
@@ -65,9 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut stdout = io::stdout().lock();
 
         if stdout.is_terminal() && !cli.force {
-            eprintln!(
-                "refusing to write binary output to a terminal (use -f/--force to override)"
-            );
+            eprintln!("refusing to write binary output to a terminal (use -f/--force to override)");
             std::process::exit(1);
         }
 

@@ -5,18 +5,38 @@ use super::*;
 pub fn thread_jumps(func: &mut FunctionDef) -> bool {
     let blocks = func.get_block_ids();
     for pred in blocks {
-        let Some((_, outer)) = terminator(func, pred) else { continue };
-        let InstKind::JumpIf { then_block, else_block } = outer.kind else { continue };
-        let Some(&outer_cond) = outer.operands.first() else { continue };
+        let Some((_, outer)) = terminator(func, pred) else {
+            continue;
+        };
+        let InstKind::JumpIf {
+            then_block,
+            else_block,
+        } = outer.kind
+        else {
+            continue;
+        };
+        let Some(&outer_cond) = outer.operands.first() else {
+            continue;
+        };
 
         for (arm, selected_then) in [(then_block, true), (else_block, false)] {
-            let Some(arm_block) = func.get_block(arm).cloned() else { continue };
+            let Some(arm_block) = func.get_block(arm).cloned() else {
+                continue;
+            };
             if !arm_block.params.is_empty() || arm_block.insts.len() != 1 {
                 continue;
             }
-            let Some(arm_term_id) = arm_block.term else { continue };
-            let Some(inner) = func.get_inst(arm_term_id).cloned() else { continue };
-            let InstKind::JumpIf { then_block: inner_then, else_block: inner_else } = inner.kind else {
+            let Some(arm_term_id) = arm_block.term else {
+                continue;
+            };
+            let Some(inner) = func.get_inst(arm_term_id).cloned() else {
+                continue;
+            };
+            let InstKind::JumpIf {
+                then_block: inner_then,
+                else_block: inner_else,
+            } = inner.kind
+            else {
                 continue;
             };
             if inner.operands.first().copied() != Some(outer_cond) {
@@ -33,16 +53,25 @@ pub fn thread_jumps(func: &mut FunctionDef) -> bool {
                 (inner_else, inner.operands[1 + inner_then_count..].to_vec())
             };
 
-            let Some((_, mut replacement)) = terminator(func, pred) else { continue };
-            let target_count = func.get_block(target).map_or(usize::MAX, |b| b.params.len());
-            if args.len() != target_count { continue; }
+            let Some((_, mut replacement)) = terminator(func, pred) else {
+                continue;
+            };
+            let target_count = func
+                .get_block(target)
+                .map_or(usize::MAX, |b| b.params.len());
+            if args.len() != target_count {
+                continue;
+            }
             match &mut replacement.kind {
                 InstKind::JumpIf { then_block: t, .. } if selected_then && *t == arm => {
                     let old_count = func.get_block(arm).map_or(0, |b| b.params.len());
                     replacement.operands.splice(1..1 + old_count, args);
                     *t = target;
                 }
-                InstKind::JumpIf { then_block: t, else_block: e } if !selected_then && *e == arm => {
+                InstKind::JumpIf {
+                    then_block: t,
+                    else_block: e,
+                } if !selected_then && *e == arm => {
                     let then_count = func.get_block(*t).map_or(0, |b| b.params.len());
                     let old_count = func.get_block(arm).map_or(0, |b| b.params.len());
                     let start = 1 + then_count;

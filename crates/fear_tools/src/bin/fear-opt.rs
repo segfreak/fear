@@ -79,7 +79,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let level = cli.opt_level.unwrap_or(OptLevel::Default);
 
     let mut module = read_module(&cli.input)?;
-    optimize_module(&mut module, &triple, level, cli.exprtree, cli.exprtree_max_passes);
+    optimize_module(
+        &mut module,
+        &triple,
+        level,
+        cli.exprtree,
+        cli.exprtree_max_passes,
+    );
 
     fear_binary::write_to_file::<Module>(
         &module,

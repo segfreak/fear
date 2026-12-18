@@ -18,7 +18,8 @@ fn normalize_expr(expr: Expr, changed: &mut bool) -> Expr {
         | ExprKind::FConst(_)
         | ExprKind::Alloca(_)
         | ExprKind::NAlloca(_, _)
-        | ExprKind::GlobalAddr(_) => expr.kind,
+        | ExprKind::GlobalAddr(_)
+        | ExprKind::FuncAddr(_) => expr.kind,
 
         ExprKind::Neg(a) => {
             let a = normalize_expr(*a, changed);

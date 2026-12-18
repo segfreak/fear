@@ -406,7 +406,9 @@ mod llvm_jit_impl {
             self,
             context::Context,
             execution_engine::ExecutionEngine,
-            targets::{CodeModel, InitializationConfig, RelocMode, Target, TargetTriple, TargetMachine},
+            targets::{
+                CodeModel, InitializationConfig, RelocMode, Target, TargetMachine, TargetTriple,
+            },
         },
     };
 

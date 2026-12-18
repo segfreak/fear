@@ -127,7 +127,7 @@ pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
                 (Some(a), Some(b)) => {
                     let ty = func.get_type_of(inst.operands[0]);
                     let bit_width = ty.bitwidth(triple);
-                    
+
                     if b < 0 {
                         None
                     } else {

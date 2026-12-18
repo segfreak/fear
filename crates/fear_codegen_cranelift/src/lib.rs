@@ -577,6 +577,15 @@ fn compile_inst(
             values.insert(inst.result.unwrap(), ptr);
         }
 
+        InstKind::FuncAddr(func) => {
+            let id = functions.get(func).expect("undeclared function");
+            let fv = *func_refs.get(id).unwrap();
+            
+            let ptr = fx.ins().func_addr(map_type(triple, Type::Pointer), fv);
+
+            values.insert(inst.result.unwrap(), ptr);
+        }
+
         InstKind::Add => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().iadd(a, b)
         }),

@@ -8,7 +8,11 @@ pub fn fold_constant_branches(func: &mut FunctionDef) -> bool {
         let Some((_, term)) = terminator(func, block) else {
             continue;
         };
-        let InstKind::JumpIf { then_block, else_block } = term.kind else {
+        let InstKind::JumpIf {
+            then_block,
+            else_block,
+        } = term.kind
+        else {
             continue;
         };
         let Some(&cond) = term.operands.first() else {
@@ -20,12 +24,16 @@ pub fn fold_constant_branches(func: &mut FunctionDef) -> bool {
         let (target, args) = if value != 0 {
             let Some(edge) = func.edges().into_iter().find(|e| {
                 e.from == block && matches!(&e.kind, EdgeKind::Then) && e.to == then_block
-            }) else { continue };
+            }) else {
+                continue;
+            };
             (then_block, edge.args)
         } else {
             let Some(edge) = func.edges().into_iter().find(|e| {
                 e.from == block && matches!(&e.kind, EdgeKind::Else) && e.to == else_block
-            }) else { continue };
+            }) else {
+                continue;
+            };
             (else_block, edge.args)
         };
 

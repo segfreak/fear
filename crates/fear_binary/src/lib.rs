@@ -1,7 +1,7 @@
+use clap::ValueEnum;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
-use clap::ValueEnum;
 
 pub const MAGIC: &[u8; 4] = b"FEAR";
 const FORMAT_VERSION: u16 = 1;
