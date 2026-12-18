@@ -199,6 +199,11 @@ impl ExprTreeCodegen {
                 let args = ops.iter().map(|&op| self.v(op, dst)).collect();
                 dst.make_call(block, ty, *func_id, args)
             }
+            
+            ssa::InstKind::CallIndirect(sig, cc) => {
+                let args: Vec<_> = ops.iter().map(|&op| self.v(op, dst)).collect();
+                dst.make_indirect_call(block, sig.clone(), *cc, args)
+            }
 
             ssa::InstKind::Cast(kind) => dst.make_cast(block, ty, *kind, &self.v(ops[0], dst)),
 

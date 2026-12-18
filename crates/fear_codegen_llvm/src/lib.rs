@@ -7,7 +7,8 @@ use inkwell::{
     targets::{InitializationConfig, Target, TargetMachine, TargetTriple},
     types::{AnyTypeEnum, BasicMetadataTypeEnum, BasicTypeEnum, FloatType, FunctionType, IntType},
     values::{
-        BasicValue, BasicValueEnum, FloatValue, FunctionValue, GlobalValue, IntValue, PhiValue,
+        BasicMetadataValueEnum, BasicValue, BasicValueEnum, FloatValue, FunctionValue, GlobalValue,
+        IntValue, PhiValue,
     },
 };
 
@@ -338,6 +339,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
         use CallingConvention::*;
         match callconv {
             C => 0,
+            Fast => 8,
 
             // see https://llvm.org/docs/doxygen/llvm-c_2Core_8h_source.html
             SystemV => 78,
@@ -638,6 +640,34 @@ impl<'ctx> LlvmCodegen<'ctx> {
 
                 let call = self.builder.build_call(callee, &meta_args, "").unwrap();
                 call.set_call_convention(callee.get_call_conventions());
+
+                if let Some(res) = inst.result {
+                    let ret_val = call
+                        .try_as_basic_value()
+                        .basic()
+                        .expect("call expected to return a value");
+                    self.values.insert(res, ret_val);
+                }
+            }
+
+            InstKind::CallIndirect(sig, cc) => {
+                let (&ptr_op, arg_ops) = inst
+                    .operands
+                    .split_first()
+                    .expect("CallIndirect requires at least a function pointer");
+
+                let callee = self.get(ptr_op).into_pointer_value();
+
+                let meta_args: Vec<BasicMetadataValueEnum> =
+                    arg_ops.iter().map(|&op| self.get(op).into()).collect();
+
+                let fn_type = self.map_fn_type(sig.returns, &sig.params);
+
+                let call = self
+                    .builder
+                    .build_indirect_call(fn_type, callee, &meta_args, "")
+                    .unwrap();
+                call.set_call_convention(self.map_callconv(*cc));
 
                 if let Some(res) = inst.result {
                     let ret_val = call

@@ -150,7 +150,8 @@ fn rewrite(
         | ExprKind::FConst(_)
         | ExprKind::Var(_)
         | ExprKind::Alloca(_)
-        | ExprKind::NAlloca(_, _)| ExprKind::GlobalAddr(_) => expr,
+        | ExprKind::NAlloca(_, _)
+        | ExprKind::GlobalAddr(_) => expr,
 
         ExprKind::Undef => expr,
 
@@ -189,6 +190,17 @@ fn rewrite(
             Expr {
                 ty,
                 kind: ExprKind::Call(*func_id, new_params),
+            }
+        }
+
+        ExprKind::CallIndirect(sig, cc, params) => {
+            let new_params: Vec<Expr> = params
+                .iter()
+                .map(|p| rewrite(m, func, bid, p.clone(), cnt, memo, new_values, changed))
+                .collect();
+            Expr {
+                ty,
+                kind: ExprKind::CallIndirect(sig.clone(), *cc, new_params),
             }
         }
 

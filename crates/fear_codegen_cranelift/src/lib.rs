@@ -250,51 +250,13 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
         self.function_names.get_by_right(name).copied()
     }
 
-    fn map_callconv(
-        &self,
-        target_conf: &cranelift::prelude::isa::TargetFrontendConfig,
-        callconv: CallingConvention,
-    ) -> CallConv {
-        use CallingConvention::*;
-
-        match callconv {
-            C =>
-            /* C abi is a default abi on your machine */
-            {
-                target_conf.default_call_conv
-            }
-            SystemV => CallConv::SystemV,
-            MicrosoftAbi => CallConv::WindowsFastcall,
-        }
-    }
-
-    fn make_signature(
-        &self,
-        callconv: CallingConvention,
-        sig: &FunctionSignature,
-    ) -> cranelift::prelude::Signature {
-        let call_conv = self.map_callconv(&self.module.target_config(), callconv);
-        let mut s = cranelift::prelude::Signature::new(call_conv);
-        for &p in &sig.params {
-            s.params
-                .push(cranelift::prelude::AbiParam::new(map_type(&self.triple, p)));
-        }
-        if sig.returns != Type::Void {
-            s.returns.push(cranelift::prelude::AbiParam::new(map_type(
-                &self.triple,
-                sig.returns,
-            )));
-        }
-        s
-    }
-
     fn encode_global(global: &fear::Global, _triple: &Triple) -> Box<[u8]> {
         let size = global.size;
 
         let mut bytes = match global.initializer.as_ref().unwrap() {
             fear::GlobalConstant::Zeroinit => {
                 vec![0; size]
-            },
+            }
 
             fear::GlobalConstant::Bytes(data) => data.clone(),
 
@@ -366,7 +328,12 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
         let func = m.get_function(fid).unwrap();
         self.function_names.insert(fid, func.name.clone());
 
-        let sig = self.make_signature(func.calling_convention, &func.signature);
+        let sig = make_signature(
+            &self.module.target_config(),
+            &self.triple,
+            func.calling_convention,
+            &func.signature,
+        );
         let cl_fid = self
             .module
             .declare_function(&func.name, map_linkage(func), &sig)
@@ -379,7 +346,12 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
         let def = ir_func.get_definition().unwrap();
         let cl_fid = self.functions[&fid];
 
-        let sig = self.make_signature(ir_func.calling_convention, &ir_func.signature);
+        let sig = make_signature(
+            &self.module.target_config(),
+            &self.triple,
+            ir_func.calling_convention,
+            &ir_func.signature,
+        );
         let mut cl_func =
             Function::with_name_signature(UserFuncName::user(0, cl_fid.as_u32()), sig);
 
@@ -456,6 +428,7 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
                     &func_refs,
                     &global_refs,
                     &self.triple,
+                    &self.module.target_config(),
                 );
             }
         }
@@ -519,6 +492,45 @@ fn get(
         .unwrap_or_else(|| panic!("missing value: {}", v))
 }
 
+fn map_callconv(
+    target_conf: &cranelift::prelude::isa::TargetFrontendConfig,
+    callconv: CallingConvention,
+) -> CallConv {
+    use CallingConvention::*;
+
+    match callconv {
+        C =>
+        /* C abi is a default abi on your machine */
+        {
+            target_conf.default_call_conv
+        }
+        SystemV => CallConv::SystemV,
+        MicrosoftAbi => CallConv::WindowsFastcall,
+        Fast => CallConv::Fast,
+    }
+}
+
+fn make_signature(
+    target_conf: &cranelift::prelude::isa::TargetFrontendConfig,
+    triple: &Triple,
+    callconv: CallingConvention,
+    sig: &FunctionSignature,
+) -> cranelift::prelude::Signature {
+    let call_conv = map_callconv(target_conf, callconv);
+    let mut s = cranelift::prelude::Signature::new(call_conv);
+    for &p in &sig.params {
+        s.params
+            .push(cranelift::prelude::AbiParam::new(map_type(triple, p)));
+    }
+    if sig.returns != Type::Void {
+        s.returns.push(cranelift::prelude::AbiParam::new(map_type(
+            triple,
+            sig.returns,
+        )));
+    }
+    s
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compile_inst(
     def: &FunctionDef,
@@ -530,6 +542,7 @@ fn compile_inst(
     func_refs: &HashMap<cranelift_module::FuncId, cranelift::codegen::ir::FuncRef>,
     global_refs: &HashMap<GlobalId, cranelift::codegen::ir::GlobalValue>,
     triple: &Triple,
+    target_conf: &cranelift::prelude::isa::TargetFrontendConfig,
 ) {
     log::trace!(
         "lowering inst: {:?}, operands: {:?}",
@@ -766,6 +779,37 @@ fn compile_inst(
                     !results.is_empty(),
                     "Call has result ValueId but callee returns nothing"
                 );
+                values.insert(result, results[0]);
+            }
+        }
+
+        InstKind::CallIndirect(sig, cc) => {
+            let (&callee_op, arg_ops) = inst
+                .operands
+                .split_first()
+                .expect("CallIndirect requires at least a function pointer");
+
+            let callee = get(callee_op, values);
+
+            let args: Vec<cranelift::prelude::Value> = arg_ops
+                .iter()
+                .map(|&v| get_or_const(def, v, values, fx, triple))
+                .collect();
+
+            let signature = make_signature(target_conf, triple, *cc, sig);
+
+            let sig_ref = fx.import_signature(signature);
+
+            let call_inst = fx.ins().call_indirect(sig_ref, callee, &args);
+
+            if let Some(result) = inst.result {
+                let results = fx.inst_results(call_inst);
+
+                assert!(
+                    !results.is_empty(),
+                    "CallIndirect has result ValueId but callee returns nothing"
+                );
+
                 values.insert(result, results[0]);
             }
         }

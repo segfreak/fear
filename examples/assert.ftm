@@ -17,5 +17,3 @@ bb0:
 	call void @assert(%b)
 	ret 0
 }
-
-

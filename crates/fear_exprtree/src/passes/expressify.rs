@@ -139,6 +139,7 @@ fn should_inline(
             | ExprKind::Load(_, _)
             | ExprKind::Store(_, _, _)
             | ExprKind::Call(_, _)
+            | ExprKind::CallIndirect(_, _, _)
     )
 }
 
@@ -171,6 +172,11 @@ fn expand_expr(
     let kind = match expr.kind {
         ExprKind::Const(_) | ExprKind::FConst(_) | ExprKind::GlobalAddr(_) => expr.kind,
 
+        ExprKind::Alloca(_)
+        | ExprKind::NAlloca(_, _)
+        | ExprKind::Call(_, _)
+        | ExprKind::CallIndirect(_, _, _) => expr.kind,
+
         ExprKind::Var(v) => {
             if should_inline(func, v, uses, params) {
                 *changed = true;
@@ -198,10 +204,6 @@ fn expand_expr(
             let e = expand_expr(func, *e, cache, uses, params, changed);
             ExprKind::Select(Box::new(c), Box::new(t), Box::new(e))
         }
-
-        ExprKind::Alloca(ty) => ExprKind::Alloca(ty),
-        ExprKind::NAlloca(ty, cnt) => ExprKind::NAlloca(ty, cnt),
-        ExprKind::Call(func, params) => ExprKind::Call(func, params),
 
         ExprKind::Cast(kind, a) => {
             let a = expand_expr(func, *a, cache, uses, params, changed);

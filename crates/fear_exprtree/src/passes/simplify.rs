@@ -16,7 +16,8 @@ pub fn simplify_expr(expr: Expr, changed: &mut bool) -> Expr {
         | ExprKind::Var(_)
         | ExprKind::Alloca(_)
         | ExprKind::NAlloca(_, _)
-        | ExprKind::Undef | ExprKind::GlobalAddr(_)=> expr.kind,
+        | ExprKind::Undef
+        | ExprKind::GlobalAddr(_) => expr.kind,
 
         ExprKind::Neg(a) => {
             let a = simplify_expr(*a, changed);
@@ -58,6 +59,14 @@ pub fn simplify_expr(expr: Expr, changed: &mut bool) -> Expr {
                 .map(|expr| simplify_expr(expr.clone(), changed))
                 .collect();
             ExprKind::Call(func, simplified)
+        }
+
+        ExprKind::CallIndirect(sig, cc, params) => {
+            let folded: Vec<Expr> = params
+                .iter()
+                .map(|expr| simplify_expr(expr.clone(), changed))
+                .collect();
+            ExprKind::CallIndirect(sig, cc, folded)
         }
 
         // (x * y) + (x2 * z) if x == x2  =>  x * (y + z)

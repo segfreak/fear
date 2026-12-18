@@ -127,11 +127,25 @@ impl FearCodegen {
             ExprKind::GlobalAddr(glob) => dst.make_global_addr(block, *glob),
 
             ExprKind::Call(func, params) => {
-                let params = params
+                let params: Vec<_> = params
                     .iter()
                     .map(|expr| self.raise_expr(expr, dst, block))
                     .collect();
-                dst.make_call(block, ty, *func, params)
+
+                dst.make_call(block, ty, *func, &params)
+            }
+
+            ExprKind::CallIndirect(sig, cc, args) => {
+                let params: Vec<_> = args
+                    .iter()
+                    .map(|expr| self.raise_expr(expr, dst, block))
+                    .collect();
+
+                let (&ptr, ops) = params
+                    .split_first()
+                    .expect("CallIndirect requires at least a function pointer");
+
+                dst.make_indirect_call(block, sig.clone(), *cc, ptr, ops)
             }
 
             ExprKind::Alloca(ty) => dst.make_alloca(block, *ty),

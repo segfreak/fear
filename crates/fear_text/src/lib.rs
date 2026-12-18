@@ -1,6 +1,6 @@
 use fear::prelude::*;
 use std::{
-    collections::{hash_map::Entry, HashMap, HashSet},
+    collections::{HashMap, HashSet, hash_map::Entry},
     fmt::{self, Write as _},
     fs::File,
     io::{self, BufReader, BufWriter, Read, Write},
@@ -106,6 +106,14 @@ struct Names {
 fn vlist(vs: &[ValueId]) -> String {
     vs.iter()
         .map(|v| format!("%{v}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn vlist_typed(ts: &[Type], vs: &[ValueId]) -> String {
+    ts.iter()
+        .zip(vs)
+        .map(|(t, v)| format!("{} %{v}", t))
         .collect::<Vec<_>>()
         .join(", ")
 }
@@ -216,6 +224,26 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
                 .cloned()
                 .unwrap_or_else(|| format!("@\"#{id}\""));
             w!(o, "call {res_ty} {name}({})", vlist(ops));
+        }
+        CallIndirect(sig, cc) => {
+            if *cc == CallingConvention::default() {
+                w!(
+                    o,
+                    "indcall %{} {} ({})",
+                    inst.operands[0],
+                    sig.returns,
+                    vlist_typed(&sig.params, &inst.operands[1..]),
+                )
+            } else {
+                w!(
+                    o,
+                    "indcall {} %{} {} ({})",
+                    cc,
+                    inst.operands[0],
+                    sig.returns,
+                    vlist_typed(&sig.params, &inst.operands[1..]),
+                )
+            }
         }
         Cast(k) => w!(o, "cast {} {k} {res_ty}", vlist(ops)),
         Select => w!(o, "select {res_ty} {}", vlist(ops)),
@@ -1512,7 +1540,43 @@ fn parse_inst(
                 return c.err(format!("unknown function `@{name}`"));
             };
             let args = ctx.fn_args(module, def, blk, f, c)?;
-            def.make_call(blk, ty, f, args)
+            def.make_call(blk, ty, f, &args)
+        }
+        "indcall" => {
+            let cc = match c.peek_word() {
+                Some(w) if w.parse::<CallingConvention>().is_ok() => c.val("calling convention")?,
+                _ => CallingConvention::default(),
+            };
+
+            let callee = ctx.value_of(def, blk, c, Type::Pointer)?;
+
+            let ret: Type = c.val("return type")?;
+
+            c.expect('(')?;
+
+            let mut params = Vec::new();
+            let mut args = Vec::new();
+
+            if !c.eat(')') {
+                loop {
+                    let ty: Type = c.val("argument type")?;
+                    let arg = ctx.value_of(def, blk, c, ty)?;
+
+                    params.push(ty);
+                    args.push(arg);
+
+                    if c.eat(',') {
+                        continue;
+                    }
+
+                    c.expect(')')?;
+                    break;
+                }
+            }
+
+            let sig = FunctionSignature::new(params, ret);
+
+            def.make_indirect_call(blk, sig, cc, callee, &args)
         }
         "br" => {
             let (t, args) = ctx.target(def, blk, c)?;

@@ -282,9 +282,24 @@ impl FunctionDef {
         block: BlockId,
         ty: Type,
         func: FuncId,
-        operands: Vec<ValueId>,
+        operands: &[ValueId],
     ) -> ValueId {
-        self.append_inst(block, InstKind::Call(func), ty, operands)
+        self.append_inst(block, InstKind::Call(func), ty, operands.into())
+    }
+
+    pub fn make_indirect_call(
+        &mut self,
+        block: BlockId,
+        sig: FunctionSignature,
+        cc: CallingConvention,
+        ptr: ValueId,
+        operands: &[ValueId],
+    ) -> ValueId {
+        let mut ops = vec![];
+        ops.push(ptr);
+        ops.extend(operands);
+        let returns = sig.returns;
+        self.append_inst(block, InstKind::CallIndirect(sig, cc), returns, ops)
     }
 
     pub fn make_ret(&mut self, block: BlockId, value: Option<ValueId>) {

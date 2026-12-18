@@ -140,7 +140,7 @@ pub enum OptLevel {
     Full,
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct FunctionSignature {
     pub params: Vec<Type>,
     pub returns: Type,
@@ -197,7 +197,7 @@ impl TryFrom<&str> for Linkage {
 
 #[repr(C)]
 #[derive(
-    Debug, Clone, Copy, EnumDisplay, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize,
+    Debug, Clone, Copy, EnumDisplay, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
 )]
 pub enum CallingConvention {
     /// C ABI
@@ -212,6 +212,9 @@ pub enum CallingConvention {
     /// Microsoft ABI, see https://learn.microsoft.com/en-us/cpp/build/x64-calling-convention?view=msvc-170
     #[display("msabi")]
     MicrosoftAbi,
+
+    #[display("fast")]
+    Fast,
 }
 
 impl TryFrom<&str> for CallingConvention {
@@ -222,6 +225,7 @@ impl TryFrom<&str> for CallingConvention {
             "c" => Ok(Self::C),
             "sysv" => Ok(Self::SystemV),
             "msabi" => Ok(Self::MicrosoftAbi),
+            "fast" => Ok(Self::Fast),
             "default" => Ok(Self::default()),
             _ => Err(format!("Unknown calling convention: '{value}'")),
         }

@@ -1,0 +1,13 @@
+
+global @putchar external size 8 align 8
+
+define @main() -> i32 {
+bb0:
+    %a = globaddr @putchar
+    indcall %a void (i32 'A')
+    indcall %a void (i32 'B')
+    indcall %a void (i32 'C')
+    indcall %a void (i32 'D')
+    indcall %a void (i32 '\n')
+    ret 0
+}

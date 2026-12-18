@@ -145,6 +145,20 @@ impl FunctionDef {
                     }
                 )
             }
+            ExprKind::CallIndirect(sig, cc, args) => {
+                let params: Vec<String> = args[1..].iter().map(Self::fmt_expr).collect();
+                format!(
+                    "(indcall {:?} {} {} {})",
+                    sig,
+                    cc,
+                    Self::fmt_expr(&args[0]),
+                    if params.is_empty() {
+                        "()".to_string()
+                    } else {
+                        format!("({})", params.join(" "))
+                    }
+                )
+            }
             ExprKind::Undef => format!("({}.undef)", ty),
             ExprKind::Select(c, t, e) => format!(
                 "(select.{} {} {} {})",

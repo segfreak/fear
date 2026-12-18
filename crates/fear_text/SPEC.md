@@ -525,7 +525,14 @@ globaddr_inst =
     "globaddr", symbol ;
 
 call_instruction =
+      direct_call_inst
+    | indirect_call_inst ;
+
+direct_call_inst =
     "call", type, symbol, "(", [ operand_list ], ")" ;
+
+indirect_call_inst =
+    "indcall", [ calling_convention ], operand, type, "(", [ typed_operand_list ], ")" ;
 
 br_inst =
     "br", branch_target ;
@@ -543,6 +550,10 @@ branch_target =
 operand_list =
     operand,
     { ",", operand } ;
+
+typed_operand_list =
+    typed_operand,
+    { ",", typed_operand } ;
 
 linkage =
     "external" | "internal" | "weak" | "default" ;
@@ -566,7 +577,7 @@ cast_kind =
     | "itop" | "ptoi" ;
 
 type =
-    int_type | float_type | "void" ;
+    int_type | float_type | "ptr | "void" ;
 
 int_type =
     "i1" | "i8" | "i16" | "i32" | "i64" ;
@@ -586,19 +597,17 @@ block_identifier =
 
 operand =
       value_identifier
-    | inline_constant ;
+    | contextual_constant ;
 
-inline_constant =
-    [ type ],
+typed_operand =
+    type, constant_literal ;
+
+contextual_constant =
     constant_literal ;
 
 explicit_operand =
       value_identifier
-    | typed_constant ;
-
-typed_constant =
-    [ type ],
-    constant_literal ;
+    | typed_operand ;
 
 constant_literal =
       integer_literal
@@ -1666,6 +1675,66 @@ The function signature, argument types, return type and calling convention MUST 
 
 Variadic call semantics, where supported by the IR, are defined by the function signature and call implementation.
 
+### Indirect Call
+
+An indirect call invokes a function through an SSA value containing its address rather than through a module-level function symbol.
+
+Syntax:
+
+```text
+%result = indcall [CALLING_CONVENTION] %callee RETURN_TYPE (TYPED_ARGUMENTS)
+```
+
+General syntax:
+
+```text
+indcall [CALLING_CONVENTION] %CALLEE RETURN_TYPE (TYPED_ARGUMENTS)
+```
+
+The calling convention is optional.
+
+The callee is an SSA value and MUST have pointer type (`ptr`).
+
+Unlike a direct `call`, an indirect call does not name a function symbol. Its function signature is written at the call site:
+
+- The optional calling convention specifies the calling convention used for the call.
+- The callee is an SSA value containing the function address.
+- Each argument is written as an explicit type followed by an operand.
+- The return type follows `->`.
+- An empty argument list is valid.
+- The return type may be `void`.
+
+The calling convention MUST be a valid value accepted by the FEAR calling convention parser.
+
+Examples:
+
+```text
+%0 = indcall %fn i32 ()
+
+%1 = indcall %fn i64 (i32 %a, i64 %b)
+
+%2 = indcall %fn void (i32 42, i64 %b)
+
+%3 = indcall fast %fn i32 (i32 %a)
+```
+
+An indirect call returning `void` MUST NOT have a result assignment:
+
+```text
+indcall %fn void (ptr %message)
+```
+
+A non-default calling convention MUST be specified explicitly:
+
+```text
+%0 = indcall fast %fn i32 (i32 %arg)
+```
+
+The callee value MUST be a valid function pointer for the supplied signature and calling convention. The argument count and argument types MUST match that signature, and the call result MUST have the specified return type.
+
+These constraints SHOULD be checked by the IR verifier.
+
+The textual signature describes the call site's expected function type; it does not declare a module-level function symbol.
 
 ### 9.12. Type Cast
 
@@ -1861,15 +1930,26 @@ The resulting integer representation is defined by the target data model.
 %result = select TYPE %condition, %true_value, %false_value
 ```
 
+Selects one of two values based on a boolean condition.
+
+The operands MUST satisfy the following type constraints:
+
+- `%condition` MUST have type `i1`.
+- `%true_value` MUST have type `TYPE`.
+- `%false_value` MUST have type `TYPE`.
+- The result MUST have type `TYPE`.
+
+If `%condition` is `true`, the instruction produces `%true_value`. Otherwise, it produces `%false_value`.
+
+The `TYPE` operand specifies the type of the selected values and the result. It does not specify the type of the condition, which is always `i1`.
+
 Example:
 
 ```text
-%0 = select i32 %1, %2, %3
+%0 = select i32 %condition, %a, %b
 ```
 
-Selects one of two values based on the condition.
-
-The condition and selected values MUST satisfy the type constraints of the operation.
+In this example, `%condition` has type `i1`, while `%a`, `%b`, and `%0` have type `i32`.
 
 ## 9.14. Global Address
 
@@ -2888,6 +2968,7 @@ This table summarizes the instruction spellings emitted by the current printer.
 | `ptroffset` | Yes | No | No |
 | `elementptr` | Yes | Yes | No |
 | `call` | Depends on return type | Yes | No |
+| `indcall` | Depends on return type | Yes | No |
 | `cast` | Yes | Yes | No |
 | `select` | Yes | Yes | No |
 | `globaddr` | Yes | No | No |

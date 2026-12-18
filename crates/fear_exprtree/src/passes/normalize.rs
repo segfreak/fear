@@ -17,7 +17,8 @@ fn normalize_expr(expr: Expr, changed: &mut bool) -> Expr {
         | ExprKind::Const(_)
         | ExprKind::FConst(_)
         | ExprKind::Alloca(_)
-        | ExprKind::NAlloca(_, _)| ExprKind::GlobalAddr(_) => expr.kind,
+        | ExprKind::NAlloca(_, _)
+        | ExprKind::GlobalAddr(_) => expr.kind,
 
         ExprKind::Neg(a) => {
             let a = normalize_expr(*a, changed);
@@ -49,6 +50,14 @@ fn normalize_expr(expr: Expr, changed: &mut bool) -> Expr {
                 .map(|expr| normalize_expr(expr.clone(), changed))
                 .collect();
             ExprKind::Call(func, normalized)
+        }
+
+        ExprKind::CallIndirect(sig, cc, params) => {
+            let folded: Vec<Expr> = params
+                .iter()
+                .map(|expr| normalize_expr(expr.clone(), changed))
+                .collect();
+            ExprKind::CallIndirect(sig, cc, folded)
         }
 
         ExprKind::Load(volatile, ptr) => {

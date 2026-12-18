@@ -138,6 +138,10 @@ pub enum InstKind {
 
     /// call {func} ({args..})
     Call(FuncId),
+
+    // indcall {ptr}, ({args..}) -> {result}
+    CallIndirect(FunctionSignature, CallingConvention),
+
     /// cast {kind} {value}
     Cast(CastKind),
     /// j {block}
@@ -162,7 +166,7 @@ pub enum InstKind {
 impl InstKind {
     pub fn optional_result(&self) -> bool {
         // call has optional result, but store doesnt have a result
-        matches!(self, Self::Call(_) | Self::Store { .. })
+        matches!(self, Self::Call(_) | Self::CallIndirect(_, _) | Self::Store { .. })
     }
 
     pub fn operand_count(&self) -> usize {
@@ -205,7 +209,7 @@ impl InstKind {
             Select => 3,
 
             // context depended
-            Call(_) | Jump(_) | JumpIf { .. } => usize::MAX,
+            Call(_) | CallIndirect(_, _) | Jump(_) | JumpIf { .. } => usize::MAX,
         }
     }
 
@@ -251,6 +255,8 @@ impl InstKind {
             Self::Div { .. } | Self::Rem { .. } => 120,
 
             Self::Call(_) => 200,
+            Self::CallIndirect(_, _) => 220,
+
         }
     }
 
@@ -263,7 +269,7 @@ impl InstKind {
     }
 
     pub fn is_call(&self) -> bool {
-        matches!(self, Self::Call(_))
+        matches!(self, Self::Call(_) | Self::CallIndirect(_, _))
     }
 
     pub fn has_side_effects(&self) -> bool {
@@ -1952,7 +1958,7 @@ pub mod tests {
     fn test_call() {
         let (mut func, block, lhs, rhs) = setup();
 
-        let result = func.make_call(block, Type::Int64, 7, vec![lhs, rhs]);
+        let result = func.make_call(block, Type::Int64, 7, &[lhs, rhs]);
 
         assert_value(&func, result, InstKind::Call(7), Type::Int64, &[lhs, rhs]);
     }

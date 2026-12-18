@@ -80,6 +80,8 @@ pub enum ExprKind {
     ),
 
     Call(/* using fear modules */ FuncId, Vec<Expr>),
+    CallIndirect(/* using fear modules */ FunctionSignature, CallingConvention, Vec<Expr>),
+
 
     Undef,
     Select(
@@ -143,6 +145,7 @@ impl ExprKind {
             }
 
             Self::Call(_, args) => args.clone(),
+            Self::CallIndirect(_, _, args) => args.clone(),
 
             Self::Alloca(_) => vec![],
             Self::NAlloca(_, _) => vec![],
@@ -199,6 +202,7 @@ impl ExprKind {
             }
 
             Self::Call(_, args) => args.iter_mut().collect(),
+            Self::CallIndirect(_, _, args) => args.iter_mut().collect(),
 
             Self::Alloca(_) => vec![],
             Self::NAlloca(_, _) => vec![],
@@ -222,7 +226,7 @@ impl ExprKind {
     }
 
     pub fn is_call(&self) -> bool {
-        matches!(self, Self::Call(_, _))
+        matches!(self, Self::Call(_, _) | Self::CallIndirect(_, _, _))
     }
 
     pub fn is_memory(&self) -> bool {
@@ -300,6 +304,7 @@ impl ExprKind {
             Self::Load(_, _) | Self::Store(_, _, _) => 5,
 
             Self::Call(_, _) => 50,
+            Self::CallIndirect(_, _, _) => 70,
 
             Self::Select(c, t, e) => 2 + c.get_cost() + t.get_cost() + e.get_cost(),
         }

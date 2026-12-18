@@ -68,6 +68,14 @@ pub fn canonicalize_expr(expr: Expr, changed: &mut bool) -> Expr {
             ExprKind::Call(func, folded)
         }
 
+        ExprKind::CallIndirect(sig, cc, params) => {
+            let folded: Vec<Expr> = params
+                .iter()
+                .map(|expr| canonicalize_expr(expr.clone(), changed))
+                .collect();
+            ExprKind::CallIndirect(sig, cc, folded)
+        }
+
         ExprKind::Add(a, b) => {
             let a = canonicalize_expr(*a, changed);
             let b = canonicalize_expr(*b, changed);

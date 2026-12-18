@@ -303,6 +303,17 @@ impl Module {
                     }
                 }
 
+                InstKind::CallIndirect(_, _) => {
+                    let actual = f.get_type_of(inst.operands[0]);
+                    let expected = Type::Pointer;
+                    if expected != actual {
+                        return Err(VerifyError::TypeMismatch {
+                            expected,
+                            got: actual,
+                        });
+                    }
+                }
+
                 InstKind::Call(fid) => {
                     let func = self
                         .get_function(fid)
@@ -316,7 +327,10 @@ impl Module {
                     };
 
                     if expected != actual {
-                        return Err(VerifyError::TypeMismatch { expected, got: actual });
+                        return Err(VerifyError::TypeMismatch {
+                            expected,
+                            got: actual,
+                        });
                     }
 
                     let expected = func.signature.params.len();

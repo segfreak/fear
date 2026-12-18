@@ -16,7 +16,8 @@ pub fn fold_expr(expr: Expr, changed: &mut bool) -> Expr {
         | ExprKind::Const(_)
         | ExprKind::FConst(_)
         | ExprKind::Alloca(_)
-        | ExprKind::NAlloca(_, _)| ExprKind::GlobalAddr(_) => expr.kind,
+        | ExprKind::NAlloca(_, _)
+        | ExprKind::GlobalAddr(_) => expr.kind,
 
         ExprKind::Neg(a) => {
             let a = fold_expr(*a, changed);
@@ -66,6 +67,14 @@ pub fn fold_expr(expr: Expr, changed: &mut bool) -> Expr {
                 .map(|expr| fold_expr(expr.clone(), changed))
                 .collect();
             ExprKind::Call(func, folded)
+        }
+
+        ExprKind::CallIndirect(sig, cc, params) => {
+            let folded: Vec<Expr> = params
+                .iter()
+                .map(|expr| fold_expr(expr.clone(), changed))
+                .collect();
+            ExprKind::CallIndirect(sig, cc, folded)
         }
 
         ExprKind::Add(a, b) => {

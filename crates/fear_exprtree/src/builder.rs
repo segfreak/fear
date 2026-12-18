@@ -42,6 +42,16 @@ impl FunctionDef {
         )
     }
 
+    pub fn make_indirect_call(&mut self, block: BlockId, sig: FunctionSignature, cc: CallingConvention, params: Vec<Expr>) -> Expr {
+        self.append_expr(
+            block,
+            Expr {
+                ty: sig.returns,
+                kind: ExprKind::CallIndirect(sig, cc, params),
+            },
+        )
+    }
+
     pub fn make_iconst(&mut self, block: BlockId, ty: Type, value: i64) -> Expr {
         self.append_expr(
             block,

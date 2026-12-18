@@ -10,6 +10,15 @@ impl FunctionDef {
             .join(", ")
     }
 
+    fn fmt_typed_args(types: &[Type], args: &[ValueId]) -> String {
+        types
+            .iter()
+            .zip(args)
+            .map(|(t, v)| format!("{} %{}", t, v))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
     fn fmt_inst(&self, module: &Module, inst: &Inst) -> String {
         let ty = inst
             .result
@@ -99,6 +108,21 @@ impl FunctionDef {
             InstKind::Call(fid) => {
                 let name = &module.get_function(*fid).unwrap().name;
                 format!("call {}({})", name, Self::fmt_args(&inst.operands))
+            }
+
+            InstKind::CallIndirect(sig, cc) => {
+                let (ptr, args) = inst
+                    .operands
+                    .split_first()
+                    .expect("CallIndirect requires at least a function pointer");
+
+                format!(
+                    "indcall %{} {} ({}) -> {}",
+                    ptr,
+                    cc,
+                    Self::fmt_typed_args(&sig.params, args),
+                    sig.returns
+                )
             }
 
             InstKind::Cast(k) => format!("cast.{} %{}", k, inst.operands[0]),
@@ -391,9 +415,7 @@ impl Module {
             };
 
             s.push_str(&format!("  subgraph cluster_f{} {{\n", fid));
-            s.push_str(&format!(
-                "    label=\"{}\";\n", func.name
-            ));
+            s.push_str(&format!("    label=\"{}\";\n", func.name));
             s.push_str("    style=rounded;\n\n");
 
             for (bid, block) in def.get_blocks() {
@@ -527,12 +549,7 @@ impl Module {
             };
 
             writeln!(s, "  subgraph cluster_f{fid} {{").unwrap();
-            writeln!(
-                s,
-                "    label=\"{}\";",
-                func.name
-            )
-            .unwrap();
+            writeln!(s, "    label=\"{}\";", func.name).unwrap();
             s.push_str("    style=rounded;\n\n");
 
             def.write_dfg_body(self, &format!("f{fid}_"), &mut s);
@@ -544,4 +561,3 @@ impl Module {
         s
     }
 }
-
