@@ -1,0 +1,13 @@
+declare @printf(ptr) -> i32
+
+global @.fmt internal size 32 align 32 = cstring "Hello, %s!\n"
+global @.world internal size 32 align 32 = cstring "World"
+
+define @main() -> i32 {
+bb0:
+    %p = funcaddr @printf
+    %fmt = globaddr @.fmt
+    %world = globaddr @.world
+    indcall %p void (ptr %fmt, ptr %world) 
+    ret 0
+}
