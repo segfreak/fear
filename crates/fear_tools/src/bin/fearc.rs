@@ -67,6 +67,13 @@ struct Cli {
     #[arg(long = "opt", value_enum, value_name = "LEVEL", default_value_t = OptLevel::None)]
     opt_level: OptLevel,
 
+    /// Foreign backend optimization level.
+    ///
+    /// Controls optimization passes applied after lowering to foreign backend
+    /// representations rather than on the primary IR.
+    #[arg(long = "backend-opt", value_enum, value_name = "LEVEL", default_value_t = OptLevel::None)]
+    backend_opt_level: OptLevel,
+
     /// Enable high-level Expression Tree optimizations.
     ///
     /// Lifts function bodies into Expression Trees, runs cost-guided rewrite
@@ -110,14 +117,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let triple = cli.triple.unwrap_or_else(Triple::host);
     let level = cli.opt_level;
 
-    let config = aot::CompilerConfig::new(
-        output_type,
-        triple.clone(),
-        cli.opt_level,
-        cli.pic,
-        cli.host_cpu,
-    );
-
     let mut module = read_module(&cli.input)?;
     optimize_module(
         &mut module,
@@ -125,6 +124,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         level,
         cli.exprtree,
         cli.exprtree_max_passes,
+    );
+
+    let config = aot::CompilerConfig::new(
+        output_type,
+        triple.clone(),
+        cli.backend_opt_level,
+        cli.pic,
+        cli.host_cpu,
     );
 
     let writer: Box<dyn std::io::Write> = match cli.output {

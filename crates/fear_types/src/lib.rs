@@ -359,17 +359,17 @@ pub enum CastKind {
     Bitcast,
 
     /// Signed integer to float-point
-    #[display("stof")]
+    #[display("sitofp")]
     SIToFP,
     /// Unsigned integer to float-point
-    #[display("utof")]
+    #[display("uitofp")]
     UIToFP,
 
     /// Float-point to signed integer
-    #[display("ftos")]
+    #[display("fptosi")]
     FPToSI,
     /// Float-point to unsigned integer
-    #[display("ftou")]
+    #[display("fptoui")]
     FPToUI,
 
     /// promotes float precision, for example: Float32 -> Float64
@@ -379,9 +379,9 @@ pub enum CastKind {
     #[display("ftrunc")]
     FTrunc,
 
-    #[display("itop")]
+    #[display("inttoptr")]
     IntToPtr,
-    #[display("ptoi")]
+    #[display("ptrtoint")]
     PtrToInt,
 }
 
@@ -394,14 +394,14 @@ impl TryFrom<&str> for CastKind {
             "sext" => Ok(Self::Sext),
             "trunc" => Ok(Self::Trunc),
             "bitcast" => Ok(Self::Bitcast),
-            "stof" => Ok(Self::SIToFP),
-            "utof" => Ok(Self::UIToFP),
-            "ftos" => Ok(Self::FPToSI),
-            "ftou" => Ok(Self::FPToUI),
+            "sitofp" => Ok(Self::SIToFP),
+            "uitofp" => Ok(Self::UIToFP),
+            "fptosi" => Ok(Self::FPToSI),
+            "fptoui" => Ok(Self::FPToUI),
             "fpromote" => Ok(Self::FPromote),
             "ftrunc" => Ok(Self::FTrunc),
-            "itop" => Ok(Self::IntToPtr),
-            "ptoi" => Ok(Self::PtrToInt),
+            "inttoptr" => Ok(Self::IntToPtr),
+            "ptrtoint" => Ok(Self::PtrToInt),
             _ => Err(format!("Unknown cast kind: '{value}'")),
         }
     }

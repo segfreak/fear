@@ -1,8 +1,8 @@
-declare @randbool() -> i1
+declare @rbit() -> i1
 declare @time(ptr) -> i64
 declare @srand(i32) -> void
 declare @putd(i32) -> void
-
+declare @putchar(i32) -> void
 
 define @tinfer() -> i8 {
 bb0:
@@ -24,11 +24,11 @@ bb0(%0: i64):
 
 define @foo() -> i32 {
 bb0:
-    %np = cast i64 0 itop ptr
+    %np = cast i64 0 inttoptr ptr
     %tm = call i64 @time(%np)
     %tm32 = cast %tm trunc i32
     call void @srand(%tm32)
-    %c = call i1 @randbool()
+    %c = call i1 @rbit()
     condbr %c, bb1, bb2
 bb1:
     %x = iconst i32 42
@@ -41,12 +41,38 @@ bb2:
 
 define @bar() -> i32 {
 bb0:
-    %e = cmp eq i32 2, i32 4 
+    %e = cmp eq i32 2, i32 4
     %v = select i32 %e, 42, 67
     ret %v
 }
 
 define @main() -> i32 {
 bb0:
+    %nl = iconst i32 10
+
+    %r1 = call i8 @tinfer()
+    %r1_32 = cast %r1 zext i32
+    call void @putd(%r1_32)
+    call void @putchar(%nl)
+
+    %r2 = call i8 @inlcon()
+    %r2_32 = cast %r2 zext i32
+    call void @putd(%r2_32)
+    call void @putchar(%nl)
+
+    %arg = iconst i64 5
+    %r3 = call i64 @bax(%arg)
+    %r3_32 = cast %r3 trunc i32
+    call void @putd(%r3_32)
+    call void @putchar(%nl)
+
+    %r4 = call i32 @foo()
+    call void @putd(%r4)
+    call void @putchar(%nl)
+
+    %r5 = call i32 @bar()
+    call void @putd(%r5)
+    call void @putchar(%nl)
+
     ret 0
 }

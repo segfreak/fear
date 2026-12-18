@@ -101,7 +101,7 @@ impl PassManager {
 
             let changed = fnhash!() != before_hash;
             if changed {
-                log::debug!("pipeline: performed {:?} passes", run);
+                log::debug!("performed {:?} passes", run);
             }
 
             if !changed {
@@ -140,15 +140,15 @@ impl PassManager {
             let func_name = &m.functions[&func_id].name;
 
             log::debug!(
-                "optimiser has performed {} passes for the function {}: {:?}",
+                "{} passes for {}: {:?}",
                 pass_result.passes.len(),
                 func_name,
                 pass_result.passes
             );
 
-            if pass_result.changed {
-                log::trace!("after passes:\n{}", m.dump_function(func_id));
-            }
+            // if pass_result.changed {
+            //     log::trace!("after passes:\n{}", m.dump_function(func_id));
+            // }
 
             tmp.insert(func_id, pass_result);
         }

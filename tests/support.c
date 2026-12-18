@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <stdbool.h>
+#include <time.h>
 
 void putd(int32_t i) {
     printf("%d", i);
@@ -25,6 +26,18 @@ void putlf(double f) {
     printf("%lf", f);
 }
 
-bool randbool() {
+unsigned int rgenseed() {
+    return (unsigned int)time(NULL);
+}
+
+void rseed(unsigned int seed) {
+    srand(seed);
+}
+
+void rinit() {
+    rseed(rgenseed());
+}
+
+bool rbit() {
     return rand() > (RAND_MAX / 2);
 }

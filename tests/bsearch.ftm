@@ -1,5 +1,8 @@
 module "bsearch"
 
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
 define @bsearch(ptr, i64, i64) -> i64 {
 bb0(%0: ptr, %1: i64, %2: i64):
   %3 = iconst i64 0
@@ -93,9 +96,22 @@ bb0:
   %21 = elementptr i64 %1, %c9
   store %21, %11
 
-  %22 = iconst i64 7
-  %23 = call i64 @bsearch(%1, %0, %22)
+  %nl = iconst i32 10
 
-  %24 = iconst i32 0
-  ret %24
+  ; Поиск существующего элемента (7 -> индекс 3)
+  %key_found = iconst i64 7
+  %idx_found = call i64 @bsearch(%1, %0, %key_found)
+  %idx_found32 = cast %idx_found trunc i32
+  call void @putd(%idx_found32)
+  call void @putchar(%nl)
+
+  ; Поиск отсутствующего элемента (100 -> -1)
+  %key_miss = iconst i64 100
+  %idx_miss = call i64 @bsearch(%1, %0, %key_miss)
+  %idx_miss32 = cast %idx_miss trunc i32
+  call void @putd(%idx_miss32)
+  call void @putchar(%nl)
+
+  %ret = iconst i32 0
+  ret %ret
 }

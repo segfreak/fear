@@ -1,14 +1,36 @@
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
 
-define @test(i64) -> i32 {
-bb0(%iv: i64):
+define @test(i32) -> i32 {
+bb0(%cond: i32):
     %a_slot = alloca i32
-    %a_v = cast %iv trunc i32
-    store %a_slot, %a_v
-    %v = load i32 %a_slot
-    ret %v
+    store %a_slot, i32 10
+    %is_zero = cmp eq %cond, 0
+    condbr %is_zero, bb1, bb2
+
+bb1:
+    store %a_slot, i32 42
+    br bb3
+
+bb2:
+    %cur = load i32 %a_slot
+    %inc = add i32 %cur, 5
+    store %a_slot, %inc
+    br bb3
+
+bb3:
+    %res = load i32 %a_slot
+    ret %res
 }
 
 define @main() -> i32 {
 bb0:
+    %x = call i32 @test(0)
+    call void @putd(%x)
+    call void @putchar(i32 '\n')
+
+    %y = call i32 @test(1)
+    call void @putd(%y)
+    call void @putchar(i32 '\n')
     ret 0
 }

@@ -927,8 +927,6 @@ impl FunctionDef {
     }
 
     pub fn remove_inst(&mut self, inst_id: InstId) {
-        log::trace!("removing inst {}", inst_id);
-
         if let Some(inst) = self.insts.remove(&inst_id) {
             if let Some(res) = inst.result {
                 self.values.remove(&res);

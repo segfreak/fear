@@ -1,5 +1,8 @@
 module "memory"
 
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
 define @dot_product(ptr, ptr, i64) -> i64 {
 bb0(%0: ptr, %1: ptr, %2: i64):
   %3 = iconst i64 0
@@ -74,6 +77,10 @@ bb0:
   store %22, %21
 
   %23 = call i64 @dot_product(%1, %2, %0)
+  %23_32 = cast %23 trunc i32
+  %nl = iconst i32 10
+  call void @putd(%23_32)
+  call void @putchar(%nl)
 
   %24 = iconst i32 0
   ret %24

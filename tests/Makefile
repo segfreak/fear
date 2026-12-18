@@ -3,7 +3,7 @@ DOT  			?= dot
 CC 				?= cc
 CFLAGS 			?= -O2 -fPIC -Wall -Wextra -Werror
 OBJDUMP			?= objdump
-FEARC 			?= RUST_LOG=debug cargo run --quiet --bin fearc --
+FEARC 			?= RUST_LOG=fear=trace cargo run --quiet --bin fearc --
 FEARC_FLAGS 	?= --pic --opt full --host-cpu
 FEAROPT 		?= cargo run --quiet --bin fear-opt --
 FEAROPT_FLAGS 	?= --opt default --enable-exprtree --exprtree-max-passes 128
@@ -21,7 +21,32 @@ DFG_GRAPHS 		:= $(SOURCES:.ftm=.dfg.png)
 GRAPHS 			:= $(CFG_GRAPHS) $(DFG_GRAPHS)
 OPT_GRAPHS 		:= $(OPT_CFG_GRAPHS) $(OPT_DFG_GRAPHS)
 
-.PHONY: all graph optgraph disasm run test clean
+.PHONY: test all graph optgraph disasm run test clean
+
+test: $(TARGETS)
+	@set -e; \
+	tmp=$$(mktemp); \
+	trap 'rm -f "$$tmp"' EXIT; \
+	for target in $(TARGETS); do \
+		expected="expected/$${target%.x}.stdout"; \
+		printf '  %-8s %-24s ..' 'TEST' "$$target"; \
+		if [ ! -f "$$expected" ]; then \
+			printf ' MISSING: %s\n' "$$expected"; \
+			continue; \
+		fi; \
+		if ! ./"$$target" > "$$tmp"; then \
+			status=$$?; \
+			printf ' CRASHED: %d\n' "$$status"; \
+			exit $$status; \
+		fi; \
+		if diff -u "$$expected" "$$tmp" > /dev/null; then \
+			printf ' OK\n'; \
+		else \
+			printf ' FAILED\n'; \
+			diff -u "$$expected" "$$tmp" || true; \
+			exit 1; \
+		fi; \
+	done
 
 all: $(BMODULES) $(GRAPHS) $(OPT_GRAPHS) $(OBJECTS) $(TARGETS) $(DISASMS)
 graph: $(GRAPHS)
@@ -74,32 +99,6 @@ run: $(TARGETS)
 			exit $$status; \
 		fi; \
 	done
-
-test: $(TARGETS)
-	@set -e; \
-	tmp=$$(mktemp); \
-	trap 'rm -f "$$tmp"' EXIT; \
-	for target in $(TARGETS); do \
-		expected="expected/$${target%.x}.stdout"; \
-		printf '  %-8s %-24s ..' 'TEST' "$$target"; \
-		if [ ! -f "$$expected" ]; then \
-			printf ' MISSING: %s\n' "$$expected"; \
-			continue; \
-		fi; \
-		if ! ./"$$target" > "$$tmp"; then \
-			status=$$?; \
-			printf ' CRASHED: %d\n' "$$status"; \
-			exit $$status; \
-		fi; \
-		if diff -u "$$expected" "$$tmp" > /dev/null; then \
-			printf ' OK\n'; \
-		else \
-			printf ' FAILED\n'; \
-			diff -u "$$expected" "$$tmp" || true; \
-			exit 1; \
-		fi; \
-	done
-
 
 clean:
 	@rm -f *.o *.png *.dot *.fbm *.x *.dis

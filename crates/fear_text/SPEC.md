@@ -572,12 +572,12 @@ float_cmp =
 
 cast_kind =
       "zext" | "sext" | "trunc" | "bitcast"
-    | "stof" | "utof" | "ftos" | "ftou"
+    | "sitofp" | "uitofp" | "fptosi" | "fptoui"
     | "fpromote" | "ftrunc"
-    | "itop" | "ptoi" ;
+    | "inttoptr" | "ptrtoint" ;
 
 type =
-    int_type | float_type | "ptr | "void" ;
+    int_type | float_type | "ptr" | "void" ;
 
 int_type =
     "i1" | "i8" | "i16" | "i32" | "i64" ;
@@ -1760,14 +1760,14 @@ The following cast kinds are supported:
 | `sext` | Integer | Wider integer | Sign extension |
 | `trunc` | Integer | Narrower integer | Integer truncation |
 | `bitcast` | Supported scalar type | Same-size supported scalar type | Bit reinterpretation |
-| `stof` | Integer | Floating-point | Signed integer to floating-point |
-| `utof` | Integer | Floating-point | Unsigned integer to floating-point |
-| `ftos` | Floating-point | Integer | Floating-point to signed integer |
-| `ftou` | Floating-point | Integer | Floating-point to unsigned integer |
+| `sitofp` | Integer | Floating-point | Signed integer to floating-point |
+| `uitofp` | Integer | Floating-point | Unsigned integer to floating-point |
+| `fptosi` | Floating-point | Integer | Floating-point to signed integer |
+| `fptoui` | Floating-point | Integer | Floating-point to unsigned integer |
 | `fpromote` | Floating-point | Wider floating-point | Floating-point extension |
 | `ftrunc` | Floating-point | Narrower floating-point | Floating-point truncation |
-| `itop` | Integer | Pointer | Integer to pointer |
-| `ptoi` | Pointer | Integer | Pointer to integer |
+| `inttoptr` | Integer | Pointer | Integer to pointer |
+| `ptrtoint` | Pointer | Integer | Pointer to integer |
 
 
 #### Integer Casts
@@ -1822,24 +1822,24 @@ The set of types supported by `bitcast` is defined by the FEAR IR type system.
 
 #### Integer-to-Floating-Point Casts
 
-**`stof` — Signed Integer to Floating-Point**
+**`sitofp` — Signed Integer to Floating-Point**
 
 Converts a signed integer to a floating-point value.
 
 ```text
-%0 = cast %1 stof f64
+%0 = cast %1 sitofp f64
 ```
 
 The source MUST have an integer type and the destination MUST have a floating-point type.
 
 If the source value cannot be represented exactly, the result is rounded according to the active floating-point rounding mode.
 
-**`utof` — Unsigned Integer to Floating-Point**
+**`uitofp` — Unsigned Integer to Floating-Point**
 
 Converts an unsigned integer to a floating-point value.
 
 ```text
-%0 = cast %1 utof f64
+%0 = cast %1 uitofp f64
 ```
 
 The source MUST have an integer type and the destination MUST have a floating-point type.
@@ -1848,24 +1848,24 @@ If the source value cannot be represented exactly, the result is rounded accordi
 
 #### Floating-Point-to-Integer Casts
 
-**`ftos` — Floating-Point to Signed Integer**
+**`fptosi` — Floating-Point to Signed Integer**
 
 Converts a floating-point value to a signed integer.
 
 ```text
-%0 = cast %1 ftos i32
+%0 = cast %1 fptosi i32
 ```
 
 The conversion truncates the fractional part toward zero.
 
 The source MUST have a floating-point type and the destination MUST have an integer type.
 
-**`ftou` — Floating-Point to Unsigned Integer**
+**`fptoui` — Floating-Point to Unsigned Integer**
 
 Converts a floating-point value to an unsigned integer.
 
 ```text
-%0 = cast %1 ftou i32
+%0 = cast %1 fptoui i32
 ```
 
 The conversion truncates the fractional part toward zero.
@@ -1900,24 +1900,24 @@ If the value cannot be represented exactly, the result is rounded according to t
 
 #### Pointer Casts
 
-**`itop` — Integer to Pointer**
+**`inttoptr` — Integer to Pointer**
 
 Converts an integer value to a pointer value.
 
 ```text
-%0 = cast %1 itop ptr
+%0 = cast %1 inttoptr ptr
 ```
 
 The source MUST have an integer type and the destination MUST have a pointer type.
 
 The resulting pointer representation and validity are defined by the target data model.
 
-**`ptoi` — Pointer to Integer**
+**`ptrtoint` — Pointer to Integer**
 
 Converts a pointer value to an integer value.
 
 ```text
-%0 = cast %1 ptoi i64
+%0 = cast %1 ptrtoint i64
 ```
 
 The source MUST have a pointer type and the destination MUST have an integer type.

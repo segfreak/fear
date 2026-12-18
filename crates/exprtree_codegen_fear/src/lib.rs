@@ -116,8 +116,6 @@ impl FearCodegen {
     }
 
     fn raise_expr(&mut self, e: &Expr, dst: &mut fear::FunctionDef, block: BlockId) -> ValueId {
-        log::trace!("lowering expression: {:?}", e);
-
         let ty = e.ty;
 
         match &e.kind {
@@ -194,9 +192,6 @@ impl FearCodegen {
             }
 
             ExprKind::Square(a) => {
-                log::warn!(
-                    "bug. raising a square instruction, but this expression must be lowered from square(x) into mul(x, x)"
-                );
                 let l = self.raise_expr(a, dst, block);
                 dst.make_int_mul(block, ty, l, l)
             }
@@ -254,9 +249,6 @@ impl FearCodegen {
             }
 
             ExprKind::FSquare(a) => {
-                log::warn!(
-                    "bug. raising a float square instruction, but this expression must be lowered from fsquare(x) into fmul(x, x)"
-                );
                 let l = self.raise_expr(a, dst, block);
                 dst.make_float_mul(block, ty, l, l)
             }
