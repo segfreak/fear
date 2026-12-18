@@ -3,8 +3,8 @@ DOT  			?= dot
 CC 				?= cc
 CFLAGS 			?= -O2 -fPIC -Wall -Wextra -Werror
 OBJDUMP			?= objdump
-FEARC 			?= RUST_LOG=debug cargo run --features fear_compiler_api/llvm23-1 --quiet --bin fearc --
-FEARC_FLAGS 	?= --pic --opt full --host-cpu -b cranelift
+FEARC 			?= RUST_LOG=debug cargo run --quiet --bin fearc --
+FEARC_FLAGS 	?= --pic --opt full --host-cpu
 FEAROPT 		?= cargo run --quiet --bin fear-opt --
 FEAROPT_FLAGS 	?= --opt default --enable-exprtree --exprtree-max-passes 128
 FEARDUMP 		?= cargo run --quiet --bin fear-dump --
@@ -80,7 +80,7 @@ test: $(TARGETS)
 	tmp=$$(mktemp); \
 	trap 'rm -f "$$tmp"' EXIT; \
 	for target in $(TARGETS); do \
-		expected="$${target%.x}.stdout"; \
+		expected="expected/$${target%.x}.stdout"; \
 		printf '  %-8s %-24s ..' 'TEST' "$$target"; \
 		if [ ! -f "$$expected" ]; then \
 			printf ' MISSING: %s\n' "$$expected"; \

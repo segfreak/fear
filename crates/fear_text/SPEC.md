@@ -1967,7 +1967,50 @@ Example:
 
 The referenced global MUST be resolvable in the module or otherwise supported by the symbol resolution model.
 
-## 9.15. Unconditional Branch
+## 9.15. Function Address
+
+```text
+%result = funcaddr @function
+```
+
+Produces a pointer referring to a module-level function symbol.
+
+Example:
+
+```text
+%0 = funcaddr @add
+```
+
+The result MUST have pointer type (`ptr`).
+
+The referenced function MUST be declared or defined in the module, or otherwise supported by the symbol resolution model.
+
+The instruction does not invoke the function. It only produces its address, which MAY be used as the callee operand of an indirect call.
+
+Example:
+
+```text
+declare @add(i32, i32) -> i32
+
+define @main() -> i32 {
+bb0:
+  %0 = funcaddr @add
+  %1 = iconst i32 10
+  %2 = iconst i32 20
+  %3 = indcall %0 i32 (i32 %1, i32 %2)
+  ret %3
+}
+```
+
+The function address MUST be compatible with the target's function pointer representation.
+
+The exact representation, relocation and symbol resolution behavior are defined by the target and FEAR backend semantics.
+
+The instruction MUST NOT be used to obtain the address of a global object. Use `globaddr` for global objects.
+
+The referenced function's signature is not encoded in the resulting pointer type. Indirect calls MUST provide their expected signature explicitly.
+
+## 9.16. Unconditional Branch
 
 ```text
 br bbTARGET(%arg0, %arg1, ...)
@@ -1993,7 +2036,7 @@ The target block MUST exist.
 
 The number and types of branch arguments SHOULD match the target block parameters.
 
-## 9.16. Conditional Branch
+## 9.17. Conditional Branch
 
 ```text
 condbr %condition, bbTHEN(%then_args...), bbELSE(%else_args...)
@@ -2028,7 +2071,7 @@ bb2(%4: i32):
 }
 ```
 
-## 9.17. Return
+## 9.18. Return
 
 ### Return without a value
 
