@@ -44,6 +44,13 @@ struct Cli {
     )]
     opt_level: OptLevel,
 
+    /// Foreign backend optimization level.
+    ///
+    /// Controls optimization passes applied after lowering to foreign backend
+    /// representations rather than on the primary IR.
+    #[arg(long = "backend-opt", value_enum, value_name = "LEVEL", default_value_t = OptLevel::None)]
+    backend_opt_level: OptLevel,
+
     /// Enable high-level Expression Tree optimizations.
     ///
     /// Lifts function bodies into Expression Trees, runs cost-guided rewrite
@@ -113,13 +120,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = JitConfig::new(
         cli.backend
             .unwrap_or(Backend::new_for_jit().ok_or("no jit backend avaible")?),
-        cli.opt_level,
+        cli.backend_opt_level,
         false,
     );
     let mut session = JitSession::new(config).unwrap();
 
     for lib in cli.libs.iter() {
-        let _ = session.load_entire_library(lib);
+        session.load_entire_library(lib).expect("failed to load library");
     }
 
     session.module(&module).expect("jit error");

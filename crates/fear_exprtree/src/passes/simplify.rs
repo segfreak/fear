@@ -27,7 +27,7 @@ pub fn simplify_expr(expr: Expr, changed: &mut bool) -> Expr {
 
         ExprKind::FNeg(a) => {
             let a = simplify_expr(*a, changed);
-            ExprKind::Neg(Box::new(a))
+            ExprKind::FNeg(Box::new(a))
         }
 
         ExprKind::Select(c, t, e) => {
@@ -71,32 +71,33 @@ pub fn simplify_expr(expr: Expr, changed: &mut bool) -> Expr {
         }
 
         // (x * y) + (x2 * z) if x == x2  =>  x * (y + z)
-        ExprKind::Add(
-            deref!(Expr {
-                kind: ExprKind::Mul(x, y),
-                ..
-            }),
-            deref!(Expr {
-                kind: ExprKind::Mul(x2, z),
-                ..
-            }),
-        ) if x == x2 => {
-            *changed = true;
-            ExprKind::Mul(
-                Box::new(*x),
-                Box::new(Expr {
-                    ty: expr.ty,
-                    kind: ExprKind::Add(Box::new(*y), Box::new(*z)),
-                }),
-            )
-        }
+        // ExprKind::Add(
+        //     deref!(Expr {
+        //         kind: ExprKind::Mul(x, y),
+        //         ..
+        //     }),
+        //     deref!(Expr {
+        //         kind: ExprKind::Mul(x2, z),
+        //         ..
+        //     }),
+        // ) if x == x2 => {
+        //     *changed = true;
+        //     ExprKind::Mul(
+        //         Box::new(*x),
+        //         Box::new(Expr {
+        //             ty: expr.ty,
+        //             kind: ExprKind::Add(Box::new(*y), Box::new(*z)),
+        //         }),
+        //     )
+        // }
 
         ExprKind::Add(a, b) => {
             let a = simplify_expr(*a, changed);
             let b = simplify_expr(*b, changed);
 
             match (&a.kind, &b.kind) {
-                (_, ExprKind::BitNeg(y)) => {
+                // add(x, -y) = sub(x, y)
+                (_, ExprKind::Neg(y)) => {
                     *changed = true;
                     ExprKind::Sub(Box::new(a), Box::new(*y.clone()))
                 }
@@ -156,46 +157,42 @@ pub fn simplify_expr(expr: Expr, changed: &mut bool) -> Expr {
             let a = simplify_expr(*a, changed);
             let b = simplify_expr(*b, changed);
 
-            if a == b {
-                ExprKind::Const(0)
-            } else {
-                match (&a.kind, &b.kind) {
-                    (_, ExprKind::Const(0)) => {
-                        *changed = true;
-                        return a;
-                    }
-                    // x^2 - y^2 = (x - y) * (x + y)
-                    (ExprKind::Square(x), ExprKind::Square(y)) => {
-                        *changed = true;
-                        ExprKind::Mul(
-                            Box::new(Expr {
-                                ty: expr.ty,
-                                kind: ExprKind::Sub(Box::new(*x.clone()), Box::new(*y.clone())),
-                            }),
-                            Box::new(Expr {
-                                ty: expr.ty,
-                                kind: ExprKind::Add(Box::new(*x.clone()), Box::new(*y.clone())),
-                            }),
-                        )
-                    }
-                    // (x + y) - y => x
-                    (ExprKind::Add(deref!(x), deref!(y1)), b) if y1.kind == *b => {
-                        *changed = true;
-                        return x.clone();
-                    }
-                    // (x - y) - z  =>  x - (y + z)
-                    (ExprKind::Sub(deref!(x), deref!(y)), _) => {
-                        *changed = true;
-                        ExprKind::Sub(
-                            Box::new(x.clone()),
-                            Box::new(Expr {
-                                ty: expr.ty,
-                                kind: ExprKind::Add(Box::new(y.clone()), Box::new(b)),
-                            }),
-                        )
-                    }
-                    _ => ExprKind::Sub(Box::new(a), Box::new(b)),
+            match (&a.kind, &b.kind) {
+                (_, ExprKind::Const(0)) => {
+                    *changed = true;
+                    return a;
                 }
+                // x^2 - y^2 = (x - y) * (x + y)
+                (ExprKind::Square(x), ExprKind::Square(y)) => {
+                    *changed = true;
+                    ExprKind::Mul(
+                        Box::new(Expr {
+                            ty: expr.ty,
+                            kind: ExprKind::Sub(Box::new(*x.clone()), Box::new(*y.clone())),
+                        }),
+                        Box::new(Expr {
+                            ty: expr.ty,
+                            kind: ExprKind::Add(Box::new(*x.clone()), Box::new(*y.clone())),
+                        }),
+                    )
+                }
+                // (x + y) - y => x
+                (ExprKind::Add(deref!(x), deref!(y1)), b) if y1.kind == *b => {
+                    *changed = true;
+                    return x.clone();
+                }
+                // (x - y) - z  =>  x - (y + z)
+                // (ExprKind::Sub(deref!(x), deref!(y)), _) => {
+                //     *changed = true;
+                //     ExprKind::Sub(
+                //         Box::new(x.clone()),
+                //         Box::new(Expr {
+                //             ty: expr.ty,
+                //             kind: ExprKind::Add(Box::new(y.clone()), Box::new(b)),
+                //         }),
+                //     )
+                // }
+                _ => ExprKind::Sub(Box::new(a), Box::new(b)),
             }
         }
 
@@ -204,17 +201,11 @@ pub fn simplify_expr(expr: Expr, changed: &mut bool) -> Expr {
             let b = simplify_expr(*b, changed);
 
             match (&a.kind, &b.kind) {
-                (_, ExprKind::Const(-1)) => {
-                    *changed = true;
-                    ExprKind::BitNeg(Box::new(a))
-                }
+                // (_, ExprKind::Const(-1)) => {
+                //     *changed = true;
+                //     ExprKind::BitNeg(Box::new(a))
+                // }
 
-                // 0 * x => 0
-                // x * 0 => 0
-                (ExprKind::Const(0), _) | (_, ExprKind::Const(0)) => {
-                    *changed = true;
-                    ExprKind::Const(0)
-                }
                 // 1 * x => x
                 // x * 1 => x
                 (ExprKind::Const(1), _) | (_, ExprKind::Const(1)) => {
@@ -226,40 +217,40 @@ pub fn simplify_expr(expr: Expr, changed: &mut bool) -> Expr {
                     };
                     return result;
                 }
-                // (x * const y) * const z => x * const (y * z)
-                (
-                    ExprKind::Mul(
-                        deref!(x),
-                        deref!(Expr {
-                            kind: ExprKind::Const(y),
-                            ..
-                        }),
-                    ),
-                    ExprKind::Const(z),
-                ) => {
-                    *changed = true;
-                    ExprKind::Mul(
-                        Box::new(x.clone()),
-                        Box::new(Expr {
-                            ty: expr.ty,
-                            kind: ExprKind::Const(y * z),
-                        }),
-                    )
-                }
-                (
-                    ExprKind::Div(
-                        _,
-                        deref!(x),
-                        deref!(Expr {
-                            kind: ExprKind::Const(y),
-                            ..
-                        }),
-                    ),
-                    ExprKind::Const(z),
-                ) if y == z => {
-                    *changed = true;
-                    return x.clone();
-                }
+                // // (x * const y) * const z => x * const (y * z)
+                // (
+                //     ExprKind::Mul(
+                //         deref!(x),
+                //         deref!(Expr {
+                //             kind: ExprKind::Const(y),
+                //             ..
+                //         }),
+                //     ),
+                //     ExprKind::Const(z),
+                // ) => {
+                //     *changed = true;
+                //     ExprKind::Mul(
+                //         Box::new(x.clone()),
+                //         Box::new(Expr {
+                //             ty: expr.ty,
+                //             kind: ExprKind::Const(y * z),
+                //         }),
+                //     )
+                // }
+                // (
+                //     ExprKind::Div(
+                //         _,
+                //         deref!(x),
+                //         deref!(Expr {
+                //             kind: ExprKind::Const(y),
+                //             ..
+                //         }),
+                //     ),
+                //     ExprKind::Const(z),
+                // ) if y == z => {
+                //     *changed = true;
+                //     return x.clone();
+                // }
                 _ => ExprKind::Mul(Box::new(a), Box::new(b)),
             }
         }
@@ -274,114 +265,110 @@ pub fn simplify_expr(expr: Expr, changed: &mut bool) -> Expr {
             let b = simplify_expr(*b, changed);
 
             match (&a.kind, &b.kind) {
-                (_, ExprKind::Const(0)) => {
-                    log::trace!("division by zero");
-                    ExprKind::Div(signed, Box::new(a), Box::new(b))
-                }
                 // x / 1 => x
                 (_, ExprKind::Const(1)) => {
                     *changed = true;
                     return a;
                 }
-                // (x * const y) / const z => x * const (y / z)
-                (
-                    ExprKind::Mul(
-                        deref!(x),
-                        deref!(Expr {
-                            kind: ExprKind::Const(y),
-                            ..
-                        }),
-                    ),
-                    ExprKind::Const(z),
-                ) if y % z == 0 => {
-                    *changed = true;
-                    ExprKind::Mul(
-                        Box::new(x.clone()),
-                        Box::new(Expr {
-                            ty: expr.ty,
-                            kind: ExprKind::Const(y / z),
-                        }),
-                    )
-                }
-                // (x * const y) / const z => x / const (z / y)
-                (
-                    ExprKind::Mul(
-                        deref!(x),
-                        deref!(Expr {
-                            kind: ExprKind::Const(y),
-                            ..
-                        }),
-                    ),
-                    ExprKind::Const(z),
-                ) if z % y == 0 => {
-                    *changed = true;
-                    ExprKind::Div(
-                        signed,
-                        Box::new(x.clone()),
-                        Box::new(Expr {
-                            ty: expr.ty,
-                            kind: ExprKind::Const(z / y),
-                        }),
-                    )
-                }
-                (
-                    ExprKind::Add(
-                        deref!(x),
-                        deref!(Expr {
-                            kind: ExprKind::Const(y),
-                            ..
-                        }),
-                    ),
-                    ExprKind::Const(z),
-                ) if y % z == 0 => {
-                    *changed = true;
-                    ExprKind::Add(
-                        Box::new(Expr {
-                            ty: expr.ty,
-                            kind: ExprKind::Div(
-                                signed,
-                                Box::new(x.clone()),
-                                Box::new(Expr {
-                                    ty: expr.ty,
-                                    kind: ExprKind::Const(*z),
-                                }),
-                            ),
-                        }),
-                        Box::new(Expr {
-                            ty: expr.ty,
-                            kind: ExprKind::Const(y / z),
-                        }),
-                    )
-                }
-                (
-                    ExprKind::Sub(
-                        deref!(x),
-                        deref!(Expr {
-                            kind: ExprKind::Const(y),
-                            ..
-                        }),
-                    ),
-                    ExprKind::Const(z),
-                ) if y % z == 0 => {
-                    *changed = true;
-                    ExprKind::Sub(
-                        Box::new(Expr {
-                            ty: expr.ty,
-                            kind: ExprKind::Div(
-                                signed,
-                                Box::new(x.clone()),
-                                Box::new(Expr {
-                                    ty: expr.ty,
-                                    kind: ExprKind::Const(*z),
-                                }),
-                            ),
-                        }),
-                        Box::new(Expr {
-                            ty: expr.ty,
-                            kind: ExprKind::Const(y / z),
-                        }),
-                    )
-                }
+                // // (x * const y) / const z => x * const (y / z)
+                // (
+                //     ExprKind::Mul(
+                //         deref!(x),
+                //         deref!(Expr {
+                //             kind: ExprKind::Const(y),
+                //             ..
+                //         }),
+                //     ),
+                //     ExprKind::Const(z),
+                // ) if y % z == 0 => {
+                //     *changed = true;
+                //     ExprKind::Mul(
+                //         Box::new(x.clone()),
+                //         Box::new(Expr {
+                //             ty: expr.ty,
+                //             kind: ExprKind::Const(y / z),
+                //         }),
+                //     )
+                // }
+                // // (x * const y) / const z => x / const (z / y)
+                // (
+                //     ExprKind::Mul(
+                //         deref!(x),
+                //         deref!(Expr {
+                //             kind: ExprKind::Const(y),
+                //             ..
+                //         }),
+                //     ),
+                //     ExprKind::Const(z),
+                // ) if z % y == 0 => {
+                //     *changed = true;
+                //     ExprKind::Div(
+                //         signed,
+                //         Box::new(x.clone()),
+                //         Box::new(Expr {
+                //             ty: expr.ty,
+                //             kind: ExprKind::Const(z / y),
+                //         }),
+                //     )
+                // }
+                // (
+                //     ExprKind::Add(
+                //         deref!(x),
+                //         deref!(Expr {
+                //             kind: ExprKind::Const(y),
+                //             ..
+                //         }),
+                //     ),
+                //     ExprKind::Const(z),
+                // ) if y % z == 0 => {
+                //     *changed = true;
+                //     ExprKind::Add(
+                //         Box::new(Expr {
+                //             ty: expr.ty,
+                //             kind: ExprKind::Div(
+                //                 signed,
+                //                 Box::new(x.clone()),
+                //                 Box::new(Expr {
+                //                     ty: expr.ty,
+                //                     kind: ExprKind::Const(*z),
+                //                 }),
+                //             ),
+                //         }),
+                //         Box::new(Expr {
+                //             ty: expr.ty,
+                //             kind: ExprKind::Const(y / z),
+                //         }),
+                //     )
+                // }
+                // (
+                //     ExprKind::Sub(
+                //         deref!(x),
+                //         deref!(Expr {
+                //             kind: ExprKind::Const(y),
+                //             ..
+                //         }),
+                //     ),
+                //     ExprKind::Const(z),
+                // ) if y % z == 0 => {
+                //     *changed = true;
+                //     ExprKind::Sub(
+                //         Box::new(Expr {
+                //             ty: expr.ty,
+                //             kind: ExprKind::Div(
+                //                 signed,
+                //                 Box::new(x.clone()),
+                //                 Box::new(Expr {
+                //                     ty: expr.ty,
+                //                     kind: ExprKind::Const(*z),
+                //                 }),
+                //             ),
+                //         }),
+                //         Box::new(Expr {
+                //             ty: expr.ty,
+                //             kind: ExprKind::Const(y / z),
+                //         }),
+                //     )
+                // }
                 _ => ExprKind::Div(signed, Box::new(a), Box::new(b)),
             }
         }
@@ -409,15 +396,7 @@ pub fn simplify_expr(expr: Expr, changed: &mut bool) -> Expr {
         ExprKind::BitAnd(a, b) => {
             let a = simplify_expr(*a, changed);
             let b = simplify_expr(*b, changed);
-
-            match (&a.kind, &b.kind) {
-                // x & 0 => 0
-                (ExprKind::Const(0), _) | (_, ExprKind::Const(0)) => {
-                    *changed = true;
-                    ExprKind::Const(0)
-                }
-                _ => ExprKind::BitAnd(Box::new(a), Box::new(b)),
-            }
+            ExprKind::BitAnd(Box::new(a), Box::new(b))
         }
 
         ExprKind::BitOr(a, b) => {
@@ -443,20 +422,12 @@ pub fn simplify_expr(expr: Expr, changed: &mut bool) -> Expr {
             let a = simplify_expr(*a, changed);
             let b = simplify_expr(*b, changed);
 
-            if a == b {
-                *changed = true;
-                return Expr {
-                    ty: expr.ty,
-                    kind: ExprKind::Const(0),
-                };
-            }
-
             match (&a.kind, &b.kind) {
                 // (x ^ y) ^ z if x == z => y
-                (ExprKind::BitXor(deref!(x), deref!(y)), _) if x == &b => {
-                    *changed = true;
-                    return y.clone();
-                }
+                // (ExprKind::BitXor(deref!(x), deref!(y)), _) if x == &b => {
+                //     *changed = true;
+                //     return y.clone();
+                // }
                 // (x ^ y) ^ z if y == z => x
                 (ExprKind::BitXor(deref!(x), deref!(y)), _) if y == &b => {
                     *changed = true;

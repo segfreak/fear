@@ -166,10 +166,7 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
 
     w!(o, "  ");
 
-    let res_ty = inst
-        .result
-        .map(|r| def.type_of(r))
-        .unwrap_or(Type::Void);
+    let res_ty = inst.result.map(|r| def.type_of(r)).unwrap_or(Type::Void);
 
     if let Some(r) = inst.result
         && r != ValueId::MAX
@@ -826,6 +823,18 @@ fn tokenize_source(src: &str) -> R<Vec<Line>> {
 
         for tok in toks {
             match tok {
+                Tok::P('[') => depth += 1,
+                Tok::P(']') => {
+                    depth -= 1;
+
+                    if depth < 0 {
+                        return Err(ParseError {
+                            line: ln,
+                            msg: "unexpected `]`".into(),
+                        });
+                    }
+                }
+
                 Tok::P('(') => depth += 1,
                 Tok::P(')') => {
                     depth -= 1;
@@ -1088,6 +1097,16 @@ impl Ctx<'_> {
         expected: Option<Type>,
     ) -> R<ValueId> {
         let w = c.word()?;
+
+        if w == "true" || w == "false" {
+            let ty = expected.unwrap_or(Type::Int1);
+
+            if ty != Type::Int1 {
+                return c.err(format!("boolean literal requires i1, got `{ty}`"));
+            }
+
+            return Ok(def.make_int_const(blk, Type::Int1, i64::from(w == "true")));
+        }
 
         if w.starts_with('%') {
             let Some(&v) = self.vals.get(&w) else {

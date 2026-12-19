@@ -287,8 +287,8 @@ impl CraneliftCodegen<JITModule> {
 
         for (&fear_id, &cl_id) in &self.functions {
             if !defined.contains(&fear_id) {
-                log::debug!(
-                    "declare {} : fear {:?} : clif {:?}",
+                log::trace!(
+                    "import {} : f{:?} : {:?}",
                     self.function_names
                         .get_by_left(&fear_id)
                         .map(String::as_str)
@@ -303,7 +303,7 @@ impl CraneliftCodegen<JITModule> {
             let ptr = self.module.get_finalized_function(cl_id);
 
             log::debug!(
-                "define {} : fear {:?} : clif {:?} : {:p}",
+                "def {} : f{:?} : {:?} : {:p}",
                 self.function_names
                     .get_by_left(&fear_id)
                     .map(String::as_str)
@@ -316,7 +316,7 @@ impl CraneliftCodegen<JITModule> {
     }
 
     pub fn get_function_ptr(&self, fid: FuncId) -> *const u8 {
-        let cl_fid = self.func_id(fid).expect("unknown FEAR function ID");
+        let cl_fid = self.func_id(fid).expect("unknown fear function id");
 
         self.module.get_finalized_function(cl_fid)
     }
@@ -438,7 +438,10 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
 
         for (fid, func) in m.iter_functions() {
             if func.is_definition() {
-                self.lower_function(m, fid)?;
+                if let Err(e) = self.lower_function(m, fid) {
+                    log::error!("error while lowering function {}: {e:?}", func.name);
+                    panic!()
+                }
             }
         }
 
@@ -469,8 +472,8 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
         self.function_names.insert(fid, func.name.clone());
         self.functions.insert(fid, cl_fid);
 
-        log::debug!(
-            "declare fear={fid:?} name={} clif={cl_fid:?}, sig={sig:?}",
+        log::trace!(
+            "declare_function(\"{}\") fear={fid:?} clif={cl_fid:?}",
             func.name,
         );
 
@@ -604,11 +607,12 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
 
         let clif_dump = ctx.func.display().to_string();
 
+        log::trace!("cranelift dump of {}:\n{}", ir_func.name, clif_dump);
+
         self.module
             .define_function(cl_fid, &mut ctx)
             .map_err(|e| CodegenError::Cranelift(e.to_string()))?;
 
-        log::debug!("clif {}:\n{}", ir_func.name, clif_dump);
 
         self.defined_functions.push(fid);
 
@@ -746,6 +750,29 @@ fn make_signature(
     Ok(s)
 }
 
+fn declare_fmod<M: cranelift_module::Module>(
+    module: &mut M,
+    _triple: &Triple,
+    target_conf: &cranelift::prelude::isa::TargetFrontendConfig,
+    ty: Type,
+) -> Result<cranelift_module::FuncId> {
+    let (name, cl_ty) = match ty {
+        Type::Float32 => ("fmodf", cranelift::prelude::types::F32),
+        Type::Float64 => ("fmod", cranelift::prelude::types::F64),
+        ty => return Err(CodegenError::UnsupportedType(ty)),
+    };
+
+    let mut sig = ClSignature::new(target_conf.default_call_conv);
+
+    sig.params.push(cranelift::prelude::AbiParam::new(cl_ty));
+    sig.params.push(cranelift::prelude::AbiParam::new(cl_ty));
+    sig.returns.push(cranelift::prelude::AbiParam::new(cl_ty));
+
+    module
+        .declare_function(name, CLinkage::Import, &sig)
+        .map_err(|e| CodegenError::Cranelift(e.to_string()))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compile_inst<M: cranelift_module::Module>(
     def: &FunctionDef,
@@ -764,11 +791,11 @@ fn compile_inst<M: cranelift_module::Module>(
 ) -> Result<()> {
     use cranelift::prelude::{FloatCC, MemFlags};
 
-    log::trace!(
-        "lowering inst: {:?}, operands: {:?}",
-        inst.kind,
-        inst.operands
-    );
+    // log::trace!(
+    //     "lowering inst: {:?}, operands: {:?}",
+    //     inst.kind,
+    //     inst.operands
+    // );
 
     let result_id = inst.result;
 
@@ -797,7 +824,7 @@ fn compile_inst<M: cranelift_module::Module>(
 
         InstKind::GlobalAddr(gid) => {
             let result = result_id
-                .ok_or_else(|| CodegenError::InvalidIr("global_addr without result".into()))?;
+                .ok_or_else(|| CodegenError::InvalidIr("globaladdr without result".into()))?;
 
             let data_id = *globals.get(gid).ok_or(CodegenError::MissingGlobal(*gid))?;
 
@@ -818,7 +845,7 @@ fn compile_inst<M: cranelift_module::Module>(
                 .get(fid)
                 .ok_or(CodegenError::MissingFunction(*fid))?;
 
-            log::debug!(
+            log::trace!(
                 "funcaddr fear={fid:?} name={:?} clif={target:?}",
                 function_names.get_by_left(fid),
             );
@@ -870,9 +897,31 @@ fn compile_inst<M: cranelift_module::Module>(
         InstKind::FMul => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fmul(a, b))?,
         InstKind::FDiv => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fdiv(a, b))?,
         InstKind::FRem => {
-            return Err(CodegenError::UnsupportedOperation(
-                "frem requires a libcall lowering",
-            ));
+            let lhs_id = inst.operands[0];
+            let rhs_id = inst.operands[1];
+
+            let lhs = get_float_or_const(def, lhs_id, values, fx)?;
+            let rhs = get_float_or_const(def, rhs_id, values, fx)?;
+
+            let result =
+                result_id.ok_or_else(|| CodegenError::InvalidIr("frem without result".into()))?;
+
+            let ty = def.type_of(result);
+
+            let func_id = declare_fmod(module, triple, &target_conf, ty)?;
+
+            let func_ref = if let Some(&reference) = func_refs.get(&func_id) {
+                reference
+            } else {
+                let reference = module.declare_func_in_func(func_id, &mut fx.func);
+                func_refs.insert(func_id, reference);
+                reference
+            };
+
+            let call = fx.ins().call(func_ref, &[lhs, rhs]);
+            let value = fx.inst_results(call)[0];
+
+            values.insert(result, value);
         }
         InstKind::FNeg => un_float(def, inst, values, fx, |fx, a| fx.ins().fneg(a))?,
 
@@ -971,9 +1020,12 @@ fn compile_inst<M: cranelift_module::Module>(
 
         InstKind::Load { volatile } => {
             if *volatile {
-                return Err(CodegenError::UnsupportedOperation(
-                    "volatile load is not supported by this lowering",
-                ));
+                // return Err(CodegenError::UnsupportedOperation(
+                //     "volatile load is not supported by this lowering",
+                // ));
+                log::warn!(
+                    "volatile load is lowered as a regular load; volatile semantics are not preserved"
+                );
             }
 
             let ptr = get_operand(def, inst.operands[0], values, fx, triple)?;
@@ -990,9 +1042,12 @@ fn compile_inst<M: cranelift_module::Module>(
 
         InstKind::Store { volatile } => {
             if *volatile {
-                return Err(CodegenError::UnsupportedOperation(
-                    "volatile store is not supported by this lowering",
-                ));
+                // return Err(CodegenError::UnsupportedOperation(
+                //     "volatile store is not supported by this lowering",
+                // ));
+                log::warn!(
+                    "volatile store is lowered as a regular store; volatile semantics are not preserved"
+                );
             }
 
             let ptr = get_operand(def, inst.operands[0], values, fx, triple)?;

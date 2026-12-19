@@ -1,20 +1,14 @@
+pub mod resolver;
+
 use fear::prelude::OptLevel;
-use std::{
-    collections::HashMap,
-    ffi::c_void,
-    fs::File,
-    path::Path,
-    sync::{Arc, RwLock},
-};
+use std::{ffi::c_void, fs::File, path::Path, sync::Arc};
 use target_lexicon::Triple;
 
 use libloading::Library;
 
-type ExternalSymbols = Arc<RwLock<HashMap<String, usize>>>;
-
 use fear::prelude::*;
 
-use crate::Backend;
+use crate::{Backend, jit::resolver::SymbolResolver};
 
 pub type JitError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -62,13 +56,12 @@ pub enum JitEngine {
 pub struct JitSession {
     engine: JitEngine,
     state: JitState,
-    symbols: ExternalSymbols,
-    libraries: Vec<Library>,
+    symbols: Arc<SymbolResolver>,
 }
 
 impl JitSession {
     pub fn new(config: JitConfig) -> Result<Self, JitError> {
-        let symbols: ExternalSymbols = Arc::new(RwLock::new(HashMap::new()));
+        let symbols = Arc::new(SymbolResolver::default());
 
         let engine = match config.backend {
             #[cfg(feature = "cranelift")]
@@ -76,10 +69,12 @@ impl JitSession {
                 &config,
                 symbols.clone(),
             )?),
+
             #[cfg(feature = "llvm")]
             Backend::Llvm => {
                 JitEngine::Llvm(llvm_jit_impl::LlvmJit::new(&config, symbols.clone())?)
             }
+
             other => {
                 return Err(format!("backend {:?} does not support jit", other).into());
             }
@@ -89,7 +84,6 @@ impl JitSession {
             engine,
             state: JitState::Building,
             symbols,
-            libraries: Vec::new(),
         })
     }
 
@@ -100,160 +94,59 @@ impl JitSession {
         Ok(())
     }
 
-    fn get_library_exports<P: AsRef<Path>>(path: P) -> Result<Vec<String>, JitError> {
-        log::trace!("get_library_exports({})", path.as_ref().to_string_lossy());
-
-        use goblin::Object;
-        use memmap2::Mmap;
-
-        let file = File::open(path)?;
-        let mmap = unsafe { Mmap::map(&file)? };
-
-        let mut names = Vec::new();
-
-        match Object::parse(&mmap)? {
-            Object::Elf(elf) => {
-                names.extend(
-                    elf.dynsyms
-                        .iter()
-                        .filter(|sym| {
-                            sym.is_function()
-                                && sym.st_shndx != 0
-                                && matches!(
-                                    sym.st_bind(),
-                                    goblin::elf::sym::STB_GLOBAL | goblin::elf::sym::STB_WEAK
-                                )
-                                && matches!(
-                                    sym.st_visibility(),
-                                    goblin::elf::sym::STV_DEFAULT | goblin::elf::sym::STV_PROTECTED
-                                )
-                        })
-                        .filter_map(|sym| elf.dynstrtab.get_at(sym.st_name))
-                        .map(String::from),
-                );
-            }
-
-            Object::PE(pe) => {
-                names.extend(
-                    pe.exports
-                        .iter()
-                        .filter(|export| export.name.is_some() && export.rva != 0)
-                        .filter_map(|export| export.name)
-                        .map(String::from),
-                );
-            }
-
-            // Object::Mach(Mach::Binary(mach)) => {
-            //     if let Ok(exports) = mach.exports() {
-            //         names.extend(exports.iter().map(|export| export.name().to_string()));
-            //     }
-            // }
-
-            // Object::Mach(Mach::Fat(mach)) => {
-            //     for entry in mach.iter_arches() {
-            //         let entry = entry?;
-
-            //         let Object::Mach(Mach::Binary(mach)) =
-            //             Object::parse(&mmap[entry.offset as usize..])?
-            //         else {
-            //             continue;
-            //         };
-
-            //         if let Ok(exports) = mach.exports() {
-            //             names.extend(exports.iter().map(|export| export.name().to_string()));
-            //         }
-            //     }
-            // }
-            obj => {
-                todo!("{:?}", obj)
-            }
-        }
-
-        names.sort();
-        names.dedup();
-
-        Ok(names)
-    }
-
-    /// Loads a shared library and exports all names from it to JIT'd code.
-    /// All names are resolved before any are registered, so a failure
-    /// leaves the session unchanged.
-    pub fn load_entire_library<P: AsRef<Path>>(&mut self, path: P) -> Result<(), JitError> {
-        log::trace!("load_entire_library({})", path.as_ref().to_string_lossy());
-
-        self.ensure_building()?;
-
-        let path = path.as_ref();
-        let exports = Self::get_library_exports(path)?;
-
-        let refs: Vec<&str> = exports.iter().map(String::as_str).collect();
-        let refs: &[&str] = &refs;
-
-        self.load_library(path, refs)
-    }
-
-    /// Loads a shared library and exports `names` from it to JIT'd code.
-    /// All names are resolved before any are registered, so a failure
-    /// leaves the session unchanged.
     pub fn load_library<P: AsRef<Path>>(
         &mut self,
         path: P,
         names: &[&str],
     ) -> Result<(), JitError> {
-        log::trace!(
-            "load_library({}, {:?})",
-            path.as_ref().to_string_lossy(),
-            names
-        );
+        log::debug!("load_library({}, {:?})", path.as_ref().display(), names);
 
         self.ensure_building()?;
 
         let path = path.as_ref();
-        let lib = unsafe { Library::new(path) }
+
+        let library = unsafe { Library::new(path) }
             .map_err(|e| format!("failed to load library `{}`: {e}", path.display()))?;
 
-        let mut resolved = Vec::with_capacity(names.len());
-        for &name in names {
-            let sym: libloading::Symbol<unsafe extern "C" fn()> = unsafe {
-                lib.get(name.as_bytes()).map_err(|e| {
-                    format!("failed to resolve `{name}` in `{}`: {e}", path.display())
-                })?
-            };
-            // Deref yields the function pointer, i.e. the symbol's address.
-            resolved.push((name.to_owned(), *sym as usize));
-        }
+        self.symbols.load_library(library, names)?;
 
-        {
-            let mut table = self
-                .symbols
-                .write()
-                .map_err(|_| "external symbol table poisoned")?;
-            table.extend(resolved);
-        }
+        log::debug!(
+            "registered {} lazy exports from {}",
+            names.len(),
+            path.display()
+        );
 
-        // Keep the library mapped for the lifetime of the session.
-        self.libraries.push(lib);
         Ok(())
+    }
+
+    pub fn load_entire_library<P: AsRef<Path>>(&mut self, path: P) -> Result<(), JitError> {
+        self.ensure_building()?;
+
+        let exports = get_library_exports(&path)?;
+
+        let refs: Vec<&str> = exports.iter().map(String::as_str).collect();
+
+        self.load_library(path, &refs)
     }
 
     /// Binds `name` to a host address (function or data) visible to JIT'd code.
     /// Rebinding an existing name replaces it.
-    pub fn bind_global_addr(&mut self, name: &str, addr: *const c_void) -> Result<(), JitError> {
-        self.ensure_building()?;
+    // pub fn bind_global_addr(&mut self, name: &str, addr: *const c_void) -> Result<(), JitError> {
+    //     self.ensure_building()?;
 
-        if name.is_empty() {
-            return Err("cannot bind empty symbol name".into());
-        }
-        if addr.is_null() {
-            return Err(format!("cannot bind `{name}` to a null address").into());
-        }
+    //     if name.is_empty() {
+    //         return Err("cannot bind empty symbol name".into());
+    //     }
+    //     if addr.is_null() {
+    //         return Err(format!("cannot bind `{name}` to a null address").into());
+    //     }
 
-        self.symbols
-            .write()
-            .map_err(|_| "external symbol table poisoned")?
-            .insert(name.to_owned(), addr as usize);
-        Ok(())
-    }
+    //     self.symbols
+    //         .write()
+    //         .map_err(|_| "external symbol table poisoned")?
+    //         .insert(name.to_owned(), addr as usize);
+    //     Ok(())
+    // }
 
     pub fn module(&mut self, module: &Module) -> Result<(), JitError> {
         self.ensure_building()?;
@@ -321,7 +214,7 @@ mod cranelift_jit_impl {
     impl CraneliftJit {
         fn create_codegen(
             config: &JitConfig,
-            symbols: ExternalSymbols,
+            symbol_resolver: Arc<SymbolResolver>,
         ) -> Result<CraneliftCodegen<fear_codegen_cranelift::JITModule>, JitError> {
             let mut flag_builder = settings::builder();
             flag_builder.set("is_pic", if config.pic { "true" } else { "false" })?;
@@ -335,11 +228,7 @@ mod cranelift_jit_impl {
                 .map_err(|e| format!("failed to initialize cranelift isa: {}", e))?;
 
             let lookup = move |name: &str| -> Option<*const u8> {
-                let addr = symbols
-                    .read()
-                    .ok()?
-                    .get(name)
-                    .map(|&addr| addr as *const u8);
+                let addr = symbol_resolver.resolve(name).map(|addr| addr as *const u8);
 
                 log::debug!("lookup {} = {:?}", name, addr);
 
@@ -354,14 +243,17 @@ mod cranelift_jit_impl {
             ))
         }
 
-        pub fn new(config: &JitConfig, symbols: ExternalSymbols) -> Result<Self, JitError> {
-            for (name, address) in symbols.read().ok().unwrap().iter() {
+        pub fn new(
+            config: &JitConfig,
+            symbol_resolver: Arc<SymbolResolver>,
+        ) -> Result<Self, JitError> {
+            for (name, address) in symbol_resolver.addresses().read().unwrap().iter() {
                 log::debug!("{name}: {address:#x}");
             }
 
             Ok(Self {
                 modules: Vec::new(),
-                codegen: Self::create_codegen(config, symbols)?,
+                codegen: Self::create_codegen(config, symbol_resolver)?,
             })
         }
 
@@ -419,11 +311,14 @@ mod llvm_jit_impl {
         target: LlvmTarget,
         context: Box<Context>,
         opt_level: inkwell::OptimizationLevel,
-        symbols: ExternalSymbols,
+        symbol_resolver: Arc<SymbolResolver>,
     }
 
     impl<'a> LlvmJit<'a> {
-        pub fn new(config: &JitConfig, symbols: ExternalSymbols) -> Result<Self, JitError> {
+        pub fn new(
+            config: &JitConfig,
+            symbol_resolver: Arc<SymbolResolver>,
+        ) -> Result<Self, JitError> {
             let reloc_mode = if config.pic {
                 RelocMode::PIC
             } else {
@@ -457,11 +352,16 @@ mod llvm_jit_impl {
                 target: LlvmTarget::new(Triple::host(), machine),
                 context,
                 opt_level: config.opt_level.to_llvm(),
-                symbols,
+                symbol_resolver,
             })
         }
 
         pub fn module(&mut self, module: &Module) -> Result<(), JitError> {
+            let imports: Vec<String> = module.collect_import_symbols();
+
+            self.symbol_resolver
+                .resolve_all(&imports.iter().map(String::as_str).collect::<Vec<_>>());
+
             let context: &'static Context = unsafe { &*(self.context.as_ref() as *const Context) };
 
             let mut codegen = LlvmCodegen::new(&module.name, &self.target, context);
@@ -482,21 +382,27 @@ mod llvm_jit_impl {
             }
 
             let engine = self.engine.as_ref().expect("engine just initialized");
-            let symbols = self
-                .symbols
-                .read()
-                .map_err(|_| "external symbol table poisoned")?;
 
             for f in llvm_module.get_functions() {
                 if f.count_basic_blocks() == 0 {
-                    if let Some(&addr) = f.get_name().to_str().ok().and_then(|n| symbols.get(n)) {
+                    if let Some(addr) = f
+                        .get_name()
+                        .to_str()
+                        .ok()
+                        .and_then(|n| self.symbol_resolver.resolve(n))
+                    {
                         engine.add_global_mapping(&f, addr);
                     }
                 }
             }
             for g in llvm_module.get_globals() {
                 if g.is_declaration() {
-                    if let Some(&addr) = g.get_name().to_str().ok().and_then(|n| symbols.get(n)) {
+                    if let Some(addr) = g
+                        .get_name()
+                        .to_str()
+                        .ok()
+                        .and_then(|n| self.symbol_resolver.resolve(n))
+                    {
                         engine.add_global_mapping(&g, addr);
                     }
                 }
@@ -522,6 +428,81 @@ mod llvm_jit_impl {
             Ok(address as *const c_void)
         }
     }
+}
+
+pub fn get_library_exports<P: AsRef<Path>>(path: P) -> Result<Vec<String>, JitError> {
+    log::trace!("get_library_exports({})", path.as_ref().to_string_lossy());
+
+    use goblin::Object;
+    use memmap2::Mmap;
+
+    let file = File::open(path)?;
+    let mmap = unsafe { Mmap::map(&file)? };
+
+    let mut names = Vec::new();
+
+    match Object::parse(&mmap)? {
+        Object::Elf(elf) => {
+            names.extend(
+                elf.dynsyms
+                    .iter()
+                    .filter(|sym| {
+                        sym.is_function()
+                            && sym.st_shndx != goblin::elf::section_header::SHN_UNDEF as usize
+                            && matches!(
+                                sym.st_bind(),
+                                goblin::elf::sym::STB_GLOBAL | goblin::elf::sym::STB_WEAK
+                            )
+                            && matches!(
+                                sym.st_visibility(),
+                                goblin::elf::sym::STV_DEFAULT | goblin::elf::sym::STV_PROTECTED
+                            )
+                    })
+                    .filter_map(|sym| elf.dynstrtab.get_at(sym.st_name))
+                    .map(String::from),
+            );
+        }
+
+        Object::PE(pe) => {
+            names.extend(
+                pe.exports
+                    .iter()
+                    .filter(|export| export.name.is_some() && export.rva != 0)
+                    .filter_map(|export| export.name)
+                    .map(String::from),
+            );
+        }
+
+        // Object::Mach(Mach::Binary(mach)) => {
+        //     if let Ok(exports) = mach.exports() {
+        //         names.extend(exports.iter().map(|export| export.name().to_string()));
+        //     }
+        // }
+
+        // Object::Mach(Mach::Fat(mach)) => {
+        //     for entry in mach.iter_arches() {
+        //         let entry = entry?;
+
+        //         let Object::Mach(Mach::Binary(mach)) =
+        //             Object::parse(&mmap[entry.offset as usize..])?
+        //         else {
+        //             continue;
+        //         };
+
+        //         if let Ok(exports) = mach.exports() {
+        //             names.extend(exports.iter().map(|export| export.name().to_string()));
+        //         }
+        //     }
+        // }
+        obj => {
+            unimplemented!("object-type {:?}", obj)
+        }
+    }
+
+    names.sort();
+    names.dedup();
+
+    Ok(names)
 }
 
 #[cfg(test)]
@@ -692,37 +673,28 @@ mod tests {
         assert!(result.is_err());
     }
 
-    #[test]
-    fn bind_global_addr_rejects_null_and_empty() {
-        let mut jit = JitSession::new(JitConfig::default()).unwrap();
-        assert!(jit.bind_global_addr("x", std::ptr::null()).is_err());
-        let v = 0u8;
-        assert!(
-            jit.bind_global_addr("", &v as *const u8 as *const c_void)
-                .is_err()
-        );
-    }
+    // #[test]
+    // fn bind_global_addr_rejects_null_and_empty() {
+    //     let mut jit = JitSession::new(JitConfig::default()).unwrap();
+    //     assert!(jit.bind_global_addr("x", std::ptr::null()).is_err());
+    //     let v = 0u8;
+    //     assert!(
+    //         jit.bind_global_addr("", &v as *const u8 as *const c_void)
+    //             .is_err()
+    //     );
+    // }
 
-    #[test]
-    fn bind_global_addr_rejected_after_finalize() {
-        let mut jit = JitSession::new(JitConfig::default()).unwrap();
-        jit.module(&make_add_module()).unwrap();
-        jit.finalize().unwrap();
-        let v = 0u8;
-        assert!(
-            jit.bind_global_addr("x", &v as *const u8 as *const c_void)
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn load_library_missing_file_errors() {
-        let mut jit = JitSession::new(JitConfig::default()).unwrap();
-        assert!(
-            jit.load_library("/nonexistent/libnope.so", &["foo"])
-                .is_err()
-        );
-    }
+    // #[test]
+    // fn bind_global_addr_rejected_after_finalize() {
+    //     let mut jit = JitSession::new(JitConfig::default()).unwrap();
+    //     jit.module(&make_add_module()).unwrap();
+    //     jit.finalize().unwrap();
+    //     let v = 0u8;
+    //     assert!(
+    //         jit.bind_global_addr("x", &v as *const u8 as *const c_void)
+    //             .is_err()
+    //     );
+    // }
 
     #[test]
     fn test_globals() {

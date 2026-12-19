@@ -28,7 +28,7 @@ fn normalize_expr(expr: Expr, changed: &mut bool) -> Expr {
 
         ExprKind::FNeg(a) => {
             let a = normalize_expr(*a, changed);
-            ExprKind::Neg(Box::new(a))
+            ExprKind::FNeg(Box::new(a))
         }
 
         ExprKind::Undef => expr.kind,
@@ -234,14 +234,7 @@ fn normalize_expr(expr: Expr, changed: &mut bool) -> Expr {
 
         ExprKind::BitNeg(a) => {
             let a = normalize_expr(*a, changed);
-            *changed = true;
-            ExprKind::Mul(
-                Box::new(a.clone()),
-                Box::new(Expr {
-                    ty: a.ty,
-                    kind: ExprKind::Const(-1),
-                }),
-            )
+            ExprKind::BitNeg(Box::new(a.clone()))
         }
 
         ExprKind::BitAnd(a, b) => {

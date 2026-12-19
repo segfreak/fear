@@ -28,7 +28,6 @@ pub enum LinkError {
 pub enum LinkWarning {
     WeakOverridden { name: String },
     WeakKept { name: String },
-    UndefinedSymbol { name: String },
 }
 
 #[derive(Debug, Clone)]
@@ -265,18 +264,7 @@ impl Linker {
         Ok(())
     }
 
-    pub fn finish(mut self) -> LinkResult {
-        for (name, &out_id) in &self.function_table {
-            let func = &self.output.functions[&out_id];
-
-            if !func.is_definition() && func.linkage == Linkage::External {
-                self.warnings
-                    .push(LinkWarning::UndefinedSymbol { name: name.clone() });
-
-                log::warn!("undefined symbol {name}");
-            }
-        }
-
+    pub fn finish(self) -> LinkResult {
         LinkResult {
             module: self.output,
             warnings: self.warnings,
@@ -293,12 +281,14 @@ fn remap_function_def(
         match &mut inst.kind {
             InstKind::Call(fid) | InstKind::FuncAddr(fid) => {
                 if let Some(&new_id) = function_remap.get(fid) {
+                    log::trace!("remapping function f{} => f{}", fid, new_id);
                     *fid = new_id;
                 }
             }
 
             InstKind::GlobalAddr(gid) => {
                 if let Some(&new_id) = global_remap.get(gid) {
+                    log::trace!("remapping global !{} => !{}", gid, new_id);
                     *gid = new_id;
                 }
             }

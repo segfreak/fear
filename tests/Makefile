@@ -2,18 +2,18 @@ DOT  			?= dot
 
 CC 				?= cc
 CFLAGS 			?= -O2 -fPIC -Wall -Wextra -Werror
+
 OBJDUMP			?= objdump
 FEARC 			?= cargo run --quiet --bin fearc --
-FEARC_FLAGS 	?= --pic --opt none --backend-opt none --host-cpu
+FEARC_FLAGS 	?= --pic --opt none --backend-opt full --host-cpu -b llvm
 FEAROPT 		?= cargo run --quiet --bin fear-opt --
-FEAROPT_FLAGS 	?= --opt default --enable-exprtree --exprtree-max-passes 128
+FEAROPT_FLAGS 	?= --opt default
 FEARDUMP 		?= cargo run --quiet --bin fear-dump --
+FEARJIT 		?= cargo run --quiet --bin fear-jit --
+FEARJIT_FLAGS 	?= -l ./$(SUPPORT_LIB) -l /usr/lib/libm.so.6 --opt none -b llvm --
 
 SUPPORT_LIB 	:= libsupport.so
 SUPPORT_OBJ		:= support.o
-
-FEARJIT 		?= cargo run --quiet --features fear_compiler_api/llvm23-1 --bin fear-jit --
-FEARJIT_FLAGS 	?= --lib ./$(SUPPORT_LIB) -b llvm --opt full --
 
 SOURCES 		:= $(wildcard *.ftm)
 BMODULES 		:= $(SOURCES:.ftm=.fbm)
@@ -106,7 +106,7 @@ $(SUPPORT_OBJ): support.c
 
 %.x: %.o $(SUPPORT_OBJ)
 	@printf '  %-8s %-24s -> %s\n' 'LD' '$<' '$@'
-	@$(CC) $(CFLAGS) $< $(SUPPORT_OBJ) -o $@
+	@$(CC) $(CFLAGS) -lm $< $(SUPPORT_OBJ) -o $@
 
 %.cfg.dot: %.ftm
 	@$(FEARDUMP) --dump cfg $< -o $@

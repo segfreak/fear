@@ -1066,6 +1066,19 @@ impl FunctionDef {
     pub fn users(&self, v: ValueId) -> Vec<InstId> {
         self.users_iter(v).collect()
     }
+
+    /// Returns all call sites in this function.
+    pub fn call_sites(&self) -> Vec<(InstId, &Inst)> {
+        let mut sites: Vec<_> = self
+            .insts()
+            .iter()
+            .filter(|(_, inst)| inst.kind.is_call())
+            .map(|(&id, inst)| (id, inst))
+            .collect();
+
+        sites.sort_unstable_by_key(|(id, _)| *id);
+        sites
+    }
 }
 
 #[derive(Debug, Default, Clone, serde::Serialize, serde::Deserialize)]
@@ -1277,6 +1290,103 @@ impl Module {
 
     pub fn iter_functions_mut(&mut self) -> impl Iterator<Item = (FuncId, &mut Function)> {
         self.functions.iter_mut().map(|(id, f)| (*id, f))
+    }
+
+    /// Returns all call sites in this module.
+    pub fn call_sites(&self) -> Vec<(FuncId, InstId, &Inst)> {
+        let mut sites = Vec::new();
+
+        for (&func_id, func) in &self.functions {
+            let Some(def) = func.definition() else {
+                continue;
+            };
+
+            sites.extend(
+                def.call_sites()
+                    .into_iter()
+                    .map(|(inst_id, inst)| (func_id, inst_id, inst)),
+            );
+        }
+
+        sites.sort_unstable_by_key(|(func, inst, _)| (*func, *inst));
+        sites
+    }
+
+    pub fn collect_import_functions(&self) -> Vec<FuncId> {
+        let mut imports = HashSet::new();
+
+        for (caller_id, _, inst) in self.call_sites() {
+            let func_id = match &inst.kind {
+                InstKind::Call(func_id) => Some(*func_id),
+
+                InstKind::CallIndirect(_, _) => {
+                    let Some(&callee) = inst.operands.first() else {
+                        continue;
+                    };
+
+                    let Some(caller) = self.function(caller_id).and_then(Function::definition)
+                    else {
+                        continue;
+                    };
+
+                    let Some(value) = caller.value(callee) else {
+                        continue;
+                    };
+
+                    let Some(def_inst) = caller.inst(value.def()) else {
+                        continue;
+                    };
+
+                    match &def_inst.kind {
+                        InstKind::FuncAddr(func_id) => Some(*func_id),
+                        _ => None,
+                    }
+                }
+
+                _ => None,
+            };
+
+            let Some(func_id) = func_id else {
+                continue;
+            };
+
+            if self.function(func_id).is_some_and(Function::is_declaration) {
+                imports.insert(func_id);
+            }
+        }
+
+        let mut imports: Vec<_> = imports.into_iter().collect();
+        imports.sort_unstable();
+        imports
+    }
+
+    pub fn collect_import_symbols(&self) -> Vec<String> {
+        let mut imports = HashSet::new();
+
+        for func in self.functions.values() {
+            let Some(def) = func.definition() else {
+                continue;
+            };
+
+            for inst in def.insts().values() {
+                let InstKind::GlobalAddr(global_id) = inst.kind else {
+                    continue;
+                };
+
+                let Some(global) = self.global(global_id) else {
+                    continue;
+                };
+
+                if global.is_external() {
+                    imports.insert(global.symbol.clone());
+                }
+            }
+        }
+
+        let mut imports: Vec<_> = imports.into_iter().collect();
+        imports.sort_unstable();
+
+        imports
     }
 }
 

@@ -32,7 +32,7 @@ pub fn reduce_expr(expr: Expr, triple: &Triple, changed: &mut bool) -> Expr {
 
         ExprKind::FNeg(a) => {
             let a = reduce_expr(*a, triple, changed);
-            ExprKind::Neg(Box::new(a))
+            ExprKind::FNeg(Box::new(a))
         }
 
         ExprKind::Call(func, params) => {
@@ -337,14 +337,7 @@ pub fn reduce_expr(expr: Expr, triple: &Triple, changed: &mut bool) -> Expr {
 
         ExprKind::BitNeg(a) => {
             let a = reduce_expr(*a, triple, changed);
-            *changed = true;
-            ExprKind::Mul(
-                Box::new(a.clone()),
-                Box::new(Expr {
-                    ty: a.ty,
-                    kind: ExprKind::Const(-1),
-                }),
-            )
+            ExprKind::BitNeg(Box::new(a))
         }
 
         ExprKind::BitAnd(a, b) => {

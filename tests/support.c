@@ -15,7 +15,7 @@ void putld(int64_t i) {
 }
 
 void putlx(uint64_t i) {
-    printf("0x%lx", i);
+    printf("%lx", i);
 }
 
 void putf(float f) {

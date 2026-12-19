@@ -27,7 +27,7 @@ pub fn fold_expr(expr: Expr, changed: &mut bool) -> Expr {
 
         ExprKind::FNeg(a) => {
             let a = fold_expr(*a, changed);
-            ExprKind::Neg(Box::new(a))
+            ExprKind::FNeg(Box::new(a))
         }
 
         ExprKind::Undef => expr.kind,

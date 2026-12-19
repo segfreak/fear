@@ -33,6 +33,11 @@ pub fn optimize_module(
     exprtree: bool,
     exprtree_max_passes: i32,
 ) {
+    if exprtree {
+        log::warn!("--exprtree enables an unsafe optimizer with known correctness limitations");
+        eprintln!("warning: --exprtree enables an unsafe optimizer with known correctness limitations");
+    }
+
     module.verify().expect("pre-opt verify failed");
     module.optimize(level, triple);
     module.verify().expect("post-opt verify failed");

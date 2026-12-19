@@ -29,7 +29,7 @@ pub fn canonicalize_expr(expr: Expr, changed: &mut bool) -> Expr {
 
         ExprKind::FNeg(a) => {
             let a = canonicalize_expr(*a, changed);
-            ExprKind::Neg(Box::new(a))
+            ExprKind::FNeg(Box::new(a))
         }
 
         ExprKind::Select(c, t, e) => {
