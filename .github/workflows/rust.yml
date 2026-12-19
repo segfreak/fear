@@ -16,5 +16,12 @@ jobs:
     steps:
     - uses: actions/checkout@v4
 
+    - name: Install Dependencies
+      run: |
+        wget -qO- https://llvm.org | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+        sudo add-apt-repository -y "deb http://llvm.org(lsb_release -cs)/ llvm-toolchain-$(lsb_release -cs)-22 main"
+        sudo apt update
+        sudo apt install -y llvm-22 llvm-22-dev llvm-22-runtime
+
     - name: Run tests
-      run: RUST_LOG=debug cargo test --release
+      run: RUST_LOG=debug cargo test --release --features fear_compiler_api/llvm22-1
