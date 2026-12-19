@@ -32,17 +32,17 @@ impl Value {
     }
 
     /// Get type of value
-    pub fn get_type(&self) -> Type {
+    pub fn ty(&self) -> Type {
         self.ty
     }
 
     /// Get instruction id who defines this value
-    pub fn get_def(&self) -> InstId {
+    pub fn def(&self) -> InstId {
         self.def
     }
 
     /// Get value uses
-    pub fn get_uses(&self) -> &[Use] {
+    pub fn uses(&self) -> &[Use] {
         &self.uses
     }
 }
@@ -55,12 +55,12 @@ pub struct Use {
 
 impl Use {
     /// Get user instruction
-    pub fn get_inst(&self) -> InstId {
+    pub fn inst(&self) -> InstId {
         self.inst
     }
 
     /// Get user operand index
-    pub fn get_index(&self) -> u32 {
+    pub fn index(&self) -> u32 {
         self.index
     }
 }
@@ -220,7 +220,7 @@ impl InstKind {
         }
     }
 
-    pub fn get_cost(&self) -> u8 {
+    pub fn cost(&self) -> u8 {
         match self {
             Self::GlobalAddr(_) => 0,
             Self::FuncAddr(_) => 0,
@@ -299,43 +299,43 @@ pub struct Block {
 }
 
 impl Block {
-    pub fn get_params(&self) -> &Vec<ValueId> {
+    pub fn params(&self) -> &Vec<ValueId> {
         &self.params
     }
 
-    pub fn get_params_mut(&mut self) -> &mut Vec<ValueId> {
+    pub fn params_mut(&mut self) -> &mut Vec<ValueId> {
         &mut self.params
     }
 
-    pub fn get_insts(&self) -> &Vec<InstId> {
+    pub fn insts(&self) -> &Vec<InstId> {
         &self.insts
     }
 
-    pub fn get_insts_mut(&mut self) -> &mut Vec<InstId> {
+    pub fn insts_mut(&mut self) -> &mut Vec<InstId> {
         &mut self.insts
     }
 
-    pub fn get_terminator(&self) -> &Option<InstId> {
+    pub fn terminator(&self) -> &Option<InstId> {
         &self.term
     }
 
-    pub fn get_terminator_mut(&mut self) -> &mut Option<InstId> {
+    pub fn terminator_mut(&mut self) -> &mut Option<InstId> {
         &mut self.term
     }
 
-    pub fn get_preds(&self) -> &Vec<BlockId> {
+    pub fn preds(&self) -> &Vec<BlockId> {
         &self.preds
     }
 
-    pub fn get_preds_mut(&mut self) -> &mut Vec<BlockId> {
+    pub fn preds_mut(&mut self) -> &mut Vec<BlockId> {
         &mut self.preds
     }
 
-    pub fn get_succs(&self) -> &Vec<BlockId> {
+    pub fn succs(&self) -> &Vec<BlockId> {
         &self.succs
     }
 
-    pub fn get_succs_mut(&mut self) -> &mut Vec<BlockId> {
+    pub fn succs_mut(&mut self) -> &mut Vec<BlockId> {
         &mut self.succs
     }
 }
@@ -386,46 +386,46 @@ impl FunctionDef {
         f
     }
 
-    pub fn get_hash(&self) -> u64 {
+    pub fn as_hash(&self) -> u64 {
         let mut state = DefaultHasher::default();
         self.hash(&mut state);
         state.finish()
     }
 
-    pub fn get_entry(&self) -> BlockId {
+    pub fn entry(&self) -> BlockId {
         self.entry
     }
 
-    pub fn get_entry_mut(&mut self) -> &mut BlockId {
+    pub fn entry_mut(&mut self) -> &mut BlockId {
         &mut self.entry
     }
 
-    pub fn get_blocks(&self) -> &HashMap<BlockId, Block> {
+    pub fn blocks(&self) -> &HashMap<BlockId, Block> {
         &self.blocks
     }
 
-    pub fn get_blocks_mut(&mut self) -> &mut HashMap<BlockId, Block> {
+    pub fn blocks_mut(&mut self) -> &mut HashMap<BlockId, Block> {
         &mut self.blocks
     }
 
-    pub fn get_block(&self, block: BlockId) -> Option<&Block> {
+    pub fn block(&self, block: BlockId) -> Option<&Block> {
         self.blocks.get(&block)
     }
 
-    pub fn get_block_mut(&mut self, block: BlockId) -> Option<&mut Block> {
+    pub fn block_mut(&mut self, block: BlockId) -> Option<&mut Block> {
         self.blocks.get_mut(&block)
     }
 
-    pub fn get_entry_block(&self) -> &Block {
-        self.get_block(self.get_entry()).unwrap()
+    pub fn entry_block(&self) -> &Block {
+        self.block(self.entry()).unwrap()
     }
 
-    pub fn get_block_params(&self, block: BlockId) -> &[ValueId] {
-        &self.get_block(block).unwrap().params
+    pub fn block_params(&self, block: BlockId) -> &[ValueId] {
+        &self.block(block).unwrap().params
     }
 
-    pub fn get_params(&self) -> &[ValueId] {
-        self.get_block_params(self.get_entry())
+    pub fn params(&self) -> &[ValueId] {
+        self.block_params(self.entry())
     }
 
     pub fn add_block_param(&mut self, block: BlockId, ty: Type) -> ValueId {
@@ -438,12 +438,12 @@ impl FunctionDef {
         self.add_block_param(self.entry, ty)
     }
 
-    pub fn get_block_ids(&self) -> Vec<BlockId> {
-        self.get_blocks().keys().cloned().collect()
+    pub fn block_ids(&self) -> Vec<BlockId> {
+        self.blocks().keys().cloned().collect()
     }
 
-    pub fn get_inst_ids(&self) -> Vec<InstId> {
-        self.get_insts().keys().cloned().collect()
+    pub fn inst_ids(&self) -> Vec<InstId> {
+        self.insts().keys().cloned().collect()
     }
 
     pub fn compute_rpo(&self) -> Vec<BlockId> {
@@ -594,11 +594,11 @@ impl FunctionDef {
         val.unwrap_or(ValueId::MAX)
     }
 
-    pub fn get_type_of(&self, v: ValueId) -> Type {
+    pub fn type_of(&self, v: ValueId) -> Type {
         self.values.get(&v).map(|v| v.ty).unwrap_or(Type::Void)
     }
 
-    pub fn get_value_def_in(&self, v: ValueId) -> Option<BlockId> {
+    pub fn value_def_in(&self, v: ValueId) -> Option<BlockId> {
         let val = &self.values[&v];
         if val.def == InstId::MAX {
             None
@@ -607,7 +607,7 @@ impl FunctionDef {
         }
     }
 
-    pub fn get_value_def(&self, v: ValueId) -> Option<InstId> {
+    pub fn value_def(&self, v: ValueId) -> Option<InstId> {
         let val = self.values.get(&v)?;
         if val.def == InstId::MAX {
             None
@@ -616,7 +616,7 @@ impl FunctionDef {
         }
     }
 
-    pub fn get_int_const(&self, v: ValueId) -> Option<i64> {
+    pub fn int_const(&self, v: ValueId) -> Option<i64> {
         let val = &self.values[&v];
         if val.def == InstId::MAX {
             return None;
@@ -628,7 +628,7 @@ impl FunctionDef {
         }
     }
 
-    pub fn get_float_const_bits(&self, v: ValueId) -> Option<u64> {
+    pub fn float_const_bits(&self, v: ValueId) -> Option<u64> {
         let val = &self.values[&v];
         if val.def == InstId::MAX {
             return None;
@@ -640,11 +640,11 @@ impl FunctionDef {
         }
     }
 
-    pub fn get_float_const(&self, v: ValueId) -> Option<f64> {
-        self.get_float_const_bits(v).map(f64::from_bits)
+    pub fn float_const(&self, v: ValueId) -> Option<f64> {
+        self.float_const_bits(v).map(f64::from_bits)
     }
 
-    pub fn get_jumpif_params<'a>(
+    pub fn jumpif_params<'a>(
         &'a self,
         inst: &'a Inst,
     ) -> Option<(ValueId, &'a [ValueId], &'a [ValueId])> {
@@ -655,8 +655,8 @@ impl FunctionDef {
         {
             let cond = inst.operands[0];
 
-            let t = self.get_block_params(then_block).len();
-            let e = self.get_block_params(else_block).len();
+            let t = self.block_params(then_block).len();
+            let e = self.block_params(else_block).len();
 
             let then_start = 1;
             let then_end = then_start + t;
@@ -951,8 +951,8 @@ impl FunctionDef {
         }
         let old = old.unwrap();
 
-        let old_cost = old.kind.get_cost();
-        let to_cost = to.kind.get_cost();
+        let old_cost = old.kind.cost();
+        let to_cost = to.kind.cost();
 
         if to_cost > old_cost {
             log::warn!("replacement is more expensive");
@@ -988,44 +988,44 @@ impl FunctionDef {
         }
     }
 
-    pub fn get_values(&self) -> &HashMap<ValueId, Value> {
+    pub fn values(&self) -> &HashMap<ValueId, Value> {
         &self.values
     }
 
-    pub fn get_value(&self, v: ValueId) -> Option<&Value> {
-        self.get_values().get(&v)
+    pub fn value(&self, v: ValueId) -> Option<&Value> {
+        self.values().get(&v)
     }
 
-    pub fn get_values_mut(&mut self) -> &mut HashMap<ValueId, Value> {
+    pub fn values_mut(&mut self) -> &mut HashMap<ValueId, Value> {
         &mut self.values
     }
 
-    pub fn get_value_mut(&mut self, v: ValueId) -> Option<&mut Value> {
-        self.get_values_mut().get_mut(&v)
+    pub fn value_mut(&mut self, v: ValueId) -> Option<&mut Value> {
+        self.values_mut().get_mut(&v)
     }
 
-    pub fn get_insts(&self) -> &HashMap<InstId, Inst> {
+    pub fn insts(&self) -> &HashMap<InstId, Inst> {
         &self.insts
     }
 
-    pub fn get_inst(&self, id: InstId) -> Option<&Inst> {
+    pub fn inst(&self, id: InstId) -> Option<&Inst> {
         self.insts.get(&id)
     }
 
-    pub fn get_insts_mut(&mut self) -> &mut HashMap<InstId, Inst> {
+    pub fn insts_mut(&mut self) -> &mut HashMap<InstId, Inst> {
         &mut self.insts
     }
 
-    pub fn get_inst_mut(&mut self, id: InstId) -> Option<&mut Inst> {
+    pub fn inst_mut(&mut self, id: InstId) -> Option<&mut Inst> {
         self.insts.get_mut(&id)
     }
 
     pub fn replace_uses(&mut self, from: ValueId, to: ValueId) {
         log::trace!("replacing %{} => %{}", from, to);
 
-        let uses = self.get_uses(from).to_vec();
+        let uses = self.uses(from).to_vec();
         for u in uses {
-            if let Some(inst) = self.get_inst_mut(u.inst) {
+            if let Some(inst) = self.inst_mut(u.inst) {
                 inst.operands[u.index as usize] = to;
             }
 
@@ -1049,7 +1049,7 @@ impl FunctionDef {
         self.values.get(&v).into_iter().flat_map(|v| v.uses.clone())
     }
 
-    pub fn get_uses(&self, v: ValueId) -> &[Use] {
+    pub fn uses(&self, v: ValueId) -> &[Use] {
         match self.values.get(&v) {
             Some(v) => &v.uses,
             None => &[],
@@ -1063,7 +1063,7 @@ impl FunctionDef {
             .flat_map(|val| val.uses.iter().map(|u| u.inst))
     }
 
-    pub fn get_users(&self, v: ValueId) -> Vec<InstId> {
+    pub fn users(&self, v: ValueId) -> Vec<InstId> {
         self.users_iter(v).collect()
     }
 }
@@ -1079,39 +1079,55 @@ pub struct Function {
 }
 
 impl Function {
-    pub fn definition(
-        name: &str,
+    pub fn new(
+        name: impl Into<String>,
+        signature: FunctionSignature,
+        linkage: Linkage,
+        calling_convention: CallingConvention,
+        definition: Option<FunctionDef>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            signature,
+            linkage,
+            calling_convention,
+            definition,
+        }
+    }
+
+    pub fn define(
+        name: impl Into<String>,
         signature: FunctionSignature,
         linkage: Linkage,
         calling_convention: CallingConvention,
         def: FunctionDef,
     ) -> Self {
-        let mut decl = Self::declaration(name, signature, linkage, calling_convention);
-        decl.definition = Some(def);
-        decl
+        Self::new(name, signature, linkage, calling_convention, Some(def))
     }
 
-    pub fn declaration(
-        name: &str,
+    pub fn declare(
+        name: impl Into<String>,
         signature: FunctionSignature,
         linkage: Linkage,
         calling_convention: CallingConvention,
     ) -> Self {
-        Self {
-            name: name.to_string(),
-            definition: None,
-            signature,
-            linkage,
-            calling_convention,
-        }
+        Self::new(name, signature, linkage, calling_convention, None)
     }
 
-    pub fn get_definition(&self) -> Option<&FunctionDef> {
+    pub fn definition(&self) -> Option<&FunctionDef> {
         self.definition.as_ref()
     }
 
-    pub fn get_definition_mut(&mut self) -> Option<&mut FunctionDef> {
+    pub fn definition_mut(&mut self) -> Option<&mut FunctionDef> {
         self.definition.as_mut()
+    }
+
+    pub fn is_definition(&self) -> bool {
+        self.definition.is_some()
+    }
+
+    pub fn is_declaration(&self) -> bool {
+        self.definition.is_none()
     }
 }
 
@@ -1181,7 +1197,7 @@ impl Module {
         id
     }
 
-    pub fn get_global(&self, glob: GlobalId) -> Option<&Global> {
+    pub fn global(&self, glob: GlobalId) -> Option<&Global> {
         self.globals.get(&glob)
     }
 
@@ -1204,7 +1220,7 @@ impl Module {
         linkage: Linkage,
         calling_convention: CallingConvention,
     ) -> FuncId {
-        let func = Function::declaration(name, signature, linkage, calling_convention);
+        let func = Function::declare(name, signature, linkage, calling_convention);
         self.add_function(func)
     }
 
@@ -1240,11 +1256,11 @@ impl Module {
         Ok(())
     }
 
-    pub fn get_function(&self, id: FuncId) -> Option<&Function> {
+    pub fn function(&self, id: FuncId) -> Option<&Function> {
         self.functions.get(&id)
     }
 
-    pub fn get_function_mut(&mut self, id: FuncId) -> Option<&mut Function> {
+    pub fn function_mut(&mut self, id: FuncId) -> Option<&mut Function> {
         self.functions.get_mut(&id)
     }
 
@@ -1449,7 +1465,7 @@ impl FunctionDef {
             || args
                 .iter()
                 .zip(params)
-                .any(|(&a, &b)| self.get_type_of(a) != self.get_type_of(b))
+                .any(|(&a, &b)| self.type_of(a) != self.type_of(b))
         {
             return false;
         }
@@ -1606,21 +1622,19 @@ pub mod tests {
         ty: Type,
         operands: &[ValueId],
     ) {
-        let inst_id = func
-            .get_value_def(value)
-            .expect("value must have a definition");
+        let inst_id = func.value_def(value).expect("value must have a definition");
 
-        let inst = func.get_inst(inst_id).expect("instruction must exist");
+        let inst = func.inst(inst_id).expect("instruction must exist");
 
         assert_eq!(inst.kind, kind);
         assert_eq!(inst.operands, operands);
-        assert_eq!(func.get_type_of(value), ty);
+        assert_eq!(func.type_of(value), ty);
     }
 
     fn assert_last_inst(func: &FunctionDef, block: BlockId, kind: InstKind, operands: &[ValueId]) {
-        let block = func.get_block(block).unwrap();
-        let inst_id = *block.get_insts().last().unwrap();
-        let inst = func.get_inst(inst_id).unwrap();
+        let block = func.block(block).unwrap();
+        let inst_id = *block.insts().last().unwrap();
+        let inst = func.inst(inst_id).unwrap();
 
         assert_eq!(inst.kind, kind);
         assert_eq!(inst.operands, operands);
@@ -1628,7 +1642,7 @@ pub mod tests {
 
     fn setup() -> (FunctionDef, BlockId, ValueId, ValueId) {
         let mut func = FunctionDef::new();
-        let block = func.get_entry();
+        let block = func.entry();
 
         let lhs = func.make_int_const(block, Type::Int64, 10);
         let rhs = func.make_int_const(block, Type::Int64, 20);
@@ -1639,19 +1653,19 @@ pub mod tests {
     #[test]
     fn test_integer_constants() {
         let mut func = FunctionDef::new();
-        let block = func.get_entry();
+        let block = func.entry();
 
         let value = func.make_int_const(block, Type::Int64, 42);
 
         assert_value(&func, value, InstKind::IConst(42), Type::Int64, &[]);
 
-        assert_eq!(func.get_int_const(value), Some(42));
+        assert_eq!(func.int_const(value), Some(42));
     }
 
     #[test]
     fn test_float_constants() {
         let mut func = FunctionDef::new();
-        let block = func.get_entry();
+        let block = func.entry();
 
         let value = func.make_float_const(block, Type::Float64, 3.14);
 
@@ -1663,20 +1677,20 @@ pub mod tests {
             &[],
         );
 
-        assert_eq!(func.get_float_const(value), Some(3.14));
+        assert_eq!(func.float_const(value), Some(3.14));
 
         let bits = 0x4009_21FB_5444_2D18;
         let value = func.make_float_const_from_bits(block, Type::Float64, bits);
 
         assert_value(&func, value, InstKind::FConst(bits), Type::Float64, &[]);
 
-        assert_eq!(func.get_float_const_bits(value), Some(bits));
+        assert_eq!(func.float_const_bits(value), Some(bits));
     }
 
     #[test]
     fn test_undef() {
         let mut func = FunctionDef::new();
-        let block = func.get_entry();
+        let block = func.entry();
 
         let value = func.make_undef(block, Type::Int64);
 
@@ -1686,7 +1700,7 @@ pub mod tests {
     #[test]
     fn test_select() {
         let mut func = FunctionDef::new();
-        let block = func.get_entry();
+        let block = func.entry();
 
         let cond = func.add_param(Type::Int1);
         let lhs = func.make_int_const(block, Type::Int64, 10);
@@ -1759,7 +1773,7 @@ pub mod tests {
     #[test]
     fn test_float_arithmetic() {
         let mut func = FunctionDef::new();
-        let block = func.get_entry();
+        let block = func.entry();
 
         let lhs = func.make_float_const(block, Type::Float64, 1.5);
         let rhs = func.make_float_const(block, Type::Float64, 2.5);
@@ -1801,7 +1815,7 @@ pub mod tests {
     #[test]
     fn test_float_comparison() {
         let mut func = FunctionDef::new();
-        let block = func.get_entry();
+        let block = func.entry();
 
         let lhs = func.make_float_const(block, Type::Float64, 1.0);
         let rhs = func.make_float_const(block, Type::Float64, 2.0);
@@ -1866,7 +1880,7 @@ pub mod tests {
     #[test]
     fn test_memory_operations() {
         let mut func = FunctionDef::new();
-        let block = func.get_entry();
+        let block = func.entry();
 
         let ptr = func.make_alloca(block, Type::Int64);
         assert_value(
@@ -1918,7 +1932,7 @@ pub mod tests {
     #[test]
     fn test_alloca_operations() {
         let mut func = FunctionDef::new();
-        let block = func.get_entry();
+        let block = func.entry();
 
         let ptr = func.make_nalloca(block, Type::Int32, 16);
 
@@ -1934,7 +1948,7 @@ pub mod tests {
     #[test]
     fn test_pointer_operations() {
         let mut func = FunctionDef::new();
-        let block = func.get_entry();
+        let block = func.entry();
 
         let base = func.add_param(Type::Pointer);
         let offset = func.make_int_const(block, Type::Int64, 4);
@@ -1977,26 +1991,26 @@ pub mod tests {
 
         assert_last_inst(&func, block, InstKind::Ret, &[value]);
 
-        let term = func.get_block(block).unwrap().get_terminator();
+        let term = func.block(block).unwrap().terminator();
         assert!(term.is_some());
     }
 
     #[test]
     fn test_void_return() {
         let mut func = FunctionDef::new();
-        let block = func.get_entry();
+        let block = func.entry();
 
         func.make_ret(block, None);
 
         assert_last_inst(&func, block, InstKind::Ret, &[]);
 
-        assert!(func.get_block(block).unwrap().get_terminator().is_some());
+        assert!(func.block(block).unwrap().terminator().is_some());
     }
 
     #[test]
     fn test_jump() {
         let mut func = FunctionDef::new();
-        let entry = func.get_entry();
+        let entry = func.entry();
         let target = func.create_block();
 
         let value = func.make_int_const(entry, Type::Int64, 42);
@@ -2006,15 +2020,15 @@ pub mod tests {
 
         assert_last_inst(&func, entry, InstKind::Jump(target), &[value]);
 
-        assert_eq!(func.get_block(entry).unwrap().get_succs(), &[target]);
-        assert_eq!(func.get_block(target).unwrap().get_preds(), &[entry]);
-        assert!(func.get_block(entry).unwrap().get_terminator().is_some());
+        assert_eq!(func.block(entry).unwrap().succs(), &[target]);
+        assert_eq!(func.block(target).unwrap().preds(), &[entry]);
+        assert!(func.block(entry).unwrap().terminator().is_some());
     }
 
     #[test]
     fn test_conditional_jump() {
         let mut func = FunctionDef::new();
-        let entry = func.get_entry();
+        let entry = func.entry();
 
         let then_block = func.create_block();
         let else_block = func.create_block();
@@ -2046,15 +2060,15 @@ pub mod tests {
         );
 
         assert_eq!(
-            func.get_block(entry).unwrap().get_succs(),
+            func.block(entry).unwrap().succs(),
             &[then_block, else_block],
         );
 
-        assert_eq!(func.get_block(then_block).unwrap().get_preds(), &[entry],);
+        assert_eq!(func.block(then_block).unwrap().preds(), &[entry],);
 
-        assert_eq!(func.get_block(else_block).unwrap().get_preds(), &[entry],);
+        assert_eq!(func.block(else_block).unwrap().preds(), &[entry],);
 
-        let term = func.get_block(entry).unwrap().get_terminator();
+        let term = func.block(entry).unwrap().terminator();
         assert!(term.is_some());
     }
 
@@ -2102,7 +2116,7 @@ pub mod tests {
         {
             let mut def = FunctionDef::new();
 
-            let entry = def.get_entry();
+            let entry = def.entry();
 
             let ptr = def.make_global_addr(entry, counter);
             let value = def.make_load(entry, false, Type::Int32, ptr);
@@ -2123,7 +2137,7 @@ pub mod tests {
         {
             let mut def = FunctionDef::new();
 
-            let entry = def.get_entry();
+            let entry = def.entry();
 
             let value = def.add_param(Type::Int32);
 
@@ -2145,7 +2159,7 @@ pub mod tests {
 
         {
             let mut def = FunctionDef::new();
-            let entry = def.get_entry();
+            let entry = def.entry();
 
             let ptr = def.make_global_addr(entry, counter);
             let old = def.make_load(entry, false, Type::Int32, ptr);
@@ -2169,7 +2183,7 @@ pub mod tests {
 
         {
             let mut def = FunctionDef::new();
-            let entry = def.get_entry();
+            let entry = def.entry();
 
             let ptr = def.make_global_addr(entry, constant);
             let value = def.make_load(entry, false, Type::Int32, ptr);
@@ -2189,7 +2203,7 @@ pub mod tests {
 
         {
             let mut def = FunctionDef::new();
-            let entry = def.get_entry();
+            let entry = def.entry();
 
             let ptr = def.make_global_addr(entry, message);
 

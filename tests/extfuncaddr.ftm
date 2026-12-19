@@ -1,0 +1,10 @@
+declare @putlx(i64) -> void
+declare @putchar(i32) -> void
+
+define @main() -> i32 {
+bb0:
+    %a = funcaddr @putlx
+    indcall %a void (i64 0xdeadbeef)
+    call void @putchar('\n')
+    ret 0
+}

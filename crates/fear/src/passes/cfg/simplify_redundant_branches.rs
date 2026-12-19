@@ -3,7 +3,7 @@ use super::*;
 /// `br cond, B(args), B(args)` is equivalent to `jmp B(args)`.
 /// If the argument lists differ, the branch is not redundant.
 pub(crate) fn simplify_redundant_branches(func: &mut FunctionDef) -> bool {
-    let blocks = func.get_block_ids();
+    let blocks = func.block_ids();
     let mut changed = false;
 
     for block in blocks {

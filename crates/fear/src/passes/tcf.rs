@@ -7,12 +7,12 @@ use crate::*;
 pub fn tcf(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
     use crate::IntCmp;
 
-    let func = m.get_function_mut(f).unwrap().get_definition_mut().unwrap();
+    let func = m.function_mut(f).unwrap().definition_mut().unwrap();
     let mut changed = false;
 
-    let inst_ids = func.get_inst_ids();
+    let inst_ids = func.inst_ids();
     for id in inst_ids {
-        let inst = match func.get_inst(id).cloned() {
+        let inst = match func.inst(id).cloned() {
             Some(i) => i,
             None => continue,
         };
@@ -35,7 +35,7 @@ pub fn tcf(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
                 IntCmp::Ne | IntCmp::ULt | IntCmp::Lt | IntCmp::UGt | IntCmp::Gt => 0,
             })
         } else {
-            match (func.get_int_const(lhs), func.get_int_const(rhs)) {
+            match (func.int_const(lhs), func.int_const(rhs)) {
                 (Some(a), Some(b)) => Some(eval_int_cmp(cmp_kind, a, b) as i64),
                 _ => None,
             }

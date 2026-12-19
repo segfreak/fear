@@ -5,12 +5,12 @@ use super::*;
 /// Every incoming edge is enumerated independently, including parallel
 /// Then/Else edges from the same predecessor.
 pub fn eliminate_redundant_block_params(func: &mut FunctionDef) -> bool {
-    let blocks = func.get_block_ids();
+    let blocks = func.block_ids();
     for block_id in blocks {
-        if block_id == func.get_entry() {
+        if block_id == func.entry() {
             continue;
         }
-        let Some(params) = func.get_block(block_id).map(|b| b.params.clone()) else {
+        let Some(params) = func.block(block_id).map(|b| b.params.clone()) else {
             continue;
         };
         if params.is_empty() {
@@ -41,7 +41,7 @@ pub fn eliminate_redundant_block_params(func: &mut FunctionDef) -> bool {
                             valid = false;
                             break;
                         };
-                        let then_count = func.get_block(then_block).map_or(0, |b| b.params.len());
+                        let then_count = func.block(then_block).map_or(0, |b| b.params.len());
                         term.operands.get(1 + then_count + param_index)
                     }
                 };
@@ -52,7 +52,7 @@ pub fn eliminate_redundant_block_params(func: &mut FunctionDef) -> bool {
                 if arg == param {
                     continue;
                 }
-                if func.get_type_of(arg) != func.get_type_of(param) {
+                if func.type_of(arg) != func.type_of(param) {
                     valid = false;
                     break;
                 }
@@ -75,9 +75,9 @@ pub fn eliminate_redundant_block_params(func: &mut FunctionDef) -> bool {
             // incoming edges. Entry parameters and values defined elsewhere
             // are the only admissible replacements here.
             if func
-                .get_block(block_id)
+                .block(block_id)
                 .is_some_and(|b| b.params.contains(&replacement))
-                || func.get_value_def_in(replacement) == Some(block_id)
+                || func.value_def_in(replacement) == Some(block_id)
             {
                 continue;
             }
@@ -97,7 +97,7 @@ pub fn eliminate_redundant_block_params(func: &mut FunctionDef) -> bool {
                             valid = false;
                             break;
                         };
-                        1 + func.get_block(then_block).map_or(0, |b| b.params.len()) + param_index
+                        1 + func.block(then_block).map_or(0, |b| b.params.len()) + param_index
                     }
                 };
                 edits.entry(term_id).or_default().push(position);
@@ -106,7 +106,7 @@ pub fn eliminate_redundant_block_params(func: &mut FunctionDef) -> bool {
                 continue;
             }
             for (term_id, positions) in &mut edits {
-                let Some(term) = func.get_inst(*term_id) else {
+                let Some(term) = func.inst(*term_id) else {
                     valid = false;
                     break;
                 };
@@ -126,13 +126,13 @@ pub fn eliminate_redundant_block_params(func: &mut FunctionDef) -> bool {
 
             // Change the parameter list first: replace_terminator validates
             // edge arity against the current target parameter counts.
-            if let Some(block) = func.get_block_mut(block_id) {
+            if let Some(block) = func.block_mut(block_id) {
                 block.params.remove(param_index);
             }
             func.replace_uses(param, replacement);
 
             for (term_id, positions) in edits {
-                let Some(mut new) = func.get_inst(term_id).cloned() else {
+                let Some(mut new) = func.inst(term_id).cloned() else {
                     continue;
                 };
                 for position in positions.into_iter().rev() {
@@ -141,7 +141,7 @@ pub fn eliminate_redundant_block_params(func: &mut FunctionDef) -> bool {
                 func.replace_terminator(new.parent, new);
             }
 
-            func.get_values_mut().remove(&param);
+            func.values_mut().remove(&param);
             func.recompute_control_flow();
             return true;
         }

@@ -2,7 +2,7 @@ use super::*;
 
 pub fn eliminate_dead_blocks(func: &mut FunctionDef) -> bool {
     func.recompute_control_flow();
-    let entry = func.get_entry();
+    let entry = func.entry();
     let mut reachable = HashSet::new();
     let mut queue = VecDeque::from([entry]);
     reachable.insert(entry);
@@ -16,7 +16,7 @@ pub fn eliminate_dead_blocks(func: &mut FunctionDef) -> bool {
     }
 
     let dead: Vec<_> = func
-        .get_block_ids()
+        .block_ids()
         .into_iter()
         .filter(|block| !reachable.contains(block))
         .collect();
@@ -28,7 +28,7 @@ pub fn eliminate_dead_blocks(func: &mut FunctionDef) -> bool {
     // blocks have no remaining uses when their defining block is removed.
     let dead_insts: Vec<_> = dead
         .iter()
-        .filter_map(|block| func.get_block(*block))
+        .filter_map(|block| func.block(*block))
         .flat_map(|block| block.insts.iter().copied())
         .collect();
     for inst in dead_insts {
@@ -39,17 +39,17 @@ pub fn eliminate_dead_blocks(func: &mut FunctionDef) -> bool {
     // every instruction in the unreachable subgraph has been detached.
     for block_id in &dead {
         let params = func
-            .get_block(*block_id)
+            .block(*block_id)
             .map(|block| block.params.clone())
             .unwrap_or_default();
         for value in params {
-            debug_assert!(func.get_uses(value).is_empty());
-            func.get_values_mut().remove(&value);
+            debug_assert!(func.uses(value).is_empty());
+            func.values_mut().remove(&value);
         }
     }
 
     for block in dead {
-        func.get_blocks_mut().remove(&block);
+        func.blocks_mut().remove(&block);
     }
     func.recompute_control_flow();
     true

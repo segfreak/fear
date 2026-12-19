@@ -4,17 +4,17 @@ use target_lexicon::Triple;
 // tail recursion elimination
 pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
     let (entry_block, entry_params, ret_ty) = {
-        let func = match module.get_function(fid) {
+        let func = match module.function(fid) {
             Some(f) => f,
             None => return false,
         };
-        let def = match func.get_definition() {
+        let def = match func.definition() {
             Some(d) => d,
             None => return false,
         };
         (
-            def.get_entry(),
-            def.get_entry_block().params.clone(),
+            def.entry(),
+            def.entry_block().params.clone(),
             func.signature.returns,
         )
     };
@@ -22,18 +22,18 @@ pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
     let entry_param_count = entry_params.len();
 
     let candidates: Vec<(InstId, InstId, BlockId)> = {
-        let func = module.get_function(fid).unwrap();
-        let def = func.get_definition().unwrap();
+        let func = module.function(fid).unwrap();
+        let def = func.definition().unwrap();
 
         let mut found = Vec::new();
 
-        for (&bid, block) in def.get_blocks() {
+        for (&bid, block) in def.blocks() {
             let term_id = match block.term {
                 Some(t) => t,
                 None => continue,
             };
 
-            let term = def.get_inst(term_id).unwrap();
+            let term = def.inst(term_id).unwrap();
             if !matches!(term.kind, InstKind::Ret) {
                 continue;
             }
@@ -45,7 +45,7 @@ pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
                 None => continue,
             };
 
-            let call_inst = def.get_inst(call_id).unwrap();
+            let call_inst = def.inst(call_id).unwrap();
             if !matches!(call_inst.kind, InstKind::Call(callee) if callee == fid) {
                 continue;
             }
@@ -74,16 +74,16 @@ pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
     }
 
     let def = module
-        .get_function_mut(fid)
+        .function_mut(fid)
         .unwrap()
-        .get_definition_mut()
+        .definition_mut()
         .unwrap();
 
     let loop_header = def.create_block();
     let loop_header_params: Vec<ValueId> = entry_params
         .iter()
         .map(|&p| {
-            let ty = def.get_type_of(p);
+            let ty = def.type_of(p);
             def.add_block_param(loop_header, ty)
         })
         .collect();
@@ -92,24 +92,24 @@ pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
         def.replace_uses(old_param, new_param);
     }
 
-    let entry_insts: Vec<InstId> = def.get_entry_block().insts.clone();
-    let entry_term = def.get_entry_block().term;
+    let entry_insts: Vec<InstId> = def.entry_block().insts.clone();
+    let entry_term = def.entry_block().term;
 
     for &inst_id in &entry_insts {
-        def.get_inst_mut(inst_id).unwrap().parent = loop_header;
+        def.inst_mut(inst_id).unwrap().parent = loop_header;
     }
-    def.get_block_mut(loop_header).unwrap().insts = entry_insts;
-    def.get_block_mut(entry_block).unwrap().insts = Vec::new();
+    def.block_mut(loop_header).unwrap().insts = entry_insts;
+    def.block_mut(entry_block).unwrap().insts = Vec::new();
 
-    def.get_block_mut(loop_header).unwrap().term = entry_term;
-    def.get_block_mut(entry_block).unwrap().term = None;
+    def.block_mut(loop_header).unwrap().term = entry_term;
+    def.block_mut(entry_block).unwrap().term = None;
 
-    let entry_succs = def.get_entry_block().succs.clone();
-    def.get_block_mut(loop_header).unwrap().succs = entry_succs.clone();
-    def.get_block_mut(entry_block).unwrap().succs = vec![loop_header];
+    let entry_succs = def.entry_block().succs.clone();
+    def.block_mut(loop_header).unwrap().succs = entry_succs.clone();
+    def.block_mut(entry_block).unwrap().succs = vec![loop_header];
 
     for succ in &entry_succs {
-        let preds = &mut def.get_block_mut(*succ).unwrap().preds;
+        let preds = &mut def.block_mut(*succ).unwrap().preds;
         for p in preds.iter_mut() {
             if *p == entry_block {
                 *p = loop_header;
@@ -117,13 +117,13 @@ pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
         }
     }
 
-    def.get_block_mut(loop_header).unwrap().preds = vec![entry_block];
+    def.block_mut(loop_header).unwrap().preds = vec![entry_block];
 
-    let entry_param_ids = def.get_entry_block().params.clone();
+    let entry_param_ids = def.entry_block().params.clone();
     def.make_jump(entry_block, loop_header, entry_param_ids);
 
     for (call_id, term_id, bid) in candidates {
-        let call_args = def.get_inst(call_id).unwrap().operands.clone();
+        let call_args = def.inst(call_id).unwrap().operands.clone();
 
         def.remove_inst(call_id);
 
@@ -137,7 +137,7 @@ pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
         def.replace_inst(term_id, new_term);
 
         {
-            let block = def.get_block_mut(bid).unwrap();
+            let block = def.block_mut(bid).unwrap();
             block.term = Some(term_id);
 
             if !block.succs.contains(&loop_header) {
@@ -146,7 +146,7 @@ pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
         }
 
         {
-            let header = def.get_block_mut(loop_header).unwrap();
+            let header = def.block_mut(loop_header).unwrap();
             if !header.preds.contains(&bid) {
                 header.preds.push(bid);
             }

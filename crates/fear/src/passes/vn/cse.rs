@@ -22,15 +22,15 @@ struct InstKey {
 }
 
 pub fn cse(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
-    let func = m.get_function_mut(f).unwrap().get_definition_mut().unwrap();
+    let func = m.function_mut(f).unwrap().definition_mut().unwrap();
 
     let mut changed = false;
 
     let mut table: HashMap<(BlockId, InstKey), ValueId> = HashMap::new();
 
-    let inst_ids = func.get_inst_ids();
+    let inst_ids = func.inst_ids();
     for id in inst_ids {
-        let inst = match func.get_inst(id).cloned() {
+        let inst = match func.inst(id).cloned() {
             Some(i) => i,
             None => continue,
         };
@@ -44,12 +44,12 @@ pub fn cse(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
             continue;
         }
 
-        let ty = func.get_type_of(result);
+        let ty = func.type_of(result);
 
         let ops: Vec<(ValueId, Type)> = inst
             .operands
             .iter()
-            .map(|&v| (v, func.get_type_of(v)))
+            .map(|&v| (v, func.type_of(v)))
             .collect();
 
         let key = InstKey {
@@ -63,11 +63,11 @@ pub fn cse(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
                 log::trace!(
                     "replacing %{}:{} (B{}) -> %{}:{} (B{})",
                     result,
-                    func.get_type_of(result),
-                    func.get_value_def_in(result).unwrap(),
+                    func.type_of(result),
+                    func.value_def_in(result).unwrap(),
                     existing,
-                    func.get_type_of(existing),
-                    func.get_value_def_in(existing).unwrap(),
+                    func.type_of(existing),
+                    func.value_def_in(existing).unwrap(),
                 );
                 func.replace_uses(result, existing);
                 func.remove_inst(id);

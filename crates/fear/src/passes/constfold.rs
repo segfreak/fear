@@ -39,13 +39,13 @@ pub fn eval_float_cmp(cmp: crate::FloatCmp, a: f64, b: f64) -> bool {
 }
 
 pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
-    let func = m.get_function_mut(f).unwrap().get_definition_mut().unwrap();
+    let func = m.function_mut(f).unwrap().definition_mut().unwrap();
 
     let mut changed = false;
 
-    let inst_ids = func.get_inst_ids();
+    let inst_ids = func.inst_ids();
     for id in inst_ids {
-        let inst = match func.get_inst(id).cloned() {
+        let inst = match func.inst(id).cloned() {
             Some(i) => i,
             None => continue,
         };
@@ -53,7 +53,7 @@ pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
         let c: Vec<Option<i64>> = inst
             .operands
             .iter()
-            .map(|&v| func.get_int_const(v))
+            .map(|&v| func.int_const(v))
             .collect();
 
         let folded = match inst.kind {
@@ -93,7 +93,7 @@ pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
             },
             InstKind::LShl => match (c[0], c[1]) {
                 (Some(a), Some(b)) => {
-                    let ty = func.get_type_of(inst.operands[0]);
+                    let ty = func.type_of(inst.operands[0]);
                     let bit_width = ty.bitwidth(triple);
 
                     let lhs = a as u64;
@@ -109,7 +109,7 @@ pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
             },
             InstKind::LShr => match (c[0], c[1]) {
                 (Some(a), Some(b)) => {
-                    let ty = func.get_type_of(inst.operands[0]);
+                    let ty = func.type_of(inst.operands[0]);
                     let bit_width = ty.bitwidth(triple);
 
                     let lhs = a as u64;
@@ -125,7 +125,7 @@ pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
             },
             InstKind::AShr => match (c[0], c[1]) {
                 (Some(a), Some(b)) => {
-                    let ty = func.get_type_of(inst.operands[0]);
+                    let ty = func.type_of(inst.operands[0]);
                     let bit_width = ty.bitwidth(triple);
 
                     if b < 0 {
@@ -150,7 +150,7 @@ pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
             _ => None,
         };
 
-        // let ty = inst.result.map(|r| func.get_type_of(r)).unwrap_or(Type::I32);
+        // let ty = inst.result.map(|r| func.type_of(r)).unwrap_or(Type::I32);
         // if let Some(val) = folded {
         //     let new_const = func.make_iconst(block, ty, val);
         //     func.replace_value(result, new_const);
@@ -159,7 +159,7 @@ pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
 
         if let Some(val) = folded {
             func.remove_inst_uses(id);
-            let inst = func.get_inst_mut(id).unwrap();
+            let inst = func.inst_mut(id).unwrap();
 
             // 2. mutate instruction
             inst.kind = InstKind::IConst(val);

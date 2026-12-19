@@ -31,7 +31,7 @@ impl FearCodegen {
             let block = &src.blocks[id];
             let is_entry = src.get_entry() == *id;
             let did = if is_entry {
-                dst.get_entry()
+                dst.entry()
             } else {
                 dst.create_block()
             };

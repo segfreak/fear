@@ -4,7 +4,7 @@ use target_lexicon::Triple;
 use crate::{analysis::dom, *};
 
 pub fn mem2reg(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
-    let func = m.get_function_mut(f).unwrap().get_definition_mut().unwrap();
+    let func = m.function_mut(f).unwrap().definition_mut().unwrap();
 
     let promotable = collect_promotable(func);
     if promotable.is_empty() {
@@ -22,12 +22,12 @@ pub fn mem2reg(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
     let mut changed = false;
 
     for alloca_val in promotable {
-        let alloca_inst = match func.get_value_def(alloca_val) {
+        let alloca_inst = match func.value_def(alloca_val) {
             Some(id) => id,
             None => continue,
         };
 
-        let alloca_ty = match func.get_inst(alloca_inst).map(|i| i.kind.clone()) {
+        let alloca_ty = match func.inst(alloca_inst).map(|i| i.kind.clone()) {
             Some(InstKind::Alloca(ty)) => ty,
             _ => continue,
         };
@@ -51,7 +51,7 @@ pub fn mem2reg(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
 fn collect_promotable(func: &FunctionDef) -> Vec<ValueId> {
     let mut out = Vec::new();
 
-    for inst in func.get_insts().values() {
+    for inst in func.insts().values() {
         if !inst.kind.is_alloca() {
             continue;
         }
@@ -61,20 +61,20 @@ fn collect_promotable(func: &FunctionDef) -> Vec<ValueId> {
             None => continue,
         };
 
-        let val = match func.get_value(result) {
+        let val = match func.value(result) {
             Some(v) => v,
             None => continue,
         };
 
-        let promotable = val.get_uses().iter().all(|u| {
-            let using_inst = match func.get_inst(u.get_inst()) {
+        let promotable = val.uses().iter().all(|u| {
+            let using_inst = match func.inst(u.inst()) {
                 Some(i) => i,
                 None => return false,
             };
 
             match &using_inst.kind {
-                InstKind::Load { volatile: false } => u.get_index() == 0,
-                InstKind::Store { volatile: false } => u.get_index() == 0,
+                InstKind::Load { volatile: false } => u.index() == 0,
+                InstKind::Store { volatile: false } => u.index() == 0,
                 _ => false,
             }
         });
@@ -121,7 +121,7 @@ fn rename(
     idom: &HashMap<BlockId, BlockId>,
     phi_blocks: &HashMap<BlockId, ValueId>,
 ) {
-    let entry = func.get_entry();
+    let entry = func.entry();
     if rpo.is_empty() {
         return;
     }
@@ -168,14 +168,14 @@ fn rename_block(
     let mut current = stack.last().copied().unwrap_or(undef);
 
     let insts: Vec<InstId> = func
-        .get_block(block_id)
+        .block(block_id)
         .map(|b| b.insts.clone())
         .unwrap_or_default();
 
     let mut to_remove: Vec<InstId> = Vec::new();
 
     for inst_id in insts {
-        let inst = match func.get_inst(inst_id) {
+        let inst = match func.inst(inst_id) {
             Some(i) => i.clone(),
             None => continue,
         };
@@ -213,7 +213,7 @@ fn rename_block(
     let outgoing = stack.last().copied().unwrap_or(undef);
 
     let succs: Vec<BlockId> = func
-        .get_block(block_id)
+        .block(block_id)
         .map(|b| b.succs.clone())
         .unwrap_or_default();
 
@@ -241,35 +241,35 @@ fn rename_block(
 }
 
 fn append_edge_value(func: &mut FunctionDef, pred: BlockId, value: ValueId) {
-    let term_id = match func.get_block(pred).and_then(|b| b.term) {
+    let term_id = match func.block(pred).and_then(|b| b.term) {
         Some(id) => id,
         None => return,
     };
 
-    if let Some(term) = func.get_inst_mut(term_id) {
+    if let Some(term) = func.inst_mut(term_id) {
         term.operands.push(value);
     }
 
     func.add_use(value, term_id, {
-        let term = func.get_inst(term_id).unwrap();
+        let term = func.inst(term_id).unwrap();
         (term.operands.len() - 1) as u32
     });
 }
 
 fn materialize_undef(func: &mut FunctionDef, ty: Type) -> ValueId {
-    func.make_undef(func.get_entry(), ty)
+    func.make_undef(func.entry(), ty)
 }
 
 fn store_blocks(func: &FunctionDef, alloca_val: ValueId) -> HashSet<BlockId> {
     let mut out = HashSet::new();
 
     let uses = func
-        .get_value(alloca_val)
-        .map(|v| v.get_uses())
+        .value(alloca_val)
+        .map(|v| v.uses())
         .unwrap_or_default();
 
     for u in uses {
-        let inst = match func.get_inst(u.get_inst()) {
+        let inst = match func.inst(u.inst()) {
             Some(i) => i,
             None => continue,
         };

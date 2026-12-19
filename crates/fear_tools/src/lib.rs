@@ -42,8 +42,8 @@ pub fn optimize_module(
 
         for id in function_ids {
             let old_def = module
-                .get_function(id)
-                .and_then(|func| func.get_definition())
+                .function(id)
+                .and_then(|func| func.definition())
                 .cloned();
 
             if let Some(def) = old_def {
@@ -67,8 +67,8 @@ pub fn optimize_module(
 
                 let new_def = exprtree_codegen_fear::codegen(&tdef);
 
-                if let Some(func) = module.get_function_mut(id)
-                    && let Some(def_ref) = func.get_definition_mut()
+                if let Some(func) = module.function_mut(id)
+                    && let Some(def_ref) = func.definition_mut()
                 {
                     *def_ref = new_def;
                 }

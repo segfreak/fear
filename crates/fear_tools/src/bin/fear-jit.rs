@@ -111,7 +111,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let config = JitConfig::new(
-        Backend::new_for_jit().ok_or("no jit backend avaible")?,
+        cli.backend
+            .unwrap_or(Backend::new_for_jit().ok_or("no jit backend avaible")?),
         cli.opt_level,
         false,
     );

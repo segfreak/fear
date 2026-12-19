@@ -6,29 +6,29 @@ fn can_eliminate(inst: &Inst) -> bool {
 }
 
 pub fn dce(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
-    let func = m.get_function_mut(f).unwrap().get_definition_mut().unwrap();
+    let func = m.function_mut(f).unwrap().definition_mut().unwrap();
 
     let mut changed = false;
 
     let mut worklist: Vec<ValueId> = func
-        .get_values()
+        .values()
         .iter()
-        .filter(|(_, v)| v.get_uses().is_empty())
+        .filter(|(_, v)| v.uses().is_empty())
         .map(|(&id, _)| id)
         .collect();
 
     while let Some(v) = worklist.pop() {
-        let val = match func.get_value(v) {
+        let val = match func.value(v) {
             Some(v) => v,
             None => continue,
         };
 
-        let inst_id = val.get_def();
+        let inst_id = val.def();
         if inst_id == InstId::MAX {
             continue;
         }
 
-        let inst = match func.get_inst(inst_id) {
+        let inst = match func.inst(inst_id) {
             Some(i) => i.clone(),
             None => continue,
         };
@@ -44,8 +44,8 @@ pub fn dce(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
 
         for op in ops {
             #[allow(clippy::collapsible_if)]
-            if let Some(v) = func.get_value(op) {
-                if v.get_uses().is_empty() {
+            if let Some(v) = func.value(op) {
+                if v.uses().is_empty() {
                     worklist.push(op);
                 }
             }

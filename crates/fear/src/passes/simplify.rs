@@ -2,15 +2,15 @@ use crate::*;
 use target_lexicon::Triple;
 
 fn is_zero(func: &FunctionDef, v: ValueId) -> bool {
-    func.get_int_const(v) == Some(0)
+    func.int_const(v) == Some(0)
 }
 
 fn is_one(func: &FunctionDef, v: ValueId) -> bool {
-    func.get_int_const(v) == Some(1)
+    func.int_const(v) == Some(1)
 }
 
 fn is_all_ones(func: &FunctionDef, v: ValueId) -> bool {
-    let ty = func.get_type_of(v);
+    let ty = func.type_of(v);
 
     let expected = match ty {
         Type::Int8 => u8::MAX as u64,
@@ -22,7 +22,7 @@ fn is_all_ones(func: &FunctionDef, v: ValueId) -> bool {
         }
     };
 
-    if let Some(val) = func.get_int_const(v) {
+    if let Some(val) = func.int_const(v) {
         val as u64 == expected
     } else {
         false
@@ -30,7 +30,7 @@ fn is_all_ones(func: &FunctionDef, v: ValueId) -> bool {
 }
 
 pub fn try_simplify(func: &mut FunctionDef, id: InstId) -> bool {
-    let inst = match func.get_inst(id) {
+    let inst = match func.inst(id) {
         Some(i) => &i.clone(),
         None => return false,
     };
@@ -57,7 +57,7 @@ pub fn try_simplify(func: &mut FunctionDef, id: InstId) -> bool {
             }
 
             if a == b {
-                let zero = func.make_int_const(inst.parent, func.get_type_of(a), 0);
+                let zero = func.make_int_const(inst.parent, func.type_of(a), 0);
                 return replace(func, inst, id, zero);
             }
         }
@@ -66,7 +66,7 @@ pub fn try_simplify(func: &mut FunctionDef, id: InstId) -> bool {
             let (a, b) = bin(inst);
 
             if is_zero(func, a) || is_zero(func, b) {
-                let zero = func.make_int_const(inst.parent, func.get_type_of(a), 0);
+                let zero = func.make_int_const(inst.parent, func.type_of(a), 0);
                 return replace(func, inst, id, zero);
             }
 
@@ -83,7 +83,7 @@ pub fn try_simplify(func: &mut FunctionDef, id: InstId) -> bool {
             let (a, b) = bin(inst);
 
             if is_zero(func, a) || is_zero(func, b) {
-                let zero = func.make_int_const(inst.parent, func.get_type_of(a), 0);
+                let zero = func.make_int_const(inst.parent, func.type_of(a), 0);
                 return replace(func, inst, id, zero);
             }
 
@@ -132,7 +132,7 @@ pub fn try_simplify(func: &mut FunctionDef, id: InstId) -> bool {
             }
 
             if a == b {
-                let zero = func.make_int_const(inst.parent, func.get_type_of(a), 0);
+                let zero = func.make_int_const(inst.parent, func.type_of(a), 0);
                 return replace(func, inst, id, zero);
             }
         }
@@ -140,7 +140,7 @@ pub fn try_simplify(func: &mut FunctionDef, id: InstId) -> bool {
         InstKind::Select => {
             let (c, t, e) = (inst.operands[0], inst.operands[1], inst.operands[2]);
 
-            if let Some(c) = func.get_int_const(c) {
+            if let Some(c) = func.int_const(c) {
                 match c {
                     0 => {
                         return replace(func, inst, id, e);
@@ -167,16 +167,16 @@ fn replace(func: &mut FunctionDef, inst: &Inst, id: InstId, val: ValueId) -> boo
 }
 
 pub fn simplify(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
-    let func = m.get_function_mut(f).unwrap().get_definition_mut().unwrap();
+    let func = m.function_mut(f).unwrap().definition_mut().unwrap();
 
     let mut changed = false;
 
     loop {
         let mut local_change = false;
 
-        let inst_ids = func.get_inst_ids();
+        let inst_ids = func.inst_ids();
         for id in inst_ids {
-            if !func.get_insts().contains_key(&id) {
+            if !func.insts().contains_key(&id) {
                 continue;
             }
 

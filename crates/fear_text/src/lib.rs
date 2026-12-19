@@ -168,7 +168,7 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
 
     let res_ty = inst
         .result
-        .map(|r| def.get_type_of(r))
+        .map(|r| def.type_of(r))
         .unwrap_or(Type::Void);
 
     if let Some(r) = inst.result
@@ -268,7 +268,7 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
             then_block,
             else_block,
         } => {
-            let (c, t, e) = def.get_jumpif_params(inst).expect("jumpif");
+            let (c, t, e) = def.jumpif_params(inst).expect("jumpif");
             w!(
                 o,
                 "condbr %{c}, {}, {}",
@@ -292,7 +292,7 @@ fn print_def(o: &mut String, def: &FunctionDef, names: &Names) {
     let mut order = def.compute_rpo();
     let seen: HashSet<BlockId> = order.iter().copied().collect();
     let mut rest: Vec<BlockId> = def
-        .get_block_ids()
+        .block_ids()
         .into_iter()
         .filter(|b| !seen.contains(b))
         .collect();
@@ -300,29 +300,29 @@ fn print_def(o: &mut String, def: &FunctionDef, names: &Names) {
     order.extend(rest);
 
     for bid in order {
-        let block = def.get_block(bid).unwrap();
+        let block = def.block(bid).unwrap();
 
         w!(o, "bb{bid}");
-        let params = block.get_params();
+        let params = block.params();
         if !params.is_empty() {
             let ps = params
                 .iter()
-                .map(|p| format!("%{p}: {}", def.get_type_of(*p)))
+                .map(|p| format!("%{p}: {}", def.type_of(*p)))
                 .collect::<Vec<_>>()
                 .join(", ");
             w!(o, "({ps})");
         }
         o.push_str(":\n");
 
-        for inst_id in block.get_insts() {
-            if let Some(inst) = def.get_inst(*inst_id) {
+        for inst_id in block.insts() {
+            if let Some(inst) = def.inst(*inst_id) {
                 print_inst(o, def, names, inst);
             }
         }
 
-        if let Some(t) = *block.get_terminator() {
-            if !block.get_insts().contains(&t) {
-                if let Some(inst) = def.get_inst(t) {
+        if let Some(t) = *block.terminator() {
+            if !block.insts().contains(&t) {
+                if let Some(inst) = def.inst(t) {
                     print_inst(o, def, names, inst);
                 }
             }
@@ -406,7 +406,7 @@ pub fn print_module(m: &Module) -> String {
             .collect::<Vec<_>>()
             .join(", ");
 
-        let is_definition = f.get_definition().is_some();
+        let is_definition = f.definition().is_some();
         let kw = if is_definition { "define" } else { "declare" };
 
         w!(
@@ -430,7 +430,7 @@ pub fn print_module(m: &Module) -> String {
             w!(o, " {}", attrs.join(" "));
         }
 
-        if let Some(def) = f.get_definition() {
+        if let Some(def) = f.definition() {
             o.push_str(" {\n");
             print_def(&mut o, def, &names);
             o.push_str("}\n\n");
@@ -1095,7 +1095,7 @@ impl Ctx<'_> {
             };
 
             if let Some(expected) = expected {
-                let actual = def.get_type_of(v);
+                let actual = def.type_of(v);
                 if actual != expected {
                     return c.err(format!("expected `{expected}` value, got `{actual}`"));
                 }
@@ -1164,7 +1164,7 @@ impl Ctx<'_> {
     ) -> R<Vec<ValueId>> {
         c.expect('(')?;
 
-        let params = def.get_block(to).unwrap().get_params().clone();
+        let params = def.block(to).unwrap().params().clone();
         let mut values = Vec::with_capacity(params.len());
 
         if c.eat(')') {
@@ -1181,7 +1181,7 @@ impl Ctx<'_> {
                 return c.err("too many block arguments");
             };
 
-            let ty = def.get_type_of(param);
+            let ty = def.type_of(param);
             values.push(self.value(def, blk, c, Some(ty))?);
 
             if c.eat(',') {
@@ -1209,7 +1209,7 @@ impl Ctx<'_> {
     ) -> R<Vec<ValueId>> {
         c.expect('(')?;
 
-        let callee = module.get_function(to).unwrap();
+        let callee = module.function(to).unwrap();
         let ptypes = callee.signature.params.clone();
 
         let mut values = Vec::with_capacity(ptypes.len());
@@ -1288,7 +1288,7 @@ fn parse_body(module: &Module, retype: Type, lines: &[Line], syms: &Symbols) -> 
 
         let bid = if first {
             first = false;
-            def.get_entry()
+            def.entry()
         } else {
             def.create_block()
         };
@@ -1471,7 +1471,7 @@ fn parse_inst(
         "cmp" => {
             let k: IntCmp = c.val("integer predicate")?;
             let a = ctx.value(def, blk, c, None)?;
-            let ty = def.get_type_of(a);
+            let ty = def.type_of(a);
             c.expect(',')?;
             let b = ctx.value_of(def, blk, c, ty)?;
             def.make_int_cmp(blk, k, a, b)
@@ -1479,7 +1479,7 @@ fn parse_inst(
         "fcmp" => {
             let k: FloatCmp = c.val("float predicate")?;
             let a = ctx.value(def, blk, c, None)?;
-            let ty = def.get_type_of(a);
+            let ty = def.type_of(a);
             c.expect(',')?;
             let b = ctx.value_of(def, blk, c, ty)?;
             def.make_float_cmp(blk, k, a, b)

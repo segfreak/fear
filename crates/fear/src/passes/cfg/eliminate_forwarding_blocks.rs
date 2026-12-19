@@ -5,13 +5,13 @@ use super::*;
 /// use motion and avoids the ambiguous `redirect_edge(from, old, ...)` API.
 pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
     func.recompute_control_flow();
-    let blocks = func.get_block_ids();
+    let blocks = func.block_ids();
 
     for block_id in blocks {
-        if block_id == func.get_entry() {
+        if block_id == func.entry() {
             continue;
         }
-        let Some(block) = func.get_block(block_id).cloned() else {
+        let Some(block) = func.block(block_id).cloned() else {
             continue;
         };
         if !block.params.is_empty() || block.insts.len() != 1 {
@@ -20,7 +20,7 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
         let Some(term_id) = block.term else {
             continue;
         };
-        let Some(term) = func.get_inst(term_id).cloned() else {
+        let Some(term) = func.inst(term_id).cloned() else {
             continue;
         };
         let InstKind::Jump(target) = term.kind else {
@@ -52,7 +52,7 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
             continue;
         };
         let mut replacement = pred_term.clone();
-        let target_params = func.get_block(target).map_or(0, |b| b.params.len());
+        let target_params = func.block(target).map_or(0, |b| b.params.len());
         if term.operands.len() != target_params {
             continue;
         }
@@ -72,7 +72,7 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
                 },
                 EdgeKind::Else,
             ) if *else_block == block_id => {
-                let then_params = func.get_block(*then_block).map_or(0, |b| b.params.len());
+                let then_params = func.block(*then_block).map_or(0, |b| b.params.len());
                 let old_else_params = block.params.len();
                 let start = 1 + then_params;
                 replacement

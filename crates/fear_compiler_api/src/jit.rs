@@ -268,7 +268,7 @@ impl JitSession {
 
     pub fn finalize(&mut self) -> Result<(), JitError> {
         self.ensure_building()?;
-
+        log::debug!("finalizing jit-session");
         match &mut self.engine {
             #[cfg(feature = "cranelift")]
             JitEngine::Cranelift(jit) => jit.finalize(),
@@ -372,7 +372,8 @@ mod cranelift_jit_impl {
 
         pub fn finalize(&mut self) -> Result<(), JitError> {
             let m = link_modules("anonymous", &self.modules).unwrap().module;
-            self.codegen.lower_module(&m);
+            self.codegen.lower_module(&m)?;
+            log::debug!("finalizing cranelift jit-session");
             self.codegen.finalize();
             Ok(())
         }
@@ -535,7 +536,7 @@ mod tests {
         let mut module = Module::new("jit_test");
 
         let mut fd = FunctionDef::new();
-        let entry = fd.get_entry();
+        let entry = fd.entry();
 
         let lhs = fd.add_param(Type::Int64);
         let rhs = fd.add_param(Type::Int64);
@@ -543,7 +544,7 @@ mod tests {
         let result = fd.make_int_add(entry, Type::Int64, lhs, rhs);
         fd.make_ret(entry, Some(result));
 
-        let func = Function::definition(
+        let func = Function::define(
             "add",
             FunctionSignature::new(vec![Type::Int64, Type::Int64], Type::Int64),
             Linkage::External,
@@ -559,7 +560,7 @@ mod tests {
         let mut module = Module::new("jit_test");
 
         let mut fd = FunctionDef::new();
-        let entry = fd.get_entry();
+        let entry = fd.entry();
 
         let lhs = fd.add_param(Type::Int64);
         let rhs = fd.add_param(Type::Int64);
@@ -567,7 +568,7 @@ mod tests {
         let result = fd.make_int_sub(entry, Type::Int64, lhs, rhs);
         fd.make_ret(entry, Some(result));
 
-        let func = Function::definition(
+        let func = Function::define(
             "sub",
             FunctionSignature::new(vec![Type::Int64, Type::Int64], Type::Int64),
             Linkage::External,

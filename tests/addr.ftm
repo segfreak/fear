@@ -1,0 +1,30 @@
+define @foo() -> i32 {
+bb0:
+    ret i32 42
+}
+
+define @direct_foo() -> i32 {
+bb0:
+    %0 = call i32 @foo()
+    ret %0
+}
+
+define @indirect_foo() -> i32 {
+bb0:
+    %0 = funcaddr @foo
+    %1 = indcall %0 i32 ()
+    ret %1
+}
+
+define @main() -> i32 {
+bb0:
+    %l = call i32 @direct_foo()
+    %r = call i32 @indirect_foo()
+    
+    %c = cmp eq %l, %r
+    condbr %c, bb1, bb2 
+bb1:
+    ret 0
+bb2:
+    ret 1
+}

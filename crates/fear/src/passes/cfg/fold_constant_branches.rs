@@ -1,7 +1,7 @@
 use super::*;
 
 pub fn fold_constant_branches(func: &mut FunctionDef) -> bool {
-    let blocks = func.get_block_ids();
+    let blocks = func.block_ids();
     let mut changed = false;
 
     for block in blocks {
@@ -18,7 +18,7 @@ pub fn fold_constant_branches(func: &mut FunctionDef) -> bool {
         let Some(&cond) = term.operands.first() else {
             continue;
         };
-        let Some(value) = func.get_int_const(cond) else {
+        let Some(value) = func.int_const(cond) else {
             continue;
         };
         let (target, args) = if value != 0 {

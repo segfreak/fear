@@ -54,11 +54,11 @@ impl PassManager {
 
         macro_rules! fnhash {
             () => {
-                m.get_function_mut(f)
+                m.function_mut(f)
                     .unwrap()
-                    .get_definition()
+                    .definition()
                     .unwrap()
-                    .get_hash()
+                    .as_hash()
             };
         }
 
@@ -73,9 +73,9 @@ impl PassManager {
                     if $pass(m, f, triple) {
                         log::trace!("performed pass: {:?}", $kind);
                         run.push($kind);
-                        m.get_function_mut(f)
+                        m.function_mut(f)
                             .unwrap()
-                            .get_definition_mut()
+                            .definition_mut()
                             .unwrap()
                             .reconstruct();
                     }
@@ -126,7 +126,7 @@ impl PassManager {
         let func_ids: Vec<FuncId> = m
             .iter_functions()
             .filter_map(|(id, f)| {
-                if f.get_definition().is_some() {
+                if f.definition().is_some() {
                     Some(id)
                 } else {
                     None

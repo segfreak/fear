@@ -22,7 +22,7 @@ impl FunctionDef {
     fn fmt_inst(&self, module: &Module, inst: &Inst) -> String {
         let ty = inst
             .result
-            .map(|v| self.get_type_of(v))
+            .map(|v| self.type_of(v))
             .unwrap_or(Type::Void);
         match &inst.kind {
             InstKind::IConst(x) => {
@@ -87,7 +87,7 @@ impl FunctionDef {
             InstKind::Store { volatile } => format!(
                 "{}store.{} %{}, %{}",
                 if *volatile { "volatile " } else { "" },
-                self.get_type_of(inst.operands[1]),
+                self.type_of(inst.operands[1]),
                 inst.operands[0],
                 inst.operands[1],
             ),
@@ -106,7 +106,7 @@ impl FunctionDef {
             }
 
             InstKind::Call(fid) => {
-                let name = &module.get_function(*fid).unwrap().name;
+                let name = &module.function(*fid).unwrap().name;
                 format!("call {}({})", name, Self::fmt_args(&inst.operands))
             }
 
@@ -140,7 +140,7 @@ impl FunctionDef {
                 then_block,
                 else_block,
             } => {
-                let (cond, then_params, else_params) = self.get_jumpif_params(inst).unwrap();
+                let (cond, then_params, else_params) = self.jumpif_params(inst).unwrap();
 
                 let then_str = if then_params.is_empty() {
                     format!("B{}", then_block)
@@ -162,7 +162,7 @@ impl FunctionDef {
                     format!("ret.{}", Type::Void)
                 } else {
                     let op = inst.operands[0];
-                    format!("ret.{} %{}", self.get_type_of(op), op)
+                    format!("ret.{} %{}", self.type_of(op), op)
                 }
             }
 
@@ -187,16 +187,16 @@ impl FunctionDef {
 
         let blocks = self.compute_rpo();
         for bid in &blocks {
-            let block = &self.get_block(*bid).unwrap();
-            let is_entry = self.get_entry() == *bid;
-            if block.get_params().is_empty() || /* the entry block has no parameters of its own, only function parameters */ is_entry
+            let block = &self.block(*bid).unwrap();
+            let is_entry = self.entry() == *bid;
+            if block.params().is_empty() || /* the entry block has no parameters of its own, only function parameters */ is_entry
             {
                 s.push_str(&format!("B{}:", bid));
             } else {
                 let bparams = block
-                    .get_params()
+                    .params()
                     .iter()
-                    .map(|p| format!("%{}: {}", p, self.get_type_of(*p)))
+                    .map(|p| format!("%{}: {}", p, self.type_of(*p)))
                     .collect::<Vec<_>>()
                     .join(", ");
 
@@ -208,8 +208,8 @@ impl FunctionDef {
                 s.push('\n');
             }
 
-            for inst_id in block.get_insts() {
-                let inst = self.get_inst(*inst_id).unwrap();
+            for inst_id in block.insts() {
+                let inst = self.inst(*inst_id).unwrap();
 
                 if let Some(res) = inst.result {
                     s.push_str(&format!("  %{} = ", res));
@@ -231,12 +231,12 @@ impl FunctionDef {
         s.push_str("digraph control_flow {\n");
         s.push_str("  node [style=\"rounded\",fontname=\"monospace\"];\n\n");
 
-        for (bid, block) in self.get_blocks() {
-            let label = if block.get_params().is_empty() {
+        for (bid, block) in self.blocks() {
+            let label = if block.params().is_empty() {
                 format!("B{}", bid)
             } else {
                 let params = block
-                    .get_params()
+                    .params()
                     .iter()
                     .map(|p| format!("%{}", p))
                     .collect::<Vec<_>>()
@@ -249,8 +249,8 @@ impl FunctionDef {
 
         s.push('\n');
 
-        for (bid, block) in self.get_blocks() {
-            for succ in block.get_succs() {
+        for (bid, block) in self.blocks() {
+            for succ in block.succs() {
                 s.push_str(&format!("  B{} -> B{};\n", bid, succ));
             }
         }
@@ -264,9 +264,9 @@ impl Module {
     pub fn dump_function(&self, id: FuncId) -> String {
         let mut s = String::new();
 
-        let func = self.get_function(id).expect("cannot access to function");
+        let func = self.function(id).expect("cannot access to function");
 
-        let def = match func.get_definition() {
+        let def = match func.definition() {
             Some(d) => d,
             None => {
                 let params = func
@@ -278,7 +278,7 @@ impl Module {
                     .join(", ");
 
                 s.push_str(&format!(
-                    "declare [abi({})] {} {}({}) -> {};\n\n",
+                    "declare f{id} [abi({})] {} {}({}) -> {};\n\n",
                     func.calling_convention,
                     func.linkage,
                     func.name,
@@ -291,14 +291,14 @@ impl Module {
         };
 
         let params = def
-            .get_params()
+            .params()
             .iter()
-            .map(|p| format!("%{}: {}", p, def.get_type_of(*p)))
+            .map(|p| format!("%{}: {}", p, def.type_of(*p)))
             .collect::<Vec<_>>()
             .join(", ");
 
         s.push_str(&format!(
-            "define [abi({})] {} {}({}) -> {} {{\n",
+            "define f{id} [abi({})] {} {}({}) -> {} {{\n",
             func.calling_convention, func.linkage, func.name, params, func.signature.returns
         ));
 
@@ -346,7 +346,7 @@ impl Module {
         s.push_str("  compound=true;\n\n");
 
         for (fid, func) in &self.functions {
-            let def = match func.get_definition() {
+            let def = match func.definition() {
                 Some(d) => d,
                 None => continue,
             };
@@ -358,22 +358,22 @@ impl Module {
             ));
             s.push_str("    style=rounded;\n\n");
 
-            for (bid, block) in def.get_blocks() {
-                let mut label = if block.get_params().is_empty() {
+            for (bid, block) in def.blocks() {
+                let mut label = if block.params().is_empty() {
                     format!("B{}:\\l", bid)
                 } else {
                     let params = block
-                        .get_params()
+                        .params()
                         .iter()
-                        .map(|p| format!("%{}:{}", p, def.get_type_of(*p)))
+                        .map(|p| format!("%{}:{}", p, def.type_of(*p)))
                         .collect::<Vec<_>>()
                         .join(", ");
 
                     format!("B{}({}):\\l", bid, params)
                 };
 
-                for inst_id in block.get_insts() {
-                    let inst = def.get_inst(*inst_id).unwrap();
+                for inst_id in block.insts() {
+                    let inst = def.inst(*inst_id).unwrap();
 
                     if let Some(res) = inst.result {
                         label.push_str(&format!("  %{} = ", res));
@@ -390,8 +390,8 @@ impl Module {
 
             s.push('\n');
 
-            for (bid, block) in def.get_blocks() {
-                for succ in block.get_succs() {
+            for (bid, block) in def.blocks() {
+                for succ in block.succs() {
                     s.push_str(&format!("    f{}_b{} -> f{}_b{};\n", fid, bid, fid, succ));
                 }
             }
@@ -413,7 +413,7 @@ impl Module {
         s.push_str("  compound=true;\n\n");
 
         for (fid, func) in &self.functions {
-            let def = match func.get_definition() {
+            let def = match func.definition() {
                 Some(d) => d,
                 None => continue,
             };
@@ -422,12 +422,12 @@ impl Module {
             s.push_str(&format!("    label=\"{}\";\n", func.name));
             s.push_str("    style=rounded;\n\n");
 
-            for (bid, block) in def.get_blocks() {
-                let label = if block.get_params().is_empty() {
+            for (bid, block) in def.blocks() {
+                let label = if block.params().is_empty() {
                     format!("B{}", bid)
                 } else {
                     let params = block
-                        .get_params()
+                        .params()
                         .iter()
                         .map(|p| format!("%{}", p))
                         .collect::<Vec<_>>()
@@ -440,8 +440,8 @@ impl Module {
 
             s.push('\n');
 
-            for (bid, block) in def.get_blocks() {
-                for succ in block.get_succs() {
+            for (bid, block) in def.blocks() {
+                for succ in block.succs() {
                     s.push_str(&format!("    f{}_b{} -> f{}_b{};\n", fid, bid, fid, succ));
                 }
             }
@@ -471,33 +471,33 @@ impl FunctionDef {
         let indent = if prefix.is_empty() { "  " } else { "    " };
 
         // 1. Узлы для параметров функции и параметров базовых блоков (SSA block args)
-        for p in self.get_params() {
+        for p in self.params() {
             writeln!(
                 s,
                 "{indent}{prefix}v{p} [label=\"param %{p}: {}\", style=\"rounded,dashed\"];",
-                self.get_type_of(*p)
+                self.type_of(*p)
             )
             .unwrap();
         }
 
-        for (bid, block) in self.get_blocks() {
-            if self.get_entry() == *bid {
+        for (bid, block) in self.blocks() {
+            if self.entry() == *bid {
                 continue;
             }
-            for p in block.get_params() {
+            for p in block.params() {
                 writeln!(
                     s,
                     "{indent}{prefix}v{p} [label=\"B{bid} arg %{p}: {}\", style=\"rounded,dashed\"];",
-                    self.get_type_of(*p)
+                    self.type_of(*p)
                 )
                 .unwrap();
             }
         }
 
         // 2. Узлы для инструкций (если есть result — узел привязываем к v{res}, иначе к i{inst_id})
-        for (_, block) in self.get_blocks() {
-            for inst_id in block.get_insts() {
-                let inst = self.get_inst(*inst_id).unwrap();
+        for (_, block) in self.blocks() {
+            for inst_id in block.insts() {
+                let inst = self.inst(*inst_id).unwrap();
                 let node_id = match inst.result {
                     Some(res) => format!("{prefix}v{res}"),
                     None => format!("{prefix}i{inst_id}"),
@@ -518,9 +518,9 @@ impl FunctionDef {
         s.push('\n');
 
         // 3. Рёбра потока данных: от определения значения (v{op}) к использующей инструкции
-        for (_, block) in self.get_blocks() {
-            for inst_id in block.get_insts() {
-                let inst = self.get_inst(*inst_id).unwrap();
+        for (_, block) in self.blocks() {
+            for inst_id in block.insts() {
+                let inst = self.inst(*inst_id).unwrap();
                 let dst = match inst.result {
                     Some(res) => format!("{prefix}v{res}"),
                     None => format!("{prefix}i{inst_id}"),
@@ -547,7 +547,7 @@ impl Module {
         s.push_str("  compound=true;\n\n");
 
         for (fid, func) in &self.functions {
-            let def = match func.get_definition() {
+            let def = match func.definition() {
                 Some(d) => d,
                 None => continue,
             };

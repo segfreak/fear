@@ -3,11 +3,17 @@ DOT  			?= dot
 CC 				?= cc
 CFLAGS 			?= -O2 -fPIC -Wall -Wextra -Werror
 OBJDUMP			?= objdump
-FEARC 			?= RUST_LOG=fear=trace cargo run --quiet --bin fearc --
-FEARC_FLAGS 	?= --pic --opt full --host-cpu
+FEARC 			?= cargo run --quiet --bin fearc --
+FEARC_FLAGS 	?= --pic --opt none --backend-opt none --host-cpu
 FEAROPT 		?= cargo run --quiet --bin fear-opt --
 FEAROPT_FLAGS 	?= --opt default --enable-exprtree --exprtree-max-passes 128
 FEARDUMP 		?= cargo run --quiet --bin fear-dump --
+
+SUPPORT_LIB 	:= libsupport.so
+SUPPORT_OBJ		:= support.o
+
+FEARJIT 		?= cargo run --quiet --features fear_compiler_api/llvm23-1 --bin fear-jit --
+FEARJIT_FLAGS 	?= --lib ./$(SUPPORT_LIB) -b llvm --opt full --
 
 SOURCES 		:= $(wildcard *.ftm)
 BMODULES 		:= $(SOURCES:.ftm=.fbm)
@@ -48,10 +54,43 @@ test: $(TARGETS)
 		fi; \
 	done
 
+jit-test: $(BMODULES) $(SUPPORT_LIB)
+	@set -e; \
+	tmp=$$(mktemp); \
+	trap 'rm -f "$$tmp"' EXIT; \
+	for mod in $(BMODULES); do \
+		expected="expected/$${mod%.fbm}.stdout"; \
+		printf '  %-8s %-24s ..' 'JIT-TEST' "$$mod"; \
+		if [ ! -f "$$expected" ]; then \
+			printf ' MISSING: %s\n' "$$expected"; \
+			continue; \
+		fi; \
+		if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$mod" > "$$tmp"; then \
+			status=$$?; \
+			printf ' CRASHED: %d\n' "$$status"; \
+			exit $$status; \
+		fi; \
+		if diff -u "$$expected" "$$tmp" > /dev/null; then \
+			printf ' OK\n'; \
+		else \
+			printf ' FAILED\n'; \
+			diff -u "$$expected" "$$tmp" || true; \
+			exit 1; \
+		fi; \
+	done
+
 all: $(BMODULES) $(GRAPHS) $(OPT_GRAPHS) $(OBJECTS) $(TARGETS) $(DISASMS)
 graph: $(GRAPHS)
 optgraph: $(OPT_GRAPHS)
 disasm: $(DISASMS)
+
+$(SUPPORT_LIB): support.c
+	@printf '  %-8s %-24s -> %s\n' 'CC-SO' '$<' '$@'
+	@$(CC) $(CFLAGS) -shared $< -o $@
+
+$(SUPPORT_OBJ): support.c
+	@printf '  %-8s %-24s -> %s\n' 'CC' '$<' '$@'
+	@$(CC) $(CFLAGS) -c $< -o $@
 
 %.dis: %.o
 	@printf '  %-8s %-24s -> %s\n' 'OBJDUMP' '$<' '$@'
@@ -65,9 +104,9 @@ disasm: $(DISASMS)
 	@printf '  %-8s %-24s -> %s\n' 'FBMC' '$<' '$@'
 	@$(FEARC) $(FEARC_FLAGS) $< -o $@
 
-%.x: %.o support.c
+%.x: %.o $(SUPPORT_OBJ)
 	@printf '  %-8s %-24s -> %s\n' 'LD' '$<' '$@'
-	@$(CC) $(CFLAGS) $< support.c -o $@
+	@$(CC) $(CFLAGS) $< $(SUPPORT_OBJ) -o $@
 
 %.cfg.dot: %.ftm
 	@$(FEARDUMP) --dump cfg $< -o $@
@@ -101,4 +140,4 @@ run: $(TARGETS)
 	done
 
 clean:
-	@rm -f *.o *.png *.dot *.fbm *.x *.dis
+	@rm -f *.o *.png *.dot *.fbm *.x *.dis *.so

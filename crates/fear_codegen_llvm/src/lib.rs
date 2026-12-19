@@ -277,7 +277,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
         }
 
         for (fid, func) in m.iter_functions() {
-            if func.get_definition().is_some() {
+            if func.definition().is_some() {
                 self.lower_function(m, fid);
             }
         }
@@ -286,21 +286,21 @@ impl<'ctx> LlvmCodegen<'ctx> {
     }
 
     fn lower_function(&mut self, m: &fear::Module, fid: FuncId) {
-        let func = m.get_function(fid).unwrap();
-        let def = func.get_definition().unwrap();
+        let func = m.function(fid).unwrap();
+        let def = func.definition().unwrap();
         let llvm_fn = self.functions[&fid];
 
         self.values.clear();
         self.blocks.clear();
         self.phis.clear();
 
-        let entry = def.get_entry();
+        let entry = def.entry();
         let bb_entry = self
             .context
             .append_basic_block(llvm_fn, &format!("b{}", entry));
         self.blocks.insert(entry, bb_entry);
 
-        for bid in def.get_block_ids() {
+        for bid in def.block_ids() {
             if bid != entry {
                 let bb = self
                     .context
@@ -310,9 +310,9 @@ impl<'ctx> LlvmCodegen<'ctx> {
         }
 
         for (i, &param_val) in def
-            .get_block(entry)
+            .block(entry)
             .unwrap()
-            .get_params()
+            .params()
             .iter()
             .enumerate()
         {
@@ -329,7 +329,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
             self.compile_block(m, def, bid);
         }
 
-        let block_ids = def.get_block_ids();
+        let block_ids = def.block_ids();
         for bid in block_ids {
             self.fill_phi_incoming(def, bid);
         }
@@ -348,7 +348,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
     }
 
     pub fn declare_function(&mut self, m: &fear::Module, fid: FuncId) {
-        let func = m.get_function(fid).unwrap();
+        let func = m.function(fid).unwrap();
         let fn_ty = self.map_signature_type(&func.signature);
         let llvm_fn =
             self.module
@@ -358,16 +358,16 @@ impl<'ctx> LlvmCodegen<'ctx> {
     }
 
     fn build_phi_nodes(&mut self, def: &FunctionDef) {
-        for (&bid, block) in def.get_blocks() {
-            if bid == def.get_entry() {
+        for (&bid, block) in def.blocks() {
+            if bid == def.entry() {
                 continue;
             }
 
             let llvm_bb = self.blocks[&bid];
             self.builder.position_at_end(llvm_bb);
 
-            for &param in block.get_params() {
-                let ty = def.get_type_of(param);
+            for &param in block.params() {
+                let ty = def.type_of(param);
                 let llvm_ty = self.map_type(ty);
                 let phi = self.builder.build_phi(llvm_ty, "").unwrap();
                 self.phis.insert(param, phi);
@@ -378,26 +378,26 @@ impl<'ctx> LlvmCodegen<'ctx> {
 
     // todo
     fn fill_phi_incoming(&mut self, def: &FunctionDef, bid: BlockId) {
-        if bid == def.get_entry() {
+        if bid == def.entry() {
             return; /* entry params are function args */
         }
 
-        let block = &def.get_block(bid).unwrap();
+        let block = &def.block(bid).unwrap();
 
-        for (param_idx, &param_val) in block.get_params().iter().enumerate() {
+        for (param_idx, &param_val) in block.params().iter().enumerate() {
             let phi = match self.phis.get(&param_val) {
                 Some(p) => *p,
                 None => continue,
             };
 
-            for &pred_bid in block.get_preds() {
-                let pred_block = def.get_block(pred_bid).unwrap();
+            for &pred_bid in block.preds() {
+                let pred_block = def.block(pred_bid).unwrap();
                 let pred_bb = self.blocks[&pred_bid];
 
                 let term_id = pred_block
-                    .get_terminator()
+                    .terminator()
                     .expect("basic block has no terminator");
-                let term = def.get_inst(term_id).unwrap();
+                let term = def.inst(term_id).unwrap();
 
                 let incoming_val: BasicValueEnum = match &term.kind {
                     InstKind::Jump(_) => {
@@ -412,7 +412,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                     } => {
                         // JumpIf operand layout:
                         //   [cond, then_params..., else_params...]
-                        let (_, then_params, else_params) = def.get_jumpif_params(term).unwrap();
+                        let (_, then_params, else_params) = def.jumpif_params(term).unwrap();
 
                         if *then_block == bid {
                             let op = then_params[param_idx];
@@ -443,10 +443,10 @@ impl<'ctx> LlvmCodegen<'ctx> {
         let llvm_bb = self.blocks[&bid];
         self.builder.position_at_end(llvm_bb);
 
-        let block = def.get_block(bid).unwrap();
+        let block = def.block(bid).unwrap();
 
-        for &inst_id in block.get_insts() {
-            let inst = def.get_inst(inst_id).unwrap();
+        for &inst_id in block.insts() {
+            let inst = def.inst(inst_id).unwrap();
             self.compile_inst(m, def, inst);
         }
     }
@@ -459,13 +459,13 @@ impl<'ctx> LlvmCodegen<'ctx> {
         );
         match &inst.kind {
             InstKind::IConst(x) => {
-                let ty = def.get_type_of(inst.result.unwrap());
+                let ty = def.type_of(inst.result.unwrap());
                 let val = self.map_int_type(ty).const_int(*x as u64, true);
                 self.values.insert(inst.result.unwrap(), val.into());
             }
 
             InstKind::FConst(bits) => {
-                let ty = def.get_type_of(inst.result.unwrap());
+                let ty = def.type_of(inst.result.unwrap());
                 let val: BasicValueEnum = match ty {
                     Type::Float32 => {
                         let f = f32::from_bits(*bits as u32);
@@ -606,7 +606,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
 
             InstKind::Load { volatile } => {
                 let ptr_val = self.get(inst.operands[0]).into_pointer_value();
-                let result_ty = def.get_type_of(inst.result.unwrap());
+                let result_ty = def.type_of(inst.result.unwrap());
                 let llvm_ty = self.map_type(result_ty);
                 let load = self.builder.build_load(llvm_ty, ptr_val, "").unwrap();
                 load.as_instruction_value()
@@ -688,7 +688,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
 
             InstKind::Cast(kind) => {
                 let src_val = self.get(inst.operands[0]);
-                let dst_ty = def.get_type_of(inst.result.unwrap());
+                let dst_ty = def.type_of(inst.result.unwrap());
                 let result = self.lower_cast(*kind, src_val, dst_ty);
                 self.values.insert(inst.result.unwrap(), result);
             }
@@ -722,7 +722,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
             }
 
             InstKind::Undef => {
-                let dst_ty = def.get_type_of(inst.result.unwrap());
+                let dst_ty = def.type_of(inst.result.unwrap());
                 let ty: BasicTypeEnum<'_> = self.map_type(dst_ty);
                 use inkwell::types::BasicTypeEnum::*;
                 let undef = match ty {
@@ -758,28 +758,28 @@ impl<'ctx> LlvmCodegen<'ctx> {
             CastKind::Zext => {
                 let int_ty = self.map_int_type(dst_ty);
                 self.builder
-                    .build_int_z_extend(src.into_int_value(), int_ty, &kind.to_string())
+                    .build_int_z_extend(src.into_int_value(), int_ty, "")
                     .unwrap()
                     .into()
             }
             CastKind::Sext => {
                 let int_ty = self.map_int_type(dst_ty);
                 self.builder
-                    .build_int_s_extend(src.into_int_value(), int_ty, &kind.to_string())
+                    .build_int_s_extend(src.into_int_value(), int_ty, "")
                     .unwrap()
                     .into()
             }
             CastKind::Trunc => {
                 let int_ty = self.map_int_type(dst_ty);
                 self.builder
-                    .build_int_truncate(src.into_int_value(), int_ty, &kind.to_string())
+                    .build_int_truncate(src.into_int_value(), int_ty, "")
                     .unwrap()
                     .into()
             }
             CastKind::Bitcast => {
                 let dst = self.map_type(dst_ty);
                 self.builder
-                    .build_bit_cast(src, dst, &kind.to_string())
+                    .build_bit_cast(src, dst, "")
                     .unwrap()
                     .into()
             }
@@ -787,7 +787,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let int_val = src.into_int_value();
                 let float_ty = self.map_float_type(dst_ty);
                 self.builder
-                    .build_signed_int_to_float(int_val, float_ty, &kind.to_string())
+                    .build_signed_int_to_float(int_val, float_ty, "")
                     .unwrap()
                     .into()
             }
@@ -795,7 +795,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let int_val = src.into_int_value();
                 let float_ty = self.map_float_type(dst_ty);
                 self.builder
-                    .build_unsigned_int_to_float(int_val, float_ty, &kind.to_string())
+                    .build_unsigned_int_to_float(int_val, float_ty, "")
                     .unwrap()
                     .into()
             }
@@ -803,7 +803,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let float_val = src.into_float_value();
                 let int_ty = self.map_int_type(dst_ty);
                 self.builder
-                    .build_float_to_signed_int(float_val, int_ty, &kind.to_string())
+                    .build_float_to_signed_int(float_val, int_ty, "")
                     .unwrap()
                     .into()
             }
@@ -811,7 +811,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let float_val = src.into_float_value();
                 let int_ty = self.map_int_type(dst_ty);
                 self.builder
-                    .build_float_to_unsigned_int(float_val, int_ty, &kind.to_string())
+                    .build_float_to_unsigned_int(float_val, int_ty, "")
                     .unwrap()
                     .into()
             }
@@ -819,7 +819,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let float_val = src.into_float_value();
                 let ty = self.map_float_type(dst_ty);
                 self.builder
-                    .build_float_cast(float_val, ty, &kind.to_string())
+                    .build_float_cast(float_val, ty, "")
                     .unwrap()
                     .into()
             }
@@ -827,7 +827,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let float_val = src.into_float_value();
                 let ty = self.map_float_type(dst_ty);
                 self.builder
-                    .build_float_cast(float_val, ty, &kind.to_string())
+                    .build_float_cast(float_val, ty, "")
                     .unwrap()
                     .into()
             }
@@ -835,7 +835,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let int_val = src.into_int_value();
                 let ptr_ty = self.map_type(dst_ty).into_pointer_type();
                 self.builder
-                    .build_int_to_ptr(int_val, ptr_ty, &kind.to_string())
+                    .build_int_to_ptr(int_val, ptr_ty, "")
                     .unwrap()
                     .into()
             }
@@ -843,7 +843,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let ptr_val = src.into_pointer_value();
                 let int_ty = self.map_int_type(dst_ty);
                 self.builder
-                    .build_ptr_to_int(ptr_val, int_ty, &kind.to_string())
+                    .build_ptr_to_int(ptr_val, int_ty, "")
                     .unwrap()
                     .into()
             }
@@ -926,13 +926,13 @@ impl<'ctx> LlvmCodegen<'ctx> {
     }
 
     fn get_or_const(&self, def: &FunctionDef, v: ValueId) -> BasicValueEnum<'ctx> {
-        if let Some(c) = def.get_int_const(v) {
-            let ty = self.map_int_type(def.get_type_of(v));
+        if let Some(c) = def.int_const(v) {
+            let ty = self.map_int_type(def.type_of(v));
             return ty.const_int(c as u64, true).into();
         }
 
-        if let Some(c) = def.get_float_const(v) {
-            let ty = self.map_float_type(def.get_type_of(v));
+        if let Some(c) = def.float_const(v) {
+            let ty = self.map_float_type(def.type_of(v));
             return ty.const_float(c).into();
         }
 
@@ -940,8 +940,8 @@ impl<'ctx> LlvmCodegen<'ctx> {
     }
 
     fn get_int_or_const(&self, def: &FunctionDef, v: ValueId) -> IntValue<'ctx> {
-        if let Some(c) = def.get_int_const(v) {
-            let ty = self.map_int_type(def.get_type_of(v));
+        if let Some(c) = def.int_const(v) {
+            let ty = self.map_int_type(def.type_of(v));
             ty.const_int(c as u64, true)
         } else {
             self.get(v).into_int_value()
@@ -949,8 +949,8 @@ impl<'ctx> LlvmCodegen<'ctx> {
     }
 
     fn get_float_or_const(&self, def: &FunctionDef, v: ValueId) -> FloatValue<'ctx> {
-        if let Some(c) = def.get_float_const(v) {
-            let ty = self.map_float_type(def.get_type_of(v));
+        if let Some(c) = def.float_const(v) {
+            let ty = self.map_float_type(def.type_of(v));
             ty.const_float(c)
         } else {
             self.get(v).into_float_value()

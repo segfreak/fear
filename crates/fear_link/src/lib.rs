@@ -212,13 +212,13 @@ impl Linker {
         for (incoming_id, func) in module.functions {
             let out_id = function_remap[&incoming_id];
 
-            let Some(incoming_def) = func.get_definition().cloned() else {
+            let Some(incoming_def) = func.definition().cloned() else {
                 continue;
             };
 
             let name = func.name.clone();
 
-            let existing_has_def = self.output.functions[&out_id].get_definition().is_some();
+            let existing_has_def = self.output.functions[&out_id].definition().is_some();
 
             if existing_has_def {
                 match (self.output.functions[&out_id].linkage, func.linkage) {
@@ -269,7 +269,7 @@ impl Linker {
         for (name, &out_id) in &self.function_table {
             let func = &self.output.functions[&out_id];
 
-            if func.get_definition().is_none() && func.linkage == Linkage::External {
+            if !func.is_definition() && func.linkage == Linkage::External {
                 self.warnings
                     .push(LinkWarning::UndefinedSymbol { name: name.clone() });
 
@@ -289,9 +289,9 @@ fn remap_function_def(
     function_remap: &HashMap<FuncId, FuncId>,
     global_remap: &HashMap<GlobalId, GlobalId>,
 ) -> FunctionDef {
-    for inst in def.get_insts_mut().values_mut() {
+    for inst in def.insts_mut().values_mut() {
         match &mut inst.kind {
-            InstKind::Call(fid) => {
+            InstKind::Call(fid) | InstKind::FuncAddr(fid) => {
                 if let Some(&new_id) = function_remap.get(fid) {
                     *fid = new_id;
                 }

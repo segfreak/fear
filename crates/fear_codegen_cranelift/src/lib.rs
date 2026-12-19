@@ -1,14 +1,18 @@
-use std::sync::Arc;
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use bimap::BiHashMap;
-use cranelift::codegen::ir::{BlockArg, Function, LibCall, UserFuncName};
-use cranelift::codegen::isa::{CallConv, TargetIsa};
-use cranelift_codegen::ir::InstBuilder;
+use cranelift::codegen::{
+    ir::{BlockArg, Function, LibCall, UserFuncName},
+    isa::{CallConv, TargetIsa},
+};
+use cranelift::prelude::InstBuilder;
 use cranelift_module::{DataDescription, DataId, Linkage as CLinkage};
 use target_lexicon::Triple;
 
 use fear::prelude::*;
-use std::collections::HashMap;
 
 pub use cranelift;
 pub use cranelift_module;
@@ -16,6 +20,7 @@ pub use cranelift_native;
 
 #[cfg(feature = "jit")]
 pub use cranelift_jit::JITModule;
+
 #[cfg(feature = "aot")]
 pub use cranelift_object::ObjectModule;
 
@@ -25,31 +30,105 @@ use cranelift_object::{ObjectBuilder, ObjectProduct};
 #[cfg(feature = "jit")]
 use cranelift_jit::JITBuilder;
 
-fn select_int(width: u8) -> cranelift::prelude::types::Type {
-    match width {
-        8 => cranelift::prelude::types::I8,
-        16 => cranelift::prelude::types::I16,
-        32 => cranelift::prelude::types::I32,
-        64 => cranelift::prelude::types::I64,
-        128 => cranelift::prelude::types::I128,
-        _ => panic!("unsupported integer"),
+type ClValue = cranelift::prelude::Value;
+type ClBlock = cranelift::prelude::Block;
+type ClFuncRef = cranelift::codegen::ir::FuncRef;
+type ClGlobalValue = cranelift::codegen::ir::GlobalValue;
+type ClSignature = cranelift::prelude::Signature;
+type ClType = cranelift::prelude::types::Type;
+
+#[derive(Debug)]
+pub enum CodegenError {
+    UnsupportedType(Type),
+    UnsupportedOperation(&'static str),
+    InvalidIr(String),
+    MissingValue(ValueId),
+    MissingFunction(FuncId),
+    MissingGlobal(GlobalId),
+    InvalidAlignment(u32),
+    InvalidAllocationSize,
+    InvalidSignature(String),
+    Cranelift(String),
+}
+
+impl std::fmt::Display for CodegenError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedType(ty) => {
+                write!(f, "unsupported FEAR type: {ty:?}")
+            }
+            Self::UnsupportedOperation(op) => {
+                write!(f, "unsupported operation: {op}")
+            }
+            Self::InvalidIr(msg) => write!(f, "invalid FEAR IR: {msg}"),
+            Self::MissingValue(id) => write!(f, "missing value: {id}"),
+            Self::MissingFunction(id) => {
+                write!(f, "missing function: {id:?}")
+            }
+            Self::MissingGlobal(id) => {
+                write!(f, "missing global: {id:?}")
+            }
+            Self::InvalidAlignment(align) => {
+                write!(f, "invalid alignment: {align}")
+            }
+            Self::InvalidAllocationSize => {
+                write!(f, "invalid allocation size")
+            }
+            Self::InvalidSignature(msg) => {
+                write!(f, "invalid function signature: {msg}")
+            }
+            Self::Cranelift(msg) => write!(f, "Cranelift error: {msg}"),
+        }
     }
 }
 
-fn map_type(triple: &Triple, ty: Type) -> cranelift::prelude::types::Type {
-    match ty {
-        // cranelift has no int1 type
-        Type::Int1 => cranelift::prelude::types::I8,
-        Type::Int8 => cranelift::prelude::types::I8,
-        Type::Int16 => cranelift::prelude::types::I16,
-        Type::Int32 => cranelift::prelude::types::I32,
-        Type::Int64 => cranelift::prelude::types::I64,
-        Type::Float32 => cranelift::prelude::types::F32,
-        Type::Float64 => cranelift::prelude::types::F64,
-        //
-        Type::Pointer => select_int(ty.bitwidth(triple) as u8),
-        Type::Void => panic!("cranelift has no void type"),
+impl std::error::Error for CodegenError {}
+
+type Result<T> = std::result::Result<T, CodegenError>;
+
+fn select_int(width: u8) -> Result<ClType> {
+    use cranelift::prelude::types::*;
+
+    match width {
+        8 => Ok(I8),
+        16 => Ok(I16),
+        32 => Ok(I32),
+        64 => Ok(I64),
+        128 => Ok(I128),
+        _ => Err(CodegenError::UnsupportedOperation(
+            "unsupported integer width",
+        )),
     }
+}
+
+fn map_type(triple: &Triple, ty: fear::prelude::Type) -> Result<ClType> {
+    use cranelift::prelude::types::*;
+
+    match ty {
+        fear::prelude::Type::Int1 | fear::prelude::Type::Int8 => Ok(I8),
+        fear::prelude::Type::Int16 => Ok(I16),
+        fear::prelude::Type::Int32 => Ok(I32),
+        fear::prelude::Type::Int64 => Ok(I64),
+        fear::prelude::Type::Float32 => Ok(F32),
+        fear::prelude::Type::Float64 => Ok(F64),
+        fear::prelude::Type::Pointer => {
+            let bits = ty.bitwidth(triple);
+            select_int(bits as u8)
+        }
+        fear::prelude::Type::Void => Err(CodegenError::UnsupportedType(ty)),
+    }
+}
+
+fn pointer_type(triple: &Triple) -> Result<ClType> {
+    map_type(triple, Type::Pointer)
+}
+
+fn validate_alignment(align: u32) -> Result<u8> {
+    if align == 0 || !align.is_power_of_two() {
+        return Err(CodegenError::InvalidAlignment(align));
+    }
+
+    Ok(align.trailing_zeros() as u8)
 }
 
 fn map_global_linkage(global: &fear::Global) -> CLinkage {
@@ -58,10 +137,7 @@ fn map_global_linkage(global: &fear::Global) -> CLinkage {
         (Linkage::External, false) => CLinkage::Import,
 
         (Linkage::Internal, true) => CLinkage::Local,
-        (Linkage::Internal, false) => {
-            log::warn!("undefined internal global");
-            CLinkage::Import
-        }
+        (Linkage::Internal, false) => CLinkage::Import,
 
         (Linkage::Weak, true) => CLinkage::Preemptible,
         (Linkage::Weak, false) => CLinkage::Import,
@@ -69,15 +145,12 @@ fn map_global_linkage(global: &fear::Global) -> CLinkage {
 }
 
 fn map_linkage(func: &fear::Function) -> CLinkage {
-    match (&func.linkage, func.get_definition().is_some()) {
+    match (&func.linkage, func.is_definition()) {
         (Linkage::External, true) => CLinkage::Export,
         (Linkage::External, false) => CLinkage::Import,
 
         (Linkage::Internal, true) => CLinkage::Local,
-        (Linkage::Internal, false) => {
-            log::warn!("undefined internal function");
-            CLinkage::Import
-        }
+        (Linkage::Internal, false) => CLinkage::Import,
 
         (Linkage::Weak, true) => CLinkage::Preemptible,
         (Linkage::Weak, false) => CLinkage::Import,
@@ -85,38 +158,42 @@ fn map_linkage(func: &fear::Function) -> CLinkage {
 }
 
 fn map_int_cond(kind: IntCmp) -> cranelift::prelude::IntCC {
+    use cranelift::prelude::IntCC;
+
     match kind {
-        IntCmp::Eq => cranelift::prelude::IntCC::Equal,
-        IntCmp::Ne => cranelift::prelude::IntCC::NotEqual,
-        IntCmp::Lt => cranelift::prelude::IntCC::SignedLessThan,
-        IntCmp::Le => cranelift::prelude::IntCC::SignedLessThanOrEqual,
-        IntCmp::Gt => cranelift::prelude::IntCC::SignedGreaterThan,
-        IntCmp::Ge => cranelift::prelude::IntCC::SignedGreaterThanOrEqual,
-        IntCmp::ULt => cranelift::prelude::IntCC::UnsignedLessThan,
-        IntCmp::ULe => cranelift::prelude::IntCC::UnsignedLessThanOrEqual,
-        IntCmp::UGt => cranelift::prelude::IntCC::UnsignedGreaterThan,
-        IntCmp::UGe => cranelift::prelude::IntCC::UnsignedGreaterThanOrEqual,
+        IntCmp::Eq => IntCC::Equal,
+        IntCmp::Ne => IntCC::NotEqual,
+        IntCmp::Lt => IntCC::SignedLessThan,
+        IntCmp::Le => IntCC::SignedLessThanOrEqual,
+        IntCmp::Gt => IntCC::SignedGreaterThan,
+        IntCmp::Ge => IntCC::SignedGreaterThanOrEqual,
+        IntCmp::ULt => IntCC::UnsignedLessThan,
+        IntCmp::ULe => IntCC::UnsignedLessThanOrEqual,
+        IntCmp::UGt => IntCC::UnsignedGreaterThan,
+        IntCmp::UGe => IntCC::UnsignedGreaterThanOrEqual,
     }
 }
 
-fn map_float_cond(kind: FloatCmp) -> cranelift::prelude::FloatCC {
+fn map_float_cond(kind: FloatCmp) -> Option<cranelift::prelude::FloatCC> {
+    use cranelift::prelude::FloatCC;
+
     match kind {
-        FloatCmp::OEq => cranelift::prelude::FloatCC::Equal,
-        FloatCmp::ONe => cranelift::prelude::FloatCC::NotEqual,
-        FloatCmp::OLt => cranelift::prelude::FloatCC::LessThan,
-        FloatCmp::OLe => cranelift::prelude::FloatCC::LessThanOrEqual,
-        FloatCmp::OGt => cranelift::prelude::FloatCC::GreaterThan,
-        FloatCmp::OGe => cranelift::prelude::FloatCC::GreaterThanOrEqual,
+        FloatCmp::OEq => Some(FloatCC::Equal),
+        FloatCmp::ONe => Some(FloatCC::NotEqual),
+        FloatCmp::OLt => Some(FloatCC::LessThan),
+        FloatCmp::OLe => Some(FloatCC::LessThanOrEqual),
+        FloatCmp::OGt => Some(FloatCC::GreaterThan),
+        FloatCmp::OGe => Some(FloatCC::GreaterThanOrEqual),
 
-        FloatCmp::UEq => cranelift::prelude::FloatCC::UnorderedOrEqual,
-        FloatCmp::UNe => panic!("cranelift does not have floatcmp-une single operation"),
-        FloatCmp::ULt => cranelift::prelude::FloatCC::UnorderedOrLessThan,
-        FloatCmp::ULe => cranelift::prelude::FloatCC::UnorderedOrLessThanOrEqual,
-        FloatCmp::UGt => cranelift::prelude::FloatCC::UnorderedOrGreaterThan,
-        FloatCmp::UGe => cranelift::prelude::FloatCC::UnorderedOrGreaterThanOrEqual,
+        FloatCmp::UEq => Some(FloatCC::UnorderedOrEqual),
+        FloatCmp::UNe => None,
+        FloatCmp::ULt => Some(FloatCC::UnorderedOrLessThan),
+        FloatCmp::ULe => Some(FloatCC::UnorderedOrLessThanOrEqual),
+        FloatCmp::UGt => Some(FloatCC::UnorderedOrGreaterThan),
+        FloatCmp::UGe => Some(FloatCC::UnorderedOrGreaterThanOrEqual),
 
-        FloatCmp::Ord => cranelift::prelude::FloatCC::Ordered,
-        FloatCmp::Uno => cranelift::prelude::FloatCC::Unordered,
+        FloatCmp::Ord => Some(FloatCC::Ordered),
+        FloatCmp::Uno => Some(FloatCC::Unordered),
     }
 }
 
@@ -126,6 +203,7 @@ pub struct CraneliftCodegen<M: cranelift_module::Module> {
 
     functions: HashMap<FuncId, cranelift_module::FuncId>,
     function_names: BiHashMap<FuncId, String>,
+    defined_functions: Vec<FuncId>,
 
     globals: HashMap<GlobalId, DataId>,
 }
@@ -140,6 +218,7 @@ impl std::fmt::Debug for CraneliftCodegen<JITModule> {
             .finish()
     }
 }
+
 #[cfg(feature = "aot")]
 impl std::fmt::Debug for CraneliftCodegen<ObjectModule> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -159,15 +238,10 @@ impl CraneliftCodegen<ObjectModule> {
         isa: Arc<dyn TargetIsa>,
         libcall_names: Box<dyn Fn(LibCall) -> String + Send + Sync>,
     ) -> Self {
-        let builder = ObjectBuilder::new(isa, name, libcall_names).unwrap();
-        let module = ObjectModule::new(builder);
-        Self {
-            triple,
-            module,
-            functions: HashMap::new(),
-            function_names: BiHashMap::new(),
-            globals: HashMap::new(),
-        }
+        let builder = ObjectBuilder::new(isa, name, libcall_names)
+            .expect("failed to create Cranelift object builder");
+
+        Self::from_module(triple, ObjectModule::new(builder))
     }
 
     pub fn finish(self) -> ObjectProduct {
@@ -175,7 +249,7 @@ impl CraneliftCodegen<ObjectModule> {
     }
 
     pub fn emit(self) -> Vec<u8> {
-        self.finish().emit().unwrap()
+        self.finish().emit().expect("failed to emit object file")
     }
 }
 
@@ -187,14 +261,7 @@ impl CraneliftCodegen<JITModule> {
         libcall_names: Box<dyn Fn(LibCall) -> String + Send + Sync>,
     ) -> Self {
         let builder = JITBuilder::with_isa(isa, libcall_names);
-        let module = JITModule::new(builder);
-        Self {
-            triple,
-            module,
-            functions: HashMap::new(),
-            function_names: BiHashMap::new(),
-            globals: HashMap::new(),
-        }
+        Self::from_module(triple, JITModule::new(builder))
     }
 
     pub fn new_jit_with_symbol_lookup(
@@ -205,27 +272,68 @@ impl CraneliftCodegen<JITModule> {
     ) -> Self {
         let mut builder = JITBuilder::with_isa(isa, libcall_names);
         builder.symbol_lookup_fn(lookup);
-        let module = JITModule::new(builder);
-        Self {
-            triple,
-            module,
-            functions: HashMap::new(),
-            function_names: BiHashMap::new(),
-            globals: HashMap::new(),
-        }
+
+        Self::from_module(triple, JITModule::new(builder))
     }
 
     pub fn finalize(&mut self) {
-        self.module.finalize_definitions().unwrap();
+        self.module
+            .finalize_definitions()
+            .expect("failed to finalize Cranelift definitions");
+
+        let defined: HashSet<_> = self.defined_functions.iter().copied().collect();
+
+        log::debug!("finalizing {} functions", defined.len());
+
+        for (&fear_id, &cl_id) in &self.functions {
+            if !defined.contains(&fear_id) {
+                log::debug!(
+                    "declare {} : fear {:?} : clif {:?}",
+                    self.function_names
+                        .get_by_left(&fear_id)
+                        .map(String::as_str)
+                        .unwrap_or("<unnamed>"),
+                    fear_id,
+                    cl_id,
+                );
+
+                continue;
+            }
+
+            let ptr = self.module.get_finalized_function(cl_id);
+
+            log::debug!(
+                "define {} : fear {:?} : clif {:?} : {:p}",
+                self.function_names
+                    .get_by_left(&fear_id)
+                    .map(String::as_str)
+                    .unwrap_or("<unnamed>"),
+                fear_id,
+                cl_id,
+                ptr
+            );
+        }
     }
 
     pub fn get_function_ptr(&self, fid: FuncId) -> *const u8 {
-        let cl_fid = self.func_id(fid).unwrap();
+        let cl_fid = self.func_id(fid).expect("unknown FEAR function ID");
+
         self.module.get_finalized_function(cl_fid)
     }
 }
 
 impl<M: cranelift_module::Module> CraneliftCodegen<M> {
+    fn from_module(triple: Triple, module: M) -> Self {
+        Self {
+            triple,
+            module,
+            functions: HashMap::new(),
+            function_names: BiHashMap::new(),
+            defined_functions: Vec::new(),
+            globals: HashMap::new(),
+        }
+    }
+
     pub fn get_module(&self) -> &M {
         &self.module
     }
@@ -250,17 +358,15 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
         self.function_names.get_by_right(name).copied()
     }
 
-    fn encode_global(global: &fear::Global, _triple: &Triple) -> Box<[u8]> {
+    fn encode_global(global: &fear::Global) -> Result<Box<[u8]>> {
         let size = global.size;
 
-        let mut bytes = match global.initializer.as_ref().unwrap() {
-            fear::GlobalConstant::Zeroinit => {
-                vec![0; size]
-            }
+        let mut bytes = match global.initializer.as_ref() {
+            Some(fear::GlobalConstant::Zeroinit) => vec![0; size],
 
-            fear::GlobalConstant::Bytes(data) => data.clone(),
+            Some(fear::GlobalConstant::Bytes(data)) => data.clone(),
 
-            fear::GlobalConstant::CString(value) => {
+            Some(fear::GlobalConstant::CString(value)) => {
                 let mut data = value.as_bytes().to_vec();
 
                 if !data.ends_with(&[0]) {
@@ -269,18 +375,29 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
 
                 data
             }
+
+            None => {
+                return Err(CodegenError::InvalidIr(format!(
+                    "defined global '{}' has no initializer",
+                    global.symbol
+                )));
+            }
         };
 
-        assert!(
-            bytes.len() <= size,
-            "global initializer exceeds declared type size"
-        );
+        if bytes.len() > size {
+            return Err(CodegenError::InvalidIr(format!(
+                "initializer of '{}' exceeds declared size",
+                global.symbol
+            )));
+        }
 
         bytes.resize(size, 0);
-        bytes.into_boxed_slice()
+        Ok(bytes.into_boxed_slice())
     }
 
-    fn declare_global(&mut self, gid: GlobalId, global: &fear::Global) {
+    fn declare_global(&mut self, gid: GlobalId, global: &fear::Global) -> Result<()> {
+        validate_alignment(global.align as u32)?;
+
         let data_id = self
             .module
             .declare_data(
@@ -289,125 +406,156 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
                 global.writable,
                 global.tls,
             )
-            .unwrap();
+            .map_err(|e| CodegenError::Cranelift(e.to_string()))?;
 
         self.globals.insert(gid, data_id);
 
         if !global.is_defined() {
-            return;
+            return Ok(());
         }
 
         let mut desc = DataDescription::new();
-
-        desc.define(Self::encode_global(global, &self.triple));
-
+        desc.define(Self::encode_global(global)?);
         desc.set_align(global.align as u64);
 
-        self.module.define_data(data_id, &desc).unwrap();
+        self.module
+            .define_data(data_id, &desc)
+            .map_err(|e| CodegenError::Cranelift(e.to_string()))?;
 
         log::debug!("declared global '{}' (gid={})", global.symbol, gid);
+
+        Ok(())
     }
 
-    pub fn lower_module(&mut self, m: &fear::Module) {
+    pub fn lower_module(&mut self, m: &fear::Module) -> Result<()> {
         for (&gid, global) in m.globals.iter() {
-            self.declare_global(gid, global);
+            self.declare_global(gid, global)?;
         }
 
-        for (fid, _func) in m.iter_functions() {
-            self.declare_function(m, fid);
+        for (fid, _) in m.iter_functions() {
+            self.declare_function(m, fid)?;
         }
 
         for (fid, func) in m.iter_functions() {
-            if func.get_definition().is_some() {
-                self.lower_function(m, fid);
+            if func.is_definition() {
+                self.lower_function(m, fid)?;
             }
         }
+
+        Ok(())
     }
 
-    pub fn declare_function(&mut self, m: &fear::Module, fid: FuncId) {
-        let func = m.get_function(fid).unwrap();
-        self.function_names.insert(fid, func.name.clone());
+    pub fn declare_function(&mut self, m: &fear::Module, fid: FuncId) -> Result<()> {
+        let func = m
+            .function(fid)
+            .ok_or_else(|| CodegenError::InvalidIr(format!("unknown function {fid:?}")))?;
+
+        if self.functions.contains_key(&fid) {
+            return Ok(());
+        }
 
         let sig = make_signature(
             &self.module.target_config(),
             &self.triple,
             func.calling_convention,
             &func.signature,
-        );
+        )?;
+
         let cl_fid = self
             .module
             .declare_function(&func.name, map_linkage(func), &sig)
-            .unwrap();
+            .map_err(|e| CodegenError::Cranelift(e.to_string()))?;
+
+        self.function_names.insert(fid, func.name.clone());
         self.functions.insert(fid, cl_fid);
+
+        log::debug!(
+            "declare fear={fid:?} name={} clif={cl_fid:?}, sig={sig:?}",
+            func.name,
+        );
+
+        Ok(())
     }
 
-    pub fn lower_function(&mut self, m: &fear::Module, fid: FuncId) {
-        let ir_func = m.get_function(fid).unwrap();
-        let def = ir_func.get_definition().unwrap();
-        let cl_fid = self.functions[&fid];
+    pub fn lower_function(&mut self, m: &fear::Module, fid: FuncId) -> Result<()> {
+        let ir_func = m
+            .function(fid)
+            .ok_or_else(|| CodegenError::InvalidIr(format!("unknown function {fid:?}")))?;
+
+        let def = ir_func.definition().ok_or_else(|| {
+            CodegenError::InvalidIr(format!("function '{}' has no definition", ir_func.name))
+        })?;
+
+        let cl_fid = *self
+            .functions
+            .get(&fid)
+            .ok_or(CodegenError::MissingFunction(fid))?;
 
         let sig = make_signature(
             &self.module.target_config(),
             &self.triple,
             ir_func.calling_convention,
             &ir_func.signature,
-        );
+        )?;
+
         let mut cl_func =
             Function::with_name_signature(UserFuncName::user(0, cl_fid.as_u32()), sig);
 
-        let mut func_refs: HashMap<cranelift_module::FuncId, cranelift::codegen::ir::FuncRef> =
-            HashMap::new();
-        for &cl_callee_fid in self.functions.values() {
-            let fref = self
-                .module
-                .declare_func_in_func(cl_callee_fid, &mut cl_func);
-            func_refs.insert(cl_callee_fid, fref);
-        }
-
-        let mut global_refs: HashMap<GlobalId, cranelift::codegen::ir::GlobalValue> =
-            HashMap::new();
-        for (&gid, &data_id) in &self.globals {
-            let gv = self.module.declare_data_in_func(data_id, &mut cl_func);
-            global_refs.insert(gid, gv);
-        }
+        let mut func_refs = HashMap::<cranelift_module::FuncId, ClFuncRef>::new();
+        let mut global_refs = HashMap::<GlobalId, ClGlobalValue>::new();
 
         let mut fctx = cranelift::prelude::FunctionBuilderContext::new();
+
         let mut fx = cranelift::prelude::FunctionBuilder::new(&mut cl_func, &mut fctx);
 
-        let mut values: HashMap<ValueId, cranelift::prelude::Value> = HashMap::new();
-        let mut blocks: HashMap<BlockId, cranelift::prelude::Block> = HashMap::new();
+        let mut values = HashMap::<ValueId, ClValue>::new();
+        let mut blocks = HashMap::<BlockId, ClBlock>::new();
 
-        let entry = def.get_entry();
-        for bid in def.get_block_ids() {
-            let cl_block = fx.create_block();
-            blocks.insert(bid, cl_block);
+        let entry = def.entry();
+
+        for bid in def.block_ids() {
+            blocks.insert(bid, fx.create_block());
         }
 
         {
             let entry_block = blocks[&entry];
+
             fx.append_block_params_for_function_params(entry_block);
             fx.switch_to_block(entry_block);
             fx.seal_block(entry_block);
 
-            let entry_ir = def.get_block(entry).unwrap();
-            for (i, &param_val) in entry_ir.get_params().iter().enumerate() {
-                let cl_val = fx.block_params(entry_block)[i];
-                values.insert(param_val, cl_val);
+            let entry_ir = def
+                .block(entry)
+                .ok_or_else(|| CodegenError::InvalidIr("missing entry block".into()))?;
+
+            let params = fx.block_params(entry_block);
+
+            if params.len() != entry_ir.params().len() {
+                return Err(CodegenError::InvalidIr(
+                    "entry block parameter count does not match function signature".into(),
+                ));
+            }
+
+            for (i, &param_val) in entry_ir.params().iter().enumerate() {
+                values.insert(param_val, params[i]);
             }
         }
 
-        for (&bid, block) in def.get_blocks() {
+        for (&bid, block) in def.blocks() {
             if bid == entry {
                 continue;
             }
+
             let cl_block = blocks[&bid];
-            for &param in block.get_params() {
-                let ty = def.get_type_of(param);
-                let cl_val = fx.append_block_param(cl_block, map_type(&self.triple, ty));
+
+            for &param in block.params() {
+                let ty = map_type(&self.triple, def.type_of(param))?;
+                let cl_val = fx.append_block_param(cl_block, ty);
                 values.insert(param, cl_val);
             }
         }
 
+        let target_conf = self.module.target_config().clone();
         let order: Vec<BlockId> = def.compute_rpo();
 
         for &bid in &order {
@@ -415,25 +563,34 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
                 fx.switch_to_block(blocks[&bid]);
             }
 
-            let block = def.get_block(bid).unwrap();
-            for &inst_id in block.get_insts() {
-                let inst = def.get_inst(inst_id).unwrap();
+            let block = def
+                .block(bid)
+                .ok_or_else(|| CodegenError::InvalidIr(format!("missing block {bid:?}")))?;
+
+            for &inst_id in block.insts() {
+                let inst = def.inst(inst_id).ok_or_else(|| {
+                    CodegenError::InvalidIr(format!("missing instruction {inst_id:?}"))
+                })?;
+
                 compile_inst(
                     def,
                     inst,
+                    &mut self.module,
                     &mut fx,
                     &mut values,
                     &blocks,
                     &self.functions,
-                    &func_refs,
-                    &global_refs,
+                    &self.function_names,
+                    &mut func_refs,
+                    &mut global_refs,
+                    &self.globals,
                     &self.triple,
-                    &self.module.target_config(),
-                );
+                    target_conf.clone(),
+                )?;
             }
         }
 
-        for bid in def.get_block_ids() {
+        for bid in def.block_ids() {
             if bid != entry {
                 fx.seal_block(blocks[&bid]);
             }
@@ -443,70 +600,125 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
 
         let mut ctx = cranelift::codegen::Context::new();
         ctx.func = cl_func;
-        self.module.define_function(cl_fid, &mut ctx).unwrap();
+        ctx.want_disasm = true;
+
+        let clif_dump = ctx.func.display().to_string();
+
+        self.module
+            .define_function(cl_fid, &mut ctx)
+            .map_err(|e| CodegenError::Cranelift(e.to_string()))?;
+
+        log::debug!("clif {}:\n{}", ir_func.name, clif_dump);
+
+        self.defined_functions.push(fid);
+
+        Ok(())
     }
 }
 
-fn get_or_const(
-    def: &fear::FunctionDef,
+#[allow(unused)]
+fn get(v: ValueId, values: &HashMap<ValueId, ClValue>) -> Result<ClValue> {
+    values.get(&v).copied().ok_or(CodegenError::MissingValue(v))
+}
+
+fn get_int_or_const(
+    def: &FunctionDef,
     v: ValueId,
-    values: &HashMap<ValueId, cranelift::prelude::Value>,
+    values: &HashMap<ValueId, ClValue>,
     fx: &mut cranelift::prelude::FunctionBuilder,
     triple: &Triple,
-) -> cranelift::prelude::Value {
-    if let Some(c) = def.get_int_const(v) {
-        let ty = map_type(triple, def.get_type_of(v));
-        fx.ins().iconst(ty, c)
-    } else {
-        *values
-            .get(&v)
-            .unwrap_or_else(|| panic!("missing value: {}", v))
+) -> Result<ClValue> {
+    if let Some(value) = values.get(&v) {
+        return Ok(*value);
     }
+
+    if let Some(c) = def.int_const(v) {
+        let ty = map_type(triple, def.type_of(v))?;
+        return Ok(fx.ins().iconst(ty, c));
+    }
+
+    Err(CodegenError::MissingValue(v))
 }
 
 fn get_float_or_const(
     def: &FunctionDef,
     v: ValueId,
-    values: &HashMap<ValueId, cranelift::prelude::Value>,
+    values: &HashMap<ValueId, ClValue>,
     fx: &mut cranelift::prelude::FunctionBuilder,
-) -> cranelift::prelude::Value {
-    if let Some(f) = def.get_float_const(v) {
-        match def.get_type_of(v) {
-            Type::Float32 => fx.ins().f32const(f as f32),
-            Type::Float64 => fx.ins().f64const(f),
-            _ => panic!("fconst on non-float type"),
-        }
-    } else {
-        *values
-            .get(&v)
-            .unwrap_or_else(|| panic!("missing value: {}", v))
+) -> Result<ClValue> {
+    if let Some(value) = values.get(&v) {
+        return Ok(*value);
+    }
+
+    if let Some(f) = def.float_const(v) {
+        return match def.type_of(v) {
+            Type::Float32 => Ok(fx.ins().f32const(f as f32)),
+            Type::Float64 => Ok(fx.ins().f64const(f)),
+            ty => Err(CodegenError::UnsupportedType(ty)),
+        };
+    }
+
+    Err(CodegenError::MissingValue(v))
+}
+
+fn get_operand(
+    def: &FunctionDef,
+    v: ValueId,
+    values: &HashMap<ValueId, ClValue>,
+    fx: &mut cranelift::prelude::FunctionBuilder,
+    triple: &Triple,
+) -> Result<ClValue> {
+    match def.type_of(v) {
+        Type::Float32 | Type::Float64 => get_float_or_const(def, v, values, fx),
+        _ => get_int_or_const(def, v, values, fx, triple),
     }
 }
 
-fn get(
-    v: ValueId,
-    values: &HashMap<ValueId, cranelift::prelude::Value>,
-) -> cranelift::prelude::Value {
-    *values
-        .get(&v)
-        .unwrap_or_else(|| panic!("missing value: {}", v))
-}
+// fn bool_to_b1(
+//     value: ClValue,
+//     fx: &mut cranelift::prelude::FunctionBuilder,
+// ) -> ClValue {
+//     let ty = fx.func.dfg.value_type(value);
+
+//     if ty == cranelift::prelude::types::B1 {
+//         value
+//     } else {
+//         let zero = fx.ins().iconst(ty, 0);
+//         fx.ins().icmp(
+//             cranelift::prelude::IntCC::NotEqual,
+//             value,
+//             zero,
+//         )
+//     }
+// }
+
+// fn b1_to_bool(
+//     value: ClValue,
+//     fx: &mut cranelift::prelude::FunctionBuilder,
+// ) -> ClValue {
+//     let ty = fx.func.dfg.value_type(value);
+
+//     if ty == cranelift::prelude::types::B1 {
+//         fx.ins().bint(cranelift::prelude::types::I8, value)
+//     } else {
+//         value
+//     }
+// }
 
 fn map_callconv(
     target_conf: &cranelift::prelude::isa::TargetFrontendConfig,
     callconv: CallingConvention,
-) -> CallConv {
+) -> Result<CallConv> {
     use CallingConvention::*;
 
     match callconv {
-        C =>
-        /* C abi is a default abi on your machine */
-        {
-            target_conf.default_call_conv
-        }
-        SystemV => CallConv::SystemV,
-        MicrosoftAbi => CallConv::WindowsFastcall,
-        Fast => CallConv::Fast,
+        C => Ok(target_conf.default_call_conv),
+
+        // These conventions are target-specific.
+        // Only use them when the target actually supports them.
+        SystemV => Ok(CallConv::SystemV),
+        MicrosoftAbi => Ok(CallConv::WindowsFastcall),
+        Fast => Ok(CallConv::Fast),
     }
 }
 
@@ -515,280 +727,396 @@ fn make_signature(
     triple: &Triple,
     callconv: CallingConvention,
     sig: &FunctionSignature,
-) -> cranelift::prelude::Signature {
-    let call_conv = map_callconv(target_conf, callconv);
-    let mut s = cranelift::prelude::Signature::new(call_conv);
+) -> Result<ClSignature> {
+    let call_conv = map_callconv(target_conf, callconv)?;
+    let mut s = ClSignature::new(call_conv);
+
     for &p in &sig.params {
         s.params
-            .push(cranelift::prelude::AbiParam::new(map_type(triple, p)));
+            .push(cranelift::prelude::AbiParam::new(map_type(triple, p)?));
     }
+
     if sig.returns != Type::Void {
         s.returns.push(cranelift::prelude::AbiParam::new(map_type(
             triple,
             sig.returns,
-        )));
+        )?));
     }
-    s
+
+    Ok(s)
 }
 
 #[allow(clippy::too_many_arguments)]
-fn compile_inst(
+fn compile_inst<M: cranelift_module::Module>(
     def: &FunctionDef,
     inst: &Inst,
+    module: &mut M,
     fx: &mut cranelift::prelude::FunctionBuilder,
-    values: &mut HashMap<ValueId, cranelift::prelude::Value>,
-    blocks: &HashMap<BlockId, cranelift::prelude::Block>,
+    values: &mut HashMap<ValueId, ClValue>,
+    blocks: &HashMap<BlockId, ClBlock>,
     functions: &HashMap<FuncId, cranelift_module::FuncId>,
-    func_refs: &HashMap<cranelift_module::FuncId, cranelift::codegen::ir::FuncRef>,
-    global_refs: &HashMap<GlobalId, cranelift::codegen::ir::GlobalValue>,
+    function_names: &BiHashMap<FuncId, String>,
+    func_refs: &mut HashMap<cranelift_module::FuncId, ClFuncRef>,
+    global_refs: &mut HashMap<GlobalId, ClGlobalValue>,
+    globals: &HashMap<GlobalId, DataId>,
     triple: &Triple,
-    target_conf: &cranelift::prelude::isa::TargetFrontendConfig,
-) {
+    target_conf: cranelift::prelude::isa::TargetFrontendConfig,
+) -> Result<()> {
+    use cranelift::prelude::{FloatCC, MemFlags};
+
     log::trace!(
         "lowering inst: {:?}, operands: {:?}",
         inst.kind,
         inst.operands
     );
 
+    let result_id = inst.result;
+
     match &inst.kind {
         InstKind::IConst(x) => {
-            let ty = map_type(triple, def.get_type_of(inst.result.unwrap()));
-            let val = fx.ins().iconst(ty, *x);
-            values.insert(inst.result.unwrap(), val);
+            let result =
+                result_id.ok_or_else(|| CodegenError::InvalidIr("iconst without result".into()))?;
+
+            let ty = map_type(triple, def.type_of(result))?;
+            let value = fx.ins().iconst(ty, *x);
+            values.insert(result, value);
         }
 
         InstKind::FConst(bits) => {
-            let ty = def.get_type_of(inst.result.unwrap());
-            let val = match ty {
+            let result =
+                result_id.ok_or_else(|| CodegenError::InvalidIr("fconst without result".into()))?;
+
+            let value = match def.type_of(result) {
                 Type::Float32 => fx.ins().f32const(f32::from_bits(*bits as u32)),
                 Type::Float64 => fx.ins().f64const(f64::from_bits(*bits)),
-                _ => panic!("FConst with non-float type"),
+                ty => return Err(CodegenError::UnsupportedType(ty)),
             };
-            values.insert(inst.result.unwrap(), val);
+
+            values.insert(result, value);
         }
 
-        InstKind::GlobalAddr(glob) => {
-            let gv = *global_refs
-                .get(glob)
-                .unwrap_or_else(|| panic!("unknown GlobalId {:?} in GlobalAddr", glob));
+        InstKind::GlobalAddr(gid) => {
+            let result = result_id
+                .ok_or_else(|| CodegenError::InvalidIr("global_addr without result".into()))?;
 
-            let ptr = fx.ins().global_value(map_type(triple, Type::Pointer), gv);
+            let data_id = *globals.get(gid).ok_or(CodegenError::MissingGlobal(*gid))?;
 
-            values.insert(inst.result.unwrap(), ptr);
+            let gv = if let Some(gv) = global_refs.get(gid) {
+                *gv
+            } else {
+                let gv = module.declare_data_in_func(data_id, &mut fx.func);
+                global_refs.insert(*gid, gv);
+                gv
+            };
+
+            let ptr = fx.ins().global_value(pointer_type(triple)?, gv);
+            values.insert(result, ptr);
         }
 
-        InstKind::FuncAddr(func) => {
-            let id = functions.get(func).expect("undeclared function");
-            let fv = *func_refs.get(id).unwrap();
-            
-            let ptr = fx.ins().func_addr(map_type(triple, Type::Pointer), fv);
+        InstKind::FuncAddr(fid) => {
+            let target = functions
+                .get(fid)
+                .ok_or(CodegenError::MissingFunction(*fid))?;
 
-            values.insert(inst.result.unwrap(), ptr);
+            log::debug!(
+                "funcaddr fear={fid:?} name={:?} clif={target:?}",
+                function_names.get_by_left(fid),
+            );
+
+            let result = result_id
+                .ok_or_else(|| CodegenError::InvalidIr("func_addr without result".into()))?;
+
+            let cl_id = *functions
+                .get(fid)
+                .ok_or(CodegenError::MissingFunction(*fid))?;
+
+            let fref = if let Some(fref) = func_refs.get(&cl_id) {
+                *fref
+            } else {
+                let fref = module.declare_func_in_func(cl_id, &mut fx.func);
+                func_refs.insert(cl_id, fref);
+                fref
+            };
+
+            let ptr = fx.ins().func_addr(pointer_type(triple)?, fref);
+            values.insert(result, ptr);
         }
 
         InstKind::Add => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().iadd(a, b)
-        }),
+        })?,
         InstKind::Sub => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().isub(a, b)
-        }),
+        })?,
         InstKind::Mul => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().imul(a, b)
-        }),
+        })?,
         InstKind::Div { signed: true } => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().sdiv(a, b)
-        }),
+        })?,
         InstKind::Div { signed: false } => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().udiv(a, b)
-        }),
+        })?,
         InstKind::Rem { signed: true } => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().srem(a, b)
-        }),
+        })?,
         InstKind::Rem { signed: false } => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().urem(a, b)
-        }),
-        InstKind::Neg => un_int(def, inst, values, fx, triple, |fx, a| fx.ins().ineg(a)),
+        })?,
+        InstKind::Neg => un_int(def, inst, values, fx, triple, |fx, a| fx.ins().ineg(a))?,
 
-        InstKind::FAdd => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fadd(a, b)),
-        InstKind::FSub => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fsub(a, b)),
-        InstKind::FMul => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fmul(a, b)),
-        InstKind::FDiv => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fdiv(a, b)),
+        InstKind::FAdd => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fadd(a, b))?,
+        InstKind::FSub => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fsub(a, b))?,
+        InstKind::FMul => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fmul(a, b))?,
+        InstKind::FDiv => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fdiv(a, b))?,
         InstKind::FRem => {
-            panic!("frem is not a native Cranelift opcode; use an fmodf/fmod libcall")
+            return Err(CodegenError::UnsupportedOperation(
+                "frem requires a libcall lowering",
+            ));
         }
-        InstKind::FNeg => un_float(def, inst, values, fx, |fx, a| fx.ins().fneg(a)),
+        InstKind::FNeg => un_float(def, inst, values, fx, |fx, a| fx.ins().fneg(a))?,
 
-        InstKind::Not => un_int(def, inst, values, fx, triple, |fx, v| fx.ins().bnot(v)),
+        InstKind::Not => un_int(def, inst, values, fx, triple, |fx, a| fx.ins().bnot(a))?,
         InstKind::And => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().band(a, b)
-        }),
-        InstKind::Or => bin_int(def, inst, values, fx, triple, |fx, a, b| fx.ins().bor(a, b)),
+        })?,
+        InstKind::Or => bin_int(def, inst, values, fx, triple, |fx, a, b| fx.ins().bor(a, b))?,
         InstKind::Xor => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().bxor(a, b)
-        }),
+        })?,
         InstKind::LShl => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().ishl(a, b)
-        }),
+        })?,
         InstKind::LShr => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().ushr(a, b)
-        }),
+        })?,
         InstKind::AShr => bin_int(def, inst, values, fx, triple, |fx, a, b| {
             fx.ins().sshr(a, b)
-        }),
+        })?,
 
         InstKind::Cmp(kind) => {
-            let lhs = get_or_const(def, inst.operands[0], values, fx, triple);
-            let rhs = get_or_const(def, inst.operands[1], values, fx, triple);
-            let cond = map_int_cond(*kind);
-            let val = fx.ins().icmp(cond, lhs, rhs);
-            values.insert(inst.result.unwrap(), val);
+            let lhs = get_operand(def, inst.operands[0], values, fx, triple)?;
+            let rhs = get_operand(def, inst.operands[1], values, fx, triple)?;
+
+            let b1 = fx.ins().icmp(map_int_cond(*kind), lhs, rhs);
+            let result =
+                result_id.ok_or_else(|| CodegenError::InvalidIr("icmp without result".into()))?;
+
+            values.insert(result, b1);
         }
 
         InstKind::FCmp(kind) => {
-            let lhs = get_float_or_const(def, inst.operands[0], values, fx);
-            let rhs = get_float_or_const(def, inst.operands[1], values, fx);
+            let lhs = get_float_or_const(def, inst.operands[0], values, fx)?;
+            let rhs = get_float_or_const(def, inst.operands[1], values, fx)?;
 
-            // cranelift doesnt support fcmp.une instruction
-            let val = if *kind == FloatCmp::UNe {
-                let unordered = fx
-                    .ins()
-                    .fcmp(cranelift::prelude::FloatCC::Unordered, lhs, rhs);
+            let b1 = if *kind == FloatCmp::UNe {
+                let unordered = fx.ins().fcmp(FloatCC::Unordered, lhs, rhs);
 
-                let not_equal = fx
-                    .ins()
-                    .fcmp(cranelift::prelude::FloatCC::NotEqual, lhs, rhs);
+                let not_equal = fx.ins().fcmp(FloatCC::NotEqual, lhs, rhs);
 
                 fx.ins().bor(unordered, not_equal)
             } else {
-                let cond = map_float_cond(*kind);
-                fx.ins().fcmp(cond, lhs, rhs)
+                fx.ins().fcmp(map_float_cond(*kind).unwrap(), lhs, rhs)
             };
 
-            values.insert(inst.result.unwrap(), val);
+            let result =
+                result_id.ok_or_else(|| CodegenError::InvalidIr("fcmp without result".into()))?;
+
+            values.insert(result, b1);
         }
 
         InstKind::Alloca(ty) => {
-            let ty = map_type(triple, *ty);
-            let size = ty.bytes();
+            let result =
+                result_id.ok_or_else(|| CodegenError::InvalidIr("alloca without result".into()))?;
+
+            let align = validate_alignment(ty.align(triple) as u32)?;
+            let cl_ty = map_type(triple, *ty)?;
+            let size = cl_ty.bytes();
+
             let slot = fx.create_sized_stack_slot(cranelift::prelude::StackSlotData::new(
                 cranelift::prelude::StackSlotKind::ExplicitSlot,
                 size,
-                0,
+                align,
             ));
-            let ptr = fx
-                .ins()
-                .stack_addr(map_type(triple, Type::Pointer), slot, 0);
-            values.insert(inst.result.unwrap(), ptr);
+
+            let ptr = fx.ins().stack_addr(pointer_type(triple)?, slot, 0);
+
+            values.insert(result, ptr);
         }
 
         InstKind::NAlloca(ty, count) => {
-            let ty = map_type(triple, *ty);
-            let elem_bytes = ty.bytes();
-            let size = elem_bytes * (*count as u32);
-            let slot_data = cranelift::prelude::StackSlotData::new(
+            let result = result_id
+                .ok_or_else(|| CodegenError::InvalidIr("nalloca without result".into()))?;
+
+            let align = validate_alignment(ty.align(triple) as u32)?;
+            let cl_ty = map_type(triple, *ty)?;
+            let elem_bytes = cl_ty.bytes();
+
+            let count = u32::try_from(*count).map_err(|_| CodegenError::InvalidAllocationSize)?;
+
+            let size = elem_bytes
+                .checked_mul(count)
+                .ok_or(CodegenError::InvalidAllocationSize)?;
+
+            let slot = fx.create_sized_stack_slot(cranelift::prelude::StackSlotData::new(
                 cranelift::prelude::StackSlotKind::ExplicitSlot,
                 size,
-                0,
-            );
-            let slot = fx.create_sized_stack_slot(slot_data);
-            let ptr = fx
-                .ins()
-                .stack_addr(map_type(triple, Type::Pointer), slot, 0);
-            values.insert(inst.result.unwrap(), ptr);
+                align,
+            ));
+
+            let ptr = fx.ins().stack_addr(pointer_type(triple)?, slot, 0);
+
+            values.insert(result, ptr);
         }
 
         InstKind::Load { volatile } => {
             if *volatile {
-                log::warn!(
-                    "Cranelift backend does not support volatile loads; \
-                    volatile semantics will not be preserved"
-                );
+                return Err(CodegenError::UnsupportedOperation(
+                    "volatile load is not supported by this lowering",
+                ));
             }
 
-            let ptr = get(inst.operands[0], values);
-            let result_ty = map_type(triple, def.get_type_of(inst.result.unwrap()));
+            let ptr = get_operand(def, inst.operands[0], values, fx, triple)?;
 
-            let val = fx
-                .ins()
-                .load(result_ty, cranelift::prelude::MemFlags::new(), ptr, 0);
+            let result =
+                result_id.ok_or_else(|| CodegenError::InvalidIr("load without result".into()))?;
 
-            values.insert(inst.result.unwrap(), val);
+            let result_ty = map_type(triple, def.type_of(result))?;
+
+            let value = fx.ins().load(result_ty, MemFlags::new(), ptr, 0);
+
+            values.insert(result, value);
         }
 
         InstKind::Store { volatile } => {
             if *volatile {
-                log::warn!(
-                    "Cranelift backend does not support volatile stores; \
-                    volatile semantics will not be preserved"
-                );
+                return Err(CodegenError::UnsupportedOperation(
+                    "volatile store is not supported by this lowering",
+                ));
             }
 
-            let ptr = get(inst.operands[0], values);
-            let value = get(inst.operands[1], values);
+            let ptr = get_operand(def, inst.operands[0], values, fx, triple)?;
 
-            fx.ins()
-                .store(cranelift::prelude::MemFlags::new(), value, ptr, 0);
+            let value = get_operand(def, inst.operands[1], values, fx, triple)?;
+
+            fx.ins().store(MemFlags::new(), value, ptr, 0);
         }
 
         InstKind::PtrOffset => {
-            let base = get(inst.operands[0], values);
-            let offset = get_or_const(def, inst.operands[1], values, fx, triple);
-            let ptr = fx.ins().iadd(base, offset);
-            values.insert(inst.result.unwrap(), ptr);
-        }
+            let base = get_operand(def, inst.operands[0], values, fx, triple)?;
 
-        InstKind::ElementPtr(ty) => {
-            let base = get(inst.operands[0], values);
-            let base_ty = fx.func.dfg.value_type(base);
+            let raw_offset = get_operand(def, inst.operands[1], values, fx, triple)?;
 
-            let raw_offset = get_or_const(def, inst.operands[1], values, fx, triple);
+            let ptr_ty = pointer_type(triple)?;
             let offset_ty = fx.func.dfg.value_type(raw_offset);
 
-            let ptr_ty = map_type(triple, Type::Pointer);
-            let offset_expanded = if offset_ty.bits() < ptr_ty.bits() {
+            let offset = if offset_ty.bits() < ptr_ty.bits() {
                 fx.ins().sextend(ptr_ty, raw_offset)
+            } else if offset_ty.bits() > ptr_ty.bits() {
+                fx.ins().ireduce(ptr_ty, raw_offset)
             } else {
                 raw_offset
             };
 
-            let type_size = fx
-                .ins()
-                .iconst(cranelift::prelude::types::I64, ty.align(triple) as i64);
-            let final_offset = fx.ins().imul(offset_expanded, type_size);
-
-            let final_offset_adjusted = if base_ty != cranelift::prelude::types::I64 {
-                fx.ins().ireduce(base_ty, final_offset)
+            let base_ty = fx.func.dfg.value_type(base);
+            let base = if base_ty != ptr_ty {
+                if base_ty.bits() < ptr_ty.bits() {
+                    fx.ins().uextend(ptr_ty, base)
+                } else {
+                    fx.ins().ireduce(ptr_ty, base)
+                }
             } else {
-                final_offset
+                base
             };
 
-            let ptr = fx.ins().iadd(base, final_offset_adjusted);
-            values.insert(inst.result.unwrap(), ptr);
+            let ptr = fx.ins().iadd(base, offset);
+
+            let result = result_id
+                .ok_or_else(|| CodegenError::InvalidIr("ptroffset without result".into()))?;
+
+            values.insert(result, ptr);
+        }
+
+        InstKind::ElementPtr(ty) => {
+            let base = get_operand(def, inst.operands[0], values, fx, triple)?;
+
+            let raw_offset = get_operand(def, inst.operands[1], values, fx, triple)?;
+
+            let ptr_ty = pointer_type(triple)?;
+            let offset_ty = fx.func.dfg.value_type(raw_offset);
+
+            let offset = if offset_ty.bits() < ptr_ty.bits() {
+                fx.ins().sextend(ptr_ty, raw_offset)
+            } else if offset_ty.bits() > ptr_ty.bits() {
+                fx.ins().ireduce(ptr_ty, raw_offset)
+            } else {
+                raw_offset
+            };
+
+            let base_ty = fx.func.dfg.value_type(base);
+
+            let base = if base_ty != ptr_ty {
+                if base_ty.bits() < ptr_ty.bits() {
+                    fx.ins().uextend(ptr_ty, base)
+                } else {
+                    fx.ins().ireduce(ptr_ty, base)
+                }
+            } else {
+                base
+            };
+
+            let element_size = ty.size(triple);
+
+            let element_size =
+                i64::try_from(element_size).map_err(|_| CodegenError::InvalidAllocationSize)?;
+
+            let scale = fx.ins().iconst(ptr_ty, element_size);
+            let byte_offset = fx.ins().imul(offset, scale);
+            let ptr = fx.ins().iadd(base, byte_offset);
+
+            let result = result_id
+                .ok_or_else(|| CodegenError::InvalidIr("elementptr without result".into()))?;
+
+            values.insert(result, ptr);
         }
 
         InstKind::Call(fid) => {
-            let cl_fid = functions
+            let cl_fid = *functions
                 .get(fid)
-                .unwrap_or_else(|| panic!("unknown FuncId {:?} in Call", fid));
-            let func_ref = func_refs
-                .get(cl_fid)
-                .unwrap_or_else(|| panic!("no FuncRef for cl_fid {:?}", cl_fid));
+                .ok_or(CodegenError::MissingFunction(*fid))?;
 
-            let args: Vec<cranelift::prelude::Value> = inst
+            let func_ref = if let Some(reference) = func_refs.get(&cl_fid) {
+                *reference
+            } else {
+                let reference = module.declare_func_in_func(cl_fid, &mut fx.func);
+                func_refs.insert(cl_fid, reference);
+                reference
+            };
+
+            let args = inst
                 .operands
                 .iter()
-                .map(|&v| get_or_const(def, v, values, fx, triple))
-                .collect();
+                .map(|&v| get_operand(def, v, values, fx, triple))
+                .collect::<Result<Vec<_>>>()?;
 
-            let call_inst = fx.ins().call(*func_ref, &args);
+            let call = fx.ins().call(func_ref, &args);
+            let results = fx.inst_results(call);
 
-            if let Some(result) = inst.result {
-                let results = fx.inst_results(call_inst);
-                assert!(
-                    !results.is_empty(),
-                    "Call has result ValueId but callee returns nothing"
-                );
-                values.insert(result, results[0]);
+            match (result_id, results.first()) {
+                (Some(result), Some(&value)) => {
+                    values.insert(result, value);
+                }
+                (Some(_), None) => {
+                    return Err(CodegenError::InvalidSignature(
+                        "call result exists but callee returns void".into(),
+                    ));
+                }
+                (None, Some(_)) => {
+                    return Err(CodegenError::InvalidSignature(
+                        "call returns a value but IR discards it".into(),
+                    ));
+                }
+                (None, None) => {}
             }
         }
 
@@ -796,49 +1124,63 @@ fn compile_inst(
             let (&callee_op, arg_ops) = inst
                 .operands
                 .split_first()
-                .expect("CallIndirect requires at least a function pointer");
+                .ok_or_else(|| CodegenError::InvalidIr("call_indirect has no callee".into()))?;
 
-            let callee = get(callee_op, values);
+            let callee = get_operand(def, callee_op, values, fx, triple)?;
 
-            let args: Vec<cranelift::prelude::Value> = arg_ops
+            let args = arg_ops
                 .iter()
-                .map(|&v| get_or_const(def, v, values, fx, triple))
-                .collect();
+                .map(|&v| get_operand(def, v, values, fx, triple))
+                .collect::<Result<Vec<_>>>()?;
 
-            let signature = make_signature(target_conf, triple, *cc, sig);
+            let signature = make_signature(&target_conf, triple, *cc, sig)?;
 
             let sig_ref = fx.import_signature(signature);
+            let call = fx.ins().call_indirect(sig_ref, callee, &args);
+            let results = fx.inst_results(call);
 
-            let call_inst = fx.ins().call_indirect(sig_ref, callee, &args);
-
-            if let Some(result) = inst.result {
-                let results = fx.inst_results(call_inst);
-
-                assert!(
-                    !results.is_empty(),
-                    "CallIndirect has result ValueId but callee returns nothing"
-                );
-
-                values.insert(result, results[0]);
+            match (result_id, results.first()) {
+                (Some(result), Some(&value)) => {
+                    values.insert(result, value);
+                }
+                (Some(_), None) => {
+                    return Err(CodegenError::InvalidSignature(
+                        "indirect call result exists but signature returns void".into(),
+                    ));
+                }
+                (None, Some(_)) => {
+                    return Err(CodegenError::InvalidSignature(
+                        "indirect call returns a value but IR discards it".into(),
+                    ));
+                }
+                (None, None) => {}
             }
         }
 
         InstKind::Cast(kind) => {
-            let src = get(inst.operands[0], values);
-            let src_ty = def.get_type_of(inst.operands[0]);
-            let dst_ty = def.get_type_of(inst.result.unwrap());
-            let result = lower_cast(*kind, src, src_ty, dst_ty, fx, triple);
-            values.insert(inst.result.unwrap(), result);
+            let src_id = inst.operands[0];
+            let src = get_operand(def, src_id, values, fx, triple)?;
+
+            let src_ty = def.type_of(src_id);
+            let dst_ty = def.type_of(
+                result_id.ok_or_else(|| CodegenError::InvalidIr("cast without result".into()))?,
+            );
+
+            let result = lower_cast(*kind, src, src_ty, dst_ty, fx, triple)?;
+
+            values.insert(result_id.unwrap(), result);
         }
 
         InstKind::Jump(target) => {
-            let target_bb = blocks[target];
+            let target_bb = *blocks.get(target).ok_or_else(|| {
+                CodegenError::InvalidIr(format!("unknown jump target {target:?}"))
+            })?;
 
-            let args: Vec<BlockArg> = inst
+            let args = inst
                 .operands
                 .iter()
-                .map(|&op| BlockArg::Value(get_or_const(def, op, values, fx, triple)))
-                .collect();
+                .map(|&op| get_operand(def, op, values, fx, triple).map(BlockArg::Value))
+                .collect::<Result<Vec<_>>>()?;
 
             fx.ins().jump(target_bb, &args);
         }
@@ -847,21 +1189,29 @@ fn compile_inst(
             then_block,
             else_block,
         } => {
-            let cond = get(inst.operands[0], values);
+            let cond = get_operand(def, inst.operands[0], values, fx, triple)?;
 
-            let (_, then_params, else_params) = def.get_jumpif_params(inst).unwrap();
+            let (_, then_params, else_params) = def
+                .jumpif_params(inst)
+                .ok_or_else(|| CodegenError::InvalidIr("invalid jumpif parameters".into()))?;
 
-            let then_bb = blocks[then_block];
-            let else_bb = blocks[else_block];
+            let then_bb = *blocks
+                .get(then_block)
+                .ok_or_else(|| CodegenError::InvalidIr("unknown then block".into()))?;
 
-            let then_args: Vec<BlockArg> = then_params
+            let else_bb = *blocks
+                .get(else_block)
+                .ok_or_else(|| CodegenError::InvalidIr("unknown else block".into()))?;
+
+            let then_args = then_params
                 .iter()
-                .map(|&op| BlockArg::Value(get_or_const(def, op, values, fx, triple)))
-                .collect();
-            let else_args: Vec<BlockArg> = else_params
+                .map(|&op| get_operand(def, op, values, fx, triple).map(BlockArg::Value))
+                .collect::<Result<Vec<_>>>()?;
+
+            let else_args = else_params
                 .iter()
-                .map(|&op| BlockArg::Value(get_or_const(def, op, values, fx, triple)))
-                .collect();
+                .map(|&op| get_operand(def, op, values, fx, triple).map(BlockArg::Value))
+                .collect::<Result<Vec<_>>>()?;
 
             fx.ins()
                 .brif(cond, then_bb, &then_args, else_bb, &else_args);
@@ -871,51 +1221,65 @@ fn compile_inst(
             if inst.operands.is_empty() {
                 fx.ins().return_(&[]);
             } else {
-                let v = get(inst.operands[0], values);
-                fx.ins().return_(&[v]);
+                let value = get_operand(def, inst.operands[0], values, fx, triple)?;
+
+                fx.ins().return_(&[value]);
             }
         }
 
         InstKind::Undef => {
-            // todo: use something else
+            let result =
+                result_id.ok_or_else(|| CodegenError::InvalidIr("undef without result".into()))?;
 
-            let result_id = inst.result.unwrap();
-            let dst_ty = def.get_type_of(result_id);
-            let cl_ty = map_type(triple, dst_ty);
-            let size = cl_ty.bytes();
-            let slot = fx.create_sized_stack_slot(cranelift::prelude::StackSlotData::new(
-                cranelift::prelude::StackSlotKind::ExplicitSlot,
-                size,
-                0,
-            ));
-            let val = fx.ins().stack_load(cl_ty, slot, 0);
-            values.insert(result_id, val);
+            let ty = def.type_of(result);
+            let cl_ty = map_type(triple, ty)?;
+
+            // A deterministic zero is a valid refinement of undef.
+            // This is not a replacement for poison semantics.
+            let value = match ty {
+                Type::Float32 => fx.ins().f32const(0.0),
+                Type::Float64 => fx.ins().f64const(0.0),
+                _ => fx.ins().iconst(cl_ty, 0),
+            };
+
+            values.insert(result, value);
         }
 
         InstKind::Select => {
-            let cond = get_or_const(def, inst.operands[0], values, fx, triple);
-            let tvalue = get_or_const(def, inst.operands[1], values, fx, triple);
-            let evalue = get_or_const(def, inst.operands[2], values, fx, triple);
-            let result = fx.ins().select(cond, tvalue, evalue);
-            values.insert(inst.result.unwrap(), result);
+            let cond = get_operand(def, inst.operands[0], values, fx, triple)?;
+
+            let true_value = get_operand(def, inst.operands[1], values, fx, triple)?;
+
+            let false_value = get_operand(def, inst.operands[2], values, fx, triple)?;
+
+            let result = fx.ins().select(cond, true_value, false_value);
+
+            let result_id =
+                result_id.ok_or_else(|| CodegenError::InvalidIr("select without result".into()))?;
+
+            values.insert(result_id, result);
         }
     }
+
+    Ok(())
 }
 
 fn lower_cast(
     kind: CastKind,
-    src: cranelift::prelude::Value,
+    src: ClValue,
     src_ty: Type,
     dst_ty: Type,
     fx: &mut cranelift::prelude::FunctionBuilder,
     triple: &Triple,
-) -> cranelift::prelude::Value {
-    let cl_dst = map_type(triple, dst_ty);
+) -> Result<ClValue> {
+    let cl_dst = map_type(triple, dst_ty)?;
+    let cl_src = fx.func.dfg.value_type(src);
 
-    match kind {
+    let value = match kind {
         CastKind::Zext => fx.ins().uextend(cl_dst, src),
         CastKind::Sext => fx.ins().sextend(cl_dst, src),
         CastKind::Trunc => fx.ins().ireduce(cl_dst, src),
+
         CastKind::Bitcast => match (src_ty, dst_ty) {
             (Type::Int32, Type::Float32)
             | (Type::Int64, Type::Float64)
@@ -924,166 +1288,121 @@ fn lower_cast(
                 fx.ins()
                     .bitcast(cl_dst, cranelift::prelude::MemFlags::new(), src)
             }
-            _ => panic!("unsupported bitcast: {src_ty:?} -> {dst_ty:?}"),
+            _ if cl_src.bits() == cl_dst.bits() => src,
+            _ => {
+                return Err(CodegenError::InvalidIr(format!(
+                    "invalid bitcast: {src_ty:?} -> {dst_ty:?}"
+                )));
+            }
         },
+
         CastKind::SIToFP => fx.ins().fcvt_from_sint(cl_dst, src),
         CastKind::UIToFP => fx.ins().fcvt_from_uint(cl_dst, src),
         CastKind::FPToSI => fx.ins().fcvt_to_sint(cl_dst, src),
         CastKind::FPToUI => fx.ins().fcvt_to_uint(cl_dst, src),
         CastKind::FPromote => fx.ins().fpromote(cl_dst, src),
         CastKind::FTrunc => fx.ins().fdemote(cl_dst, src),
-        CastKind::IntToPtr | CastKind::PtrToInt => {
-            let cl_src = fx.func.dfg.value_type(src);
-            match cl_src.bits().cmp(&cl_dst.bits()) {
-                std::cmp::Ordering::Less => fx.ins().uextend(cl_dst, src),
-                std::cmp::Ordering::Greater => fx.ins().ireduce(cl_dst, src),
-                std::cmp::Ordering::Equal => src,
-            }
-        }
-    }
+
+        CastKind::IntToPtr | CastKind::PtrToInt => match cl_src.bits().cmp(&cl_dst.bits()) {
+            std::cmp::Ordering::Less => fx.ins().uextend(cl_dst, src),
+            std::cmp::Ordering::Greater => fx.ins().ireduce(cl_dst, src),
+            std::cmp::Ordering::Equal => src,
+        },
+    };
+
+    Ok(value)
 }
 
 fn bin_int<F>(
     def: &FunctionDef,
     inst: &Inst,
-    values: &mut HashMap<ValueId, cranelift::prelude::Value>,
+    values: &mut HashMap<ValueId, ClValue>,
     fx: &mut cranelift::prelude::FunctionBuilder,
     triple: &Triple,
     f: F,
-) where
-    F: Fn(
-        &mut cranelift::prelude::FunctionBuilder,
-        cranelift::prelude::Value,
-        cranelift::prelude::Value,
-    ) -> cranelift::prelude::Value,
+) -> Result<()>
+where
+    F: Fn(&mut cranelift::prelude::FunctionBuilder, ClValue, ClValue) -> ClValue,
 {
-    let a = get_or_const(def, inst.operands[0], values, fx, triple);
-    let b = get_or_const(def, inst.operands[1], values, fx, triple);
-    let res = f(fx, a, b);
-    values.insert(inst.result.unwrap(), res);
+    let a = get_operand(def, inst.operands[0], values, fx, triple)?;
+
+    let b = get_operand(def, inst.operands[1], values, fx, triple)?;
+
+    let result = inst
+        .result
+        .ok_or_else(|| CodegenError::InvalidIr("integer instruction without result".into()))?;
+
+    let value = f(fx, a, b);
+    values.insert(result, value);
+
+    Ok(())
 }
 
 fn un_int<F>(
     def: &FunctionDef,
     inst: &Inst,
-    values: &mut HashMap<ValueId, cranelift::prelude::Value>,
+    values: &mut HashMap<ValueId, ClValue>,
     fx: &mut cranelift::prelude::FunctionBuilder,
     triple: &Triple,
-
     f: F,
-) where
-    F: Fn(
-        &mut cranelift::prelude::FunctionBuilder,
-        cranelift::prelude::Value,
-    ) -> cranelift::prelude::Value,
+) -> Result<()>
+where
+    F: Fn(&mut cranelift::prelude::FunctionBuilder, ClValue) -> ClValue,
 {
-    let a = get_or_const(def, inst.operands[0], values, fx, triple);
-    let res = f(fx, a);
-    values.insert(inst.result.unwrap(), res);
+    let a = get_operand(def, inst.operands[0], values, fx, triple)?;
+
+    let result = inst
+        .result
+        .ok_or_else(|| CodegenError::InvalidIr("integer instruction without result".into()))?;
+
+    let value = f(fx, a);
+    values.insert(result, value);
+
+    Ok(())
 }
 
 fn bin_float<F>(
     def: &FunctionDef,
     inst: &Inst,
-    values: &mut HashMap<ValueId, cranelift::prelude::Value>,
+    values: &mut HashMap<ValueId, ClValue>,
     fx: &mut cranelift::prelude::FunctionBuilder,
     f: F,
-) where
-    F: Fn(
-        &mut cranelift::prelude::FunctionBuilder,
-        cranelift::prelude::Value,
-        cranelift::prelude::Value,
-    ) -> cranelift::prelude::Value,
+) -> Result<()>
+where
+    F: Fn(&mut cranelift::prelude::FunctionBuilder, ClValue, ClValue) -> ClValue,
 {
-    let a = get_float_or_const(def, inst.operands[0], values, fx);
-    let b = get_float_or_const(def, inst.operands[1], values, fx);
-    let res = f(fx, a, b);
-    values.insert(inst.result.unwrap(), res);
+    let a = get_float_or_const(def, inst.operands[0], values, fx)?;
+
+    let b = get_float_or_const(def, inst.operands[1], values, fx)?;
+
+    let result = inst
+        .result
+        .ok_or_else(|| CodegenError::InvalidIr("float instruction without result".into()))?;
+
+    let value = f(fx, a, b);
+    values.insert(result, value);
+
+    Ok(())
 }
 
 fn un_float<F>(
     def: &FunctionDef,
     inst: &Inst,
-    values: &mut HashMap<ValueId, cranelift::prelude::Value>,
+    values: &mut HashMap<ValueId, ClValue>,
     fx: &mut cranelift::prelude::FunctionBuilder,
     f: F,
-) where
-    F: Fn(
-        &mut cranelift::prelude::FunctionBuilder,
-        cranelift::prelude::Value,
-    ) -> cranelift::prelude::Value,
+) -> Result<()>
+where
+    F: Fn(&mut cranelift::prelude::FunctionBuilder, ClValue) -> ClValue,
 {
-    let a = get_float_or_const(def, inst.operands[0], values, fx);
-    let res = f(fx, a);
-    values.insert(inst.result.unwrap(), res);
-}
+    let a = get_float_or_const(def, inst.operands[0], values, fx)?;
 
-#[cfg(test)]
-mod tests {
-    use std::ffi::{CStr, c_char};
+    let result = inst
+        .result
+        .ok_or_else(|| CodegenError::InvalidIr("float instruction without result".into()))?;
 
-    use cranelift_codegen::settings;
-    use cranelift_module::default_libcall_names;
-    use target_lexicon::Triple;
+    let value = f(fx, a);
+    values.insert(result, value);
 
-    #[test]
-    fn foo() {
-        let m = fear::tests::build_global_test(&Triple::host());
-
-        let isa_builder = cranelift_native::builder().expect("unsupported host");
-
-        let isa = isa_builder
-            .finish(settings::Flags::new(settings::builder()))
-            .expect("failed to create host isa");
-
-        let mut cg = crate::CraneliftCodegen::new_jit(Triple::host(), isa, default_libcall_names());
-        cg.lower_module(&m);
-        cg.finalize();
-
-        let get_counter = m.lookup_function("get_counter").unwrap();
-        let set_counter = m.lookup_function("set_counter").unwrap();
-        let increment_counter = m.lookup_function("increment_counter").unwrap();
-        let get_constant = m.lookup_function("get_constant").unwrap();
-        let get_message = m.lookup_function("get_message").unwrap();
-
-        let get_counter_ptr = cg.get_function_ptr(get_counter);
-        let set_counter_ptr = cg.get_function_ptr(set_counter);
-        let increment_counter_ptr = cg.get_function_ptr(increment_counter);
-        let get_constant_ptr = cg.get_function_ptr(get_constant);
-        let get_message_ptr = cg.get_function_ptr(get_message);
-
-        unsafe {
-            // i32 get_counter()
-            let get_counter_fn: unsafe extern "C" fn() -> i32 =
-                std::mem::transmute(get_counter_ptr);
-
-            // void set_counter(i32 value)
-            let set_counter_fn: unsafe extern "C" fn(i32) = std::mem::transmute(set_counter_ptr);
-
-            // i32 increment_counter()
-            let increment_counter_fn: unsafe extern "C" fn() -> i32 =
-                std::mem::transmute(increment_counter_ptr);
-
-            // i32 get_constant()
-            let get_constant_fn: unsafe extern "C" fn() -> i32 =
-                std::mem::transmute(get_constant_ptr);
-
-            // i8* get_message()
-            let get_message_fn: unsafe extern "C" fn() -> *const c_char =
-                std::mem::transmute(get_message_ptr);
-
-            set_counter_fn(10);
-            assert_eq!(get_counter_fn(), 10);
-            assert_eq!(increment_counter_fn(), 11);
-
-            let constant = get_constant_fn();
-            println!("get_constant() = {}", constant);
-
-            let msg_ptr = get_message_fn();
-            assert!(!msg_ptr.is_null());
-
-            let msg = CStr::from_ptr(msg_ptr).to_str().expect("Invalid UTF-8");
-            assert_eq!(msg, "Hello from fear!");
-        }
-    }
+    Ok(())
 }

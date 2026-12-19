@@ -5,7 +5,7 @@ use super::*;
 /// incoming edge; all B instructions can therefore be moved into A without
 /// changing their availability or requiring block-argument substitution.
 pub fn merge_blocks(func: &mut FunctionDef) -> bool {
-    let blocks = func.get_block_ids();
+    let blocks = func.block_ids();
     for pred in blocks {
         let Some((pred_term_id, pred_term)) = terminator(func, pred) else {
             continue;
@@ -13,10 +13,10 @@ pub fn merge_blocks(func: &mut FunctionDef) -> bool {
         let InstKind::Jump(succ) = pred_term.kind else {
             continue;
         };
-        if succ == pred || succ == func.get_entry() {
+        if succ == pred || succ == func.entry() {
             continue;
         }
-        let Some(succ_block) = func.get_block(succ).cloned() else {
+        let Some(succ_block) = func.block(succ).cloned() else {
             continue;
         };
         if !succ_block.params.is_empty() {
@@ -29,7 +29,7 @@ pub fn merge_blocks(func: &mut FunctionDef) -> bool {
         let Some(succ_term_id) = succ_block.term else {
             continue;
         };
-        let Some(succ_term) = func.get_inst(succ_term_id).cloned() else {
+        let Some(succ_term) = func.inst(succ_term_id).cloned() else {
             continue;
         };
 
@@ -41,7 +41,7 @@ pub fn merge_blocks(func: &mut FunctionDef) -> bool {
             .collect();
 
         // Move ordinary instructions before A's existing terminator.
-        if let Some(pred_block) = func.get_block_mut(pred) {
+        if let Some(pred_block) = func.block_mut(pred) {
             let pos = pred_block
                 .insts
                 .iter()
@@ -52,7 +52,7 @@ pub fn merge_blocks(func: &mut FunctionDef) -> bool {
             }
         }
         for id in &moved {
-            if let Some(inst) = func.get_inst_mut(*id) {
+            if let Some(inst) = func.inst_mut(*id) {
                 inst.parent = pred;
             }
         }
@@ -62,13 +62,13 @@ pub fn merge_blocks(func: &mut FunctionDef) -> bool {
         func.replace_terminator(pred, succ_term);
         func.remove_inst(succ_term_id);
 
-        if let Some(block) = func.get_block_mut(succ) {
+        if let Some(block) = func.block_mut(succ) {
             block.insts.clear();
             block.term = None;
             block.preds.clear();
             block.succs.clear();
         }
-        func.get_blocks_mut().remove(&succ);
+        func.blocks_mut().remove(&succ);
         func.recompute_control_flow();
         return true;
     }

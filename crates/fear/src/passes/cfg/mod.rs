@@ -14,8 +14,8 @@ use crate::*;
 
 pub fn cfg(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
     let Some(func) = m
-        .get_function_mut(f)
-        .and_then(|function| function.get_definition_mut())
+        .function_mut(f)
+        .and_then(|function| function.definition_mut())
     else {
         return false;
     };
@@ -51,8 +51,8 @@ pub fn cfg(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
 }
 
 pub(super) fn terminator(func: &FunctionDef, block: BlockId) -> Option<(InstId, Inst)> {
-    let id = func.get_block(block)?.term?;
-    Some((id, func.get_inst(id)?.clone()))
+    let id = func.block(block)?.term?;
+    Some((id, func.inst(id)?.clone()))
 }
 
 pub(super) fn set_terminator(
@@ -72,18 +72,18 @@ pub(super) fn set_terminator(
 
 pub(super) fn value_available_at(func: &FunctionDef, value: ValueId, block: BlockId) -> bool {
     if func
-        .get_block(block)
+        .block(block)
         .is_some_and(|b| b.params.contains(&value))
     {
         return true;
     }
     if func
-        .get_block(func.get_entry())
+        .block(func.entry())
         .is_some_and(|b| b.params.contains(&value))
     {
         return true;
     }
-    func.get_value_def_in(value) == Some(block)
+    func.value_def_in(value) == Some(block)
 }
 
 /// Debug-only structural check. `preds`/`succs` intentionally retain one entry
@@ -98,7 +98,7 @@ pub(super) fn debug_assert_cfg(func: &FunctionDef) {
             expected_succs.entry(edge.from).or_default().push(edge.to);
             expected_preds.entry(edge.to).or_default().push(edge.from);
         }
-        for (id, block) in func.get_blocks() {
+        for (id, block) in func.blocks() {
             let mut preds = block.preds.clone();
             let mut succs = block.succs.clone();
             let mut expected_p = expected_preds.remove(id).unwrap_or_default();

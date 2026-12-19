@@ -18,6 +18,21 @@ pub enum Compression {
     Zstd = 1,
 }
 
+impl TryFrom<u8> for Compression {
+    type Error = io::Error;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(Self::None),
+            1 => Ok(Self::Zstd),
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("unsupported compression algorithm: {value}"),
+            )),
+        }
+    }
+}
+
 pub fn write<T: serde::Serialize, W: Write>(
     value: &T,
     writer: W,
@@ -31,9 +46,10 @@ pub fn write<T: serde::Serialize, W: Write>(
 
     match compression {
         Compression::Zstd => {
-            let mut encoder = zstd::Encoder::new(writer, 6)?;
+            let mut encoder = zstd::Encoder::new(writer, 19)?;
             bincode::serialize_into(&mut encoder, value).map_err(io::Error::other)?;
-            encoder.finish()?;
+            let mut writer = encoder.finish()?;
+            writer.flush()?;
         }
         Compression::None => {
             bincode::serialize_into(&mut writer, value).map_err(io::Error::other)?;
@@ -43,7 +59,9 @@ pub fn write<T: serde::Serialize, W: Write>(
     Ok(())
 }
 
-pub fn read<T: serde::de::DeserializeOwned, R: Read>(mut reader: R) -> io::Result<T> {
+pub fn read<T: serde::de::DeserializeOwned, R: Read>(reader: R) -> io::Result<T> {
+    let mut reader = std::io::BufReader::new(reader);
+
     let mut magic = [0u8; 4];
     reader.read_exact(&mut magic)?;
 
@@ -70,10 +88,10 @@ pub fn read<T: serde::de::DeserializeOwned, R: Read>(mut reader: R) -> io::Resul
     reader.read_exact(&mut compression)?;
 
     match compression[0] {
+        0 => bincode::deserialize_from(&mut reader).map_err(io::Error::other),
         1 => {
-            let decoder = zstd::Decoder::new(reader)?;
-
-            bincode::deserialize_from(decoder).map_err(io::Error::other)
+            let mut decoder = zstd::Decoder::with_buffer(reader)?;
+            bincode::deserialize_from(&mut decoder).map_err(io::Error::other)
         }
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidData,

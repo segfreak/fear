@@ -31,16 +31,16 @@ impl ExprTreeCodegen {
         let rpo = src.compute_rpo();
 
         for &bid in &rpo {
-            let block = src.get_block(bid).unwrap();
-            let is_entry = bid == src.get_entry();
+            let block = src.block(bid).unwrap();
+            let is_entry = bid == src.entry();
             let dst_bid = if is_entry {
                 dst.get_entry()
             } else {
                 dst.new_block()
             };
             self.block_map.insert(bid, dst_bid);
-            for &param in block.get_params() {
-                let ty = src.get_type_of(param);
+            for &param in block.params() {
+                let ty = src.type_of(param);
                 let var_expr = dst.add_block_param(dst_bid, ty);
                 if let ExprKind::Var(v) = &var_expr.kind {
                     self.value_map.insert(param, *v);
@@ -55,10 +55,10 @@ impl ExprTreeCodegen {
 
     fn raise_block(&mut self, bid: ssa::BlockId, src: &ssa::FunctionDef, dst: &mut FunctionDef) {
         let dst_bid = self.block_map[&bid];
-        let block = src.get_block(bid).unwrap();
+        let block = src.block(bid).unwrap();
 
-        for &iid in block.get_insts() {
-            let inst = &src.get_inst(iid).unwrap();
+        for &iid in block.insts() {
+            let inst = &src.inst(iid).unwrap();
             if inst.kind.is_terminator() {
                 continue;
             }
@@ -71,8 +71,8 @@ impl ExprTreeCodegen {
             }
         }
 
-        if let Some(term_id) = *block.get_terminator() {
-            let inst = &src.get_inst(term_id).unwrap();
+        if let Some(term_id) = *block.terminator() {
+            let inst = &src.inst(term_id).unwrap();
             self.raise_terminator(inst, src, dst, dst_bid);
         }
     }
@@ -94,17 +94,17 @@ impl ExprTreeCodegen {
     ) -> Expr {
         let ops = &inst.operands;
         let ty = if let Some(r) = inst.result {
-            src.get_type_of(r)
+            src.type_of(r)
         } else {
             Type::Void
         };
 
         match &inst.kind {
             ssa::InstKind::IConst(c) => {
-                dst.make_iconst(block, src.get_type_of(inst.result.unwrap()), *c)
+                dst.make_iconst(block, src.type_of(inst.result.unwrap()), *c)
             }
             ssa::InstKind::FConst(bits) => {
-                dst.make_fconst(block, src.get_type_of(inst.result.unwrap()), *bits)
+                dst.make_fconst(block, src.type_of(inst.result.unwrap()), *bits)
             }
             ssa::InstKind::GlobalAddr(glob) => dst.make_global_addr(block, *glob),
             ssa::InstKind::FuncAddr(func) => dst.make_func_addr(block, *func),
@@ -251,7 +251,7 @@ impl ExprTreeCodegen {
                 then_block,
                 else_block,
             } => {
-                let (cond, then_params, else_params) = src.get_jumpif_params(inst).unwrap();
+                let (cond, then_params, else_params) = src.jumpif_params(inst).unwrap();
 
                 let dst_then = self.block_map[then_block];
                 let dst_else = self.block_map[else_block];
