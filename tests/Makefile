@@ -12,7 +12,7 @@ FEAROPT 		?= cargo run --quiet --bin fear-opt --
 FEAROPT_FLAGS 	?= --opt default
 FEARDUMP 		?= cargo run --quiet --bin fear-dump --
 FEARJIT 		?= cargo run --quiet --bin fear-jit --
-FEARJIT_FLAGS 	?= -l ./$(SUPPORT_LIB) -l /usr/lib/libm.so.6 --opt none -b $(BACKEND) --
+FEARJIT_FLAGS 	?= -l ./$(SUPPORT_LIB) --opt none -b $(BACKEND) --
 
 SUPPORT_LIB 	:= libsupport.so
 SUPPORT_OBJ		:= support.o
@@ -108,7 +108,7 @@ $(SUPPORT_OBJ): support.c
 
 %.x: %.o $(SUPPORT_OBJ)
 	@printf '  %-8s %-24s -> %s\n' 'LD' '$<' '$@'
-	@$(CC) $(CFLAGS) -lm $< $(SUPPORT_OBJ) -o $@
+	@$(CC) $(CFLAGS) $< $(SUPPORT_OBJ) -o $@
 
 %.cfg.dot: %.ftm
 	@$(FEARDUMP) --dump cfg $< -o $@
