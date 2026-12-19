@@ -36,5 +36,5 @@ jobs:
     - name: LLVM Tests
       run: |
         cd tests
-        make test FEARC="cargo run --bin fearc --quiet --features fear_compiler_api/llvm22-1" BACKEND=llvm
-        make jit-test FEARJIT="cargo run --bin fear-jit --quiet --features fear_compiler_api/llvm22-1" BACKEND=llvm
+        make test FEARC="cargo run --bin fearc --quiet --features fear_compiler_api/llvm22-1 --release" BACKEND=llvm
+        make jit-test FEARJIT="cargo run --bin fear-jit --quiet --features fear_compiler_api/llvm22-1 --release" BACKEND=llvm
