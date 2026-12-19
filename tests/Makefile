@@ -3,14 +3,16 @@ DOT  			?= dot
 CC 				?= cc
 CFLAGS 			?= -O2 -fPIC -Wall -Wextra -Werror
 
+BACKEND 		?= cranelift
+
 OBJDUMP			?= objdump
 FEARC 			?= cargo run --quiet --bin fearc --
-FEARC_FLAGS 	?= --pic --opt none --backend-opt full --host-cpu -b llvm
+FEARC_FLAGS 	?= --pic --opt none --backend-opt full --host-cpu -b $(BACKEND)
 FEAROPT 		?= cargo run --quiet --bin fear-opt --
 FEAROPT_FLAGS 	?= --opt default
 FEARDUMP 		?= cargo run --quiet --bin fear-dump --
 FEARJIT 		?= cargo run --quiet --bin fear-jit --
-FEARJIT_FLAGS 	?= -l ./$(SUPPORT_LIB) -l /usr/lib/libm.so.6 --opt none -b llvm --
+FEARJIT_FLAGS 	?= -l ./$(SUPPORT_LIB) -l /usr/lib/libm.so.6 --opt none -b $(BACKEND) --
 
 SUPPORT_LIB 	:= libsupport.so
 SUPPORT_OBJ		:= support.o
