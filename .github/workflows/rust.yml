@@ -23,9 +23,10 @@ jobs:
         sudo add-apt-repository -y "deb http://apt.llvm.org/$(lsb_release -cs)/ llvm-toolchain-$(lsb_release -cs)-22 main"
         sudo apt-get update
         sudo apt-get install -y llvm-22 llvm-22-dev llvm-22-runtime libpolly-22-dev zlib1g-dev libzstd-dev
+        rustup toolchain install nightly --component rustc-codegen-cranelift-preview
 
     - name: Run tests
-      run: RUST_LOG=debug cargo test --release --features fear_compiler_api/llvm22-1
+      run: RUST_LOG=debug cargo test --features fear_compiler_api/llvm22-1
 
     - name: Cranelift Tests
       run: |
@@ -36,5 +37,5 @@ jobs:
     - name: LLVM Tests
       run: |
         cd tests
-        make test FEARC="cargo run --bin fearc --quiet --features fear_compiler_api/llvm22-1 --release" BACKEND=llvm
-        make jit-test FEARJIT="cargo run --bin fear-jit --quiet --features fear_compiler_api/llvm22-1 --release" BACKEND=llvm
+        make test FEARC="cargo run --bin fearc --quiet --features fear_compiler_api/llvm22-1" BACKEND=llvm
+        make jit-test FEARJIT="cargo run --bin fear-jit --quiet --features fear_compiler_api/llvm22-1" BACKEND=llvm
