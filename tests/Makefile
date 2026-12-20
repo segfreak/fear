@@ -6,6 +6,8 @@ CFLAGS 			?= -O2 -fPIC -Wall -Wextra -Werror
 BACKEND 		?= cranelift
 
 OBJDUMP			?= objdump
+CARGO_PROFILE	?=
+CARGO_TARGET_DIR ?= target
 FEARC 			?= cargo run --quiet --bin fearc --
 FEARC_FLAGS 	?= --pic --opt none --backend-opt full --host-cpu -b $(BACKEND)
 FEAROPT 		?= cargo run --quiet --bin fear-opt --
@@ -13,16 +15,19 @@ FEAROPT_FLAGS 	?= --opt default
 FEARDUMP 		?= cargo run --quiet --bin fear-dump --
 FEARDIS 		?= cargo run --quiet --bin fear-dis --
 FEARJIT 		?= cargo run --quiet --bin fear-jit --
-FEARJIT_FLAGS 	?= -l ./$(SUPPORT_LIB) --opt none -b $(BACKEND) --
+FEARJIT_FLAGS 	?= -l ./$(SUPPORT_SO) --opt none -b $(BACKEND) --
 
-SUPPORT_LIB 	:= libsupport.so
+SUPPORT_SO 		:= libsupport.so
 SUPPORT_OBJ		:= support.o
 
 SOURCES 		:= $(wildcard *.ftm)
 BMODULES 		:= $(SOURCES:.ftm=.fbm)
 OBJECTS 		:= $(SOURCES:.ftm=.o)
 TARGETS 		:= $(SOURCES:.ftm=.x)
+UNOPT_OBJECTS 	:= $(SOURCES:.ftm=.unopt.o)
+UNOPT_TARGETS 	:= $(SOURCES:.ftm=.unopt.x)
 DISASMS 		:= $(SOURCES:.ftm=.dis)
+UNOPT_DISASMS 	:= $(SOURCES:.ftm=.unopt.dis)
 OPT_CFG_GRAPHS 	:= $(BMODULES:.fbm=.opt.cfg.png)
 OPT_DFG_GRAPHS 	:= $(BMODULES:.fbm=.opt.dfg.png)
 CFG_GRAPHS 		:= $(SOURCES:.ftm=.cfg.png)
@@ -30,88 +35,174 @@ DFG_GRAPHS 		:= $(SOURCES:.ftm=.dfg.png)
 GRAPHS 			:= $(CFG_GRAPHS) $(DFG_GRAPHS)
 OPT_GRAPHS 		:= $(OPT_CFG_GRAPHS) $(OPT_DFG_GRAPHS)
 
-.PHONY: test all graph optgraph disasm run test clean
+.PHONY: all graph optgraph disasm run clean test jit-test test-unopt jit-test-unopt $(TEST_TARGETS) $(JIT_TARGETS) $(UNOPT_TEST_TARGETS) $(UNOPT_JIT_TARGETS)
 
-test: $(TARGETS)
-	@set -e; \
-	tmp=$$(mktemp); \
-	trap 'rm -f "$$tmp"' EXIT; \
-	for target in $(TARGETS); do \
-		expected="expected/$${target%.x}.stdout"; \
-		printf '  %-8s %-24s ..' 'TEST' "$$target"; \
-		if [ ! -f "$$expected" ]; then \
-			printf ' MISSING: %s\n' "$$expected"; \
-			continue; \
-		fi; \
-		if ! ./"$$target" > "$$tmp"; then \
-			status=$$?; \
-			printf ' CRASHED: %d\n' "$$status"; \
-			exit $$status; \
-		fi; \
-		if diff -u "$$expected" "$$tmp" > /dev/null; then \
-			printf ' OK\n'; \
-		else \
-			printf ' FAILED\n'; \
-			diff -u "$$expected" "$$tmp" || true; \
-			exit 1; \
-		fi; \
-	done
-
-pass-test: algebraic_add_sub.fbm algebraic_mul_div.fbm algebraic_bitwise_shifts.fbm algebraic_comparisons_fp.fbm
-
-jit-test: $(BMODULES) $(SUPPORT_LIB)
-	@set -e; \
-	tmp=$$(mktemp); \
-	trap 'rm -f "$$tmp"' EXIT; \
-	for mod in $(BMODULES); do \
-		expected="expected/$${mod%.fbm}.stdout"; \
-		printf '  %-8s %-24s ..' 'JIT-TEST' "$$mod"; \
-		if [ ! -f "$$expected" ]; then \
-			printf ' MISSING: %s\n' "$$expected"; \
-			continue; \
-		fi; \
-		if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$mod" > "$$tmp"; then \
-			status=$$?; \
-			printf ' CRASHED: %d\n' "$$status"; \
-			exit $$status; \
-		fi; \
-		if diff -u "$$expected" "$$tmp" > /dev/null; then \
-			printf ' OK\n'; \
-		else \
-			printf ' FAILED\n'; \
-			diff -u "$$expected" "$$tmp" || true; \
-			exit 1; \
-		fi; \
-	done
-
-all: $(BMODULES) $(GRAPHS) $(OPT_GRAPHS) $(OBJECTS) $(TARGETS) $(DISASMS)
+all: $(BMODULES) $(GRAPHS) $(OPT_GRAPHS) $(UNOPT_OBJECTS) $(OBJECTS) $(UNOPT_TARGETS) $(TARGETS) $(DISASMS) $(UNOPT_DISASMS)
 graph: $(GRAPHS)
 optgraph: $(OPT_GRAPHS)
 disasm: $(DISASMS)
+disasm-unopt: $(UNOPT_DISASMS)
 
-$(SUPPORT_LIB): support.c
-	@printf '  %-8s %-24s -> %s\n' 'CC-SO' '$<' '$@'
+TEST_TARGETS := $(addprefix test-,$(TARGETS))
+JIT_TARGETS  := $(addprefix jit-test-,$(BMODULES))
+UNOPT_TEST_TARGETS 	:= $(addprefix test-unopt-,$(UNOPT_TARGETS))
+UNOPT_JIT_TARGETS  	:= $(addprefix jit-test-unopt-,$(SOURCES))
+
+test: $(TEST_TARGETS)
+
+$(TEST_TARGETS): test-%: %
+	@set -e; \
+	tmp=$$(mktemp); \
+	log=$$(mktemp); \
+	trap 'rm -f "$$tmp" "$$log"' EXIT; \
+	base="$*"; \
+	expected="expected/$${base%.x}.stdout"; \
+	printf '  %-12s %-32s ..' 'TEST' "$$base" > "$$log"; \
+	if [ ! -f "$$expected" ]; then \
+		printf ' MISSING: %s\n' "$$expected" >> "$$log"; \
+		cat "$$log"; \
+		exit 0; \
+	fi; \
+	if ! ./"$$base" > "$$tmp" 2>&1; then \
+		status=$$?; \
+		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
+		cat "$$log"; \
+		exit $$status; \
+	fi; \
+	if diff -u "$$expected" "$$tmp" > /dev/null; then \
+		printf ' OK\n' >> "$$log"; \
+		cat "$$log"; \
+	else \
+		printf ' FAILED\n' >> "$$log"; \
+		cat "$$log"; \
+		diff -u "$$expected" "$$tmp" || true; \
+		exit 1; \
+	fi
+
+jit-test: $(JIT_TARGETS)
+
+$(JIT_TARGETS): jit-test-%: % $(SUPPORT_SO)
+	@set -e; \
+	tmp=$$(mktemp); \
+	log=$$(mktemp); \
+	trap 'rm -f "$$tmp" "$$log"' EXIT; \
+	base="$*"; \
+	expected="expected/$${base%.fbm}.stdout"; \
+	printf '  %-12s %-32s ..' 'JIT-TEST' "$$base" > "$$log"; \
+	if [ ! -f "$$expected" ]; then \
+		printf ' MISSING: %s\n' "$$expected" >> "$$log"; \
+		cat "$$log"; \
+		exit 0; \
+	fi; \
+	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp" 2>&1; then \
+		status=$$?; \
+		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
+		cat "$$log"; \
+		exit $$status; \
+	fi; \
+	if diff -u "$$expected" "$$tmp" > /dev/null; then \
+		printf ' OK\n' >> "$$log"; \
+		cat "$$log"; \
+	else \
+		printf ' FAILED\n' >> "$$log"; \
+		cat "$$log"; \
+		diff -u "$$expected" "$$tmp" || true; \
+		exit 1; \
+	fi
+
+test-unopt: $(UNOPT_TEST_TARGETS)
+
+$(UNOPT_TEST_TARGETS): test-unopt-%: %
+	@set -e; \
+	tmp=$$(mktemp); \
+	log=$$(mktemp); \
+	trap 'rm -f "$$tmp" "$$log"' EXIT; \
+	base="$*"; \
+	expected="expected/$${base%.unopt.x}.stdout"; \
+	printf '  %-12s %-32s ..' 'TEST-UNOPT' "$$base" > "$$log"; \
+	if [ ! -f "$$expected" ]; then \
+		printf ' MISSING: %s\n' "$$expected" >> "$$log"; \
+		cat "$$log"; \
+		exit 0; \
+	fi; \
+	if ! ./"$$base" > "$$tmp" 2>&1; then \
+		status=$$?; \
+		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
+		cat "$$log"; \
+		exit $$status; \
+	fi; \
+	if diff -u "$$expected" "$$tmp" > /dev/null; then \
+		printf ' OK\n' >> "$$log"; \
+		cat "$$log"; \
+	else \
+		printf ' FAILED\n' >> "$$log"; \
+		cat "$$log"; \
+		diff -u "$$expected" "$$tmp" || true; \
+		exit 1; \
+	fi
+
+jit-test-unopt: $(UNOPT_JIT_TARGETS)
+
+$(UNOPT_JIT_TARGETS): jit-test-unopt-%: % $(SUPPORT_SO)
+	@set -e; \
+	tmp=$$(mktemp); \
+	log=$$(mktemp); \
+	trap 'rm -f "$$tmp" "$$log"' EXIT; \
+	base="$*"; \
+	expected="expected/$${base%.ftm}.stdout"; \
+	printf '  %-12s %-32s ..' 'JIT-UNOPT' "$$base" > "$$log"; \
+	if [ ! -f "$$expected" ]; then \
+		printf ' MISSING: %s\n' "$$expected" >> "$$log"; \
+		cat "$$log"; \
+		exit 0; \
+	fi; \
+	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp" 2>&1; then \
+		status=$$?; \
+		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
+		cat "$$log"; \
+		exit $$status; \
+	fi; \
+	if diff -u "$$expected" "$$tmp" > /dev/null; then \
+		printf ' OK\n' >> "$$log"; \
+		cat "$$log"; \
+	else \
+		printf ' FAILED\n' >> "$$log"; \
+		cat "$$log"; \
+		diff -u "$$expected" "$$tmp" || true; \
+		exit 1; \
+	fi
+
+$(SUPPORT_SO): support.c
+	@printf '  %-12s %-32s -> %s\n' 'CC-SO' '$<' '$@'
 	@$(CC) $(CFLAGS) -shared $< -o $@
 
 $(SUPPORT_OBJ): support.c
-	@printf '  %-8s %-24s -> %s\n' 'CC' '$<' '$@'
+	@printf '  %-12s %-32s -> %s\n' 'CC' '$<' '$@'
 	@$(CC) $(CFLAGS) -c $< -o $@
 
 %.dis: %.o
-	@printf '  %-8s %-24s -> %s\n' 'OBJDUMP' '$<' '$@'
+	@printf '  %-12s %-32s -> %s\n' 'OBJDUMP' '$<' '$@'
 	@$(OBJDUMP) -d --show-raw-insn --line-numbers --demangle $< > $@
 
 %.fbm: %.ftm
-	@printf '  %-8s %-24s -> %s\n' 'FTMOPT' '$<' '$@'
+	@printf '  %-12s %-32s -> %s\n' 'FTMOPT' '$<' '$@'
 	@$(FEAROPT) $(FEAROPT_FLAGS) $< -o $@
 	@$(FEARDIS) $@ -o $@
 
 %.o: %.fbm
-	@printf '  %-8s %-24s -> %s\n' 'FBMC' '$<' '$@'
+	@printf '  %-12s %-32s -> %s\n' 'FBMC' '$<' '$@'
 	@$(FEARC) $(FEARC_FLAGS) $< -o $@
 
 %.x: %.o $(SUPPORT_OBJ)
-	@printf '  %-8s %-24s -> %s\n' 'LD' '$<' '$@'
+	@printf '  %-12s %-32s -> %s\n' 'LD' '$<' '$@'
+	@$(CC) $(CFLAGS) $< $(SUPPORT_OBJ) -o $@
+
+%.unopt.o: %.ftm
+	@printf '  %-12s %-32s -> %s\n' 'FTMC' '$<' '$@'
+	@$(FEARC) $(FEARC_FLAGS) $< -o $@
+
+%.unopt.x: %.unopt.o $(SUPPORT_OBJ)
+	@printf '  %-12s %-32s -> %s\n' 'LD-UNOPT' '$<' '$@'
 	@$(CC) $(CFLAGS) $< $(SUPPORT_OBJ) -o $@
 
 %.cfg.dot: %.ftm
@@ -135,7 +226,7 @@ $(SUPPORT_OBJ): support.c
 run: $(TARGETS)
 	@set -e; \
 	for target in $(TARGETS); do \
-		printf '  %-8s %-24s ..' 'EXEC' "$$target"; \
+		printf '  %-12s %-32s ..' 'EXEC' "$$target"; \
 		if ./$$target > /dev/null; then \
 			printf ' OK\n'; \
 		else \
@@ -146,4 +237,4 @@ run: $(TARGETS)
 	done
 
 clean:
-	@rm -f *.o *.png *.dot *.fbm *.x *.dis *.so
+	@rm -rf *.o *.png *.dot *.fbm *.x *.dis *.so $(STATE_DIR)
