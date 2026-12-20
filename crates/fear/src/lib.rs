@@ -91,6 +91,10 @@ impl Inst {
         self.result
     }
 
+    pub fn has_result(&self) -> bool {
+        self.result_value().is_some()
+    }
+
     pub fn parent(&self) -> BlockId {
         self.parent
     }
