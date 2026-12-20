@@ -72,24 +72,24 @@ FEARJIT_LLVM="cargo run --bin fear-jit --quiet --features ${LLVM_FEATURE} --"
 run_cranelift() {
     if [[ "$MODE" == "all" || "$MODE" == "test" ]]; then
         run_step "Cranelift: Tests" \
-            make test FEARC="$FEARC_CRANELIFT"
+            make test FEARC="$FEARC_CRANELIFT" -j$(nproc)
     fi
 
     if [[ "$MODE" == "all" || "$MODE" == "jit" ]]; then
         run_step "Cranelift: JIT Tests" \
-            make jit-test FEARJIT="$FEARJIT_CRANELIFT"
+            make jit-test FEARJIT="$FEARJIT_CRANELIFT" -j$(nproc)
     fi
 }
 
 run_llvm() {
     if [[ "$MODE" == "all" || "$MODE" == "test" ]]; then
         run_step "LLVM ${LLVM_VERSION}: Tests" \
-            make test FEARC="$FEARC_LLVM" BACKEND=llvm
+            make test FEARC="$FEARC_LLVM" BACKEND=llvm -j$(nproc)
     fi
 
     if [[ "$MODE" == "all" || "$MODE" == "jit" ]]; then
         run_step "LLVM ${LLVM_VERSION}: JIT Tests" \
-            make jit-test FEARJIT="$FEARJIT_LLVM" BACKEND=llvm
+            make jit-test FEARJIT="$FEARJIT_LLVM" BACKEND=llvm -j$(nproc)
     fi
 }
 
