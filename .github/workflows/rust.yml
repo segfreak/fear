@@ -28,5 +28,5 @@ jobs:
     - name: Run tests
       run: |
         RUST_LOG=debug cargo test --features fear_compiler_api/llvm22-1
-        sh tests/run.sh --backend=cranelift
-        sh tests/run.sh --backend=llvm --llvm=22-1
+        ./tests/run.sh --backend=cranelift
+        ./tests/run.sh --backend=llvm --llvm=22-1
