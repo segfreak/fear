@@ -4,8 +4,10 @@ use super::*;
 /// redirected without moving or speculating any SSA definitions.
 pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
     func.recompute_control_flow();
+    let mut blocks = func.block_ids();
+    blocks.sort_unstable();
 
-    for block_id in func.block_ids() {
+    for block_id in blocks {
         if block_id == func.entry() {
             continue;
         }
@@ -14,8 +16,9 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
             continue;
         };
 
-        // A forwarding block has no parameters and contains only its jump.
-        if !block.params.is_empty() || block.insts.len() != 1 {
+        // A forwarding block contains only its jump. Parameters are substituted
+        // independently for each incoming edge below.
+        if block.insts.len() != 1 {
             continue;
         }
 
@@ -44,135 +47,142 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
         };
 
         let target_params = target_block.params.clone();
-
         if !edge_arguments_match_types(func, &term.operands, &target_params) {
             continue;
         }
 
-        let incoming: Vec<_> = func
+        let mut incoming: Vec<_> = func
             .edges()
             .into_iter()
             .filter(|edge| edge.to == block_id)
             .collect();
-
-        // Require exactly one incoming edge.
-        if incoming.len() != 1 {
+        incoming.sort_by_key(|edge| {
+            let kind = match edge.kind {
+                EdgeKind::Jump => 0,
+                EdgeKind::Then => 1,
+                EdgeKind::Else => 2,
+            };
+            (edge.from, kind)
+        });
+        if incoming.is_empty() || incoming.iter().any(|edge| edge.from == block_id) {
             continue;
         }
+        let idom = crate::analysis::dom::compute_idom(func);
 
-        let edge = &incoming[0];
-        let pred = edge.from;
-
-        if pred == block_id {
-            continue;
-        }
-
-        // Every outgoing argument must already be available in the predecessor.
-        if term
-            .operands
+        // If a parameter is used outside the forwarding terminator, replacing
+        // it would require path-sensitive SSA rewriting rather than forwarding.
+        if block
+            .params
             .iter()
-            .any(|&value| !value_available_at(func, value, pred))
+            .any(|&param| func.uses(param).iter().any(|usage| usage.inst() != term_id))
         {
             continue;
         }
 
-        let Some((pred_term_id, mut replacement)) = terminator(func, pred) else {
-            continue;
-        };
+        let mut replacements = HashMap::<InstId, Inst>::new();
+        let mut legal = true;
+        for edge in &incoming {
+            if !edge_arguments_match_types(func, &edge.args, &block.params) {
+                legal = false;
+                break;
+            }
+            let mut outgoing_args = Vec::with_capacity(term.operands.len());
+            for &value in &term.operands {
+                let argument =
+                    if let Some(index) = block.params.iter().position(|&param| param == value) {
+                        edge.args[index]
+                    } else if value_available_at_with_dom(func, value, edge.from, &idom) {
+                        value
+                    } else {
+                        legal = false;
+                        break;
+                    };
+                outgoing_args.push(argument);
+            }
+            if !legal || !edge_arguments_match_types(func, &outgoing_args, &target_params) {
+                legal = false;
+                break;
+            }
 
-        if replacement.parent != pred || replacement.result.is_some() {
+            let Some(original_term_id) = func.block(edge.from).and_then(|pred| pred.term) else {
+                legal = false;
+                break;
+            };
+            let replacement = replacements
+                .entry(original_term_id)
+                .or_insert_with(|| func.inst(original_term_id).unwrap().clone());
+            if replacement.parent != edge.from || replacement.result.is_some() {
+                legal = false;
+                break;
+            }
+
+            match (&mut replacement.kind, &edge.kind) {
+                (InstKind::Jump(to), EdgeKind::Jump) if *to == block_id => {
+                    *to = target;
+                    replacement.operands = outgoing_args;
+                }
+                (InstKind::JumpIf { then_block, .. }, EdgeKind::Then)
+                    if *then_block == block_id =>
+                {
+                    let Some(old_count) = func.block(block_id).map(|target| target.params.len())
+                    else {
+                        legal = false;
+                        break;
+                    };
+                    *then_block = target;
+                    replacement.operands.splice(1..1 + old_count, outgoing_args);
+                }
+                (
+                    InstKind::JumpIf {
+                        then_block,
+                        else_block,
+                    },
+                    EdgeKind::Else,
+                ) if *else_block == block_id => {
+                    let Some(then_count) =
+                        func.block(*then_block).map(|target| target.params.len())
+                    else {
+                        legal = false;
+                        break;
+                    };
+                    let Some(old_count) = func.block(block_id).map(|target| target.params.len())
+                    else {
+                        legal = false;
+                        break;
+                    };
+                    let start = 1 + then_count;
+                    *else_block = target;
+                    replacement
+                        .operands
+                        .splice(start..start + old_count, outgoing_args);
+                }
+                _ => {
+                    legal = false;
+                    break;
+                }
+            }
+        }
+
+        if !legal
+            || replacements
+                .values()
+                .any(|term| !terminator_operands_are_valid(func, term))
+        {
+            continue;
+        }
+        if replacements
+            .keys()
+            .any(|term_id| !func.insts().contains_key(term_id))
+        {
             continue;
         }
 
-        // Validate the predecessor terminator layout before calculating splice ranges.
-        let (then_count, else_count) = match &replacement.kind {
-            InstKind::Jump(_) => (0, 0),
-
-            InstKind::JumpIf {
-                then_block,
-                else_block,
-            } => {
-                let (Some(then_bb), Some(else_bb)) =
-                    (func.block(*then_block), func.block(*else_block))
-                else {
-                    continue;
-                };
-
-                (then_bb.params.len(), else_bb.params.len())
-            }
-
-            _ => continue,
-        };
-
-        match &replacement.kind {
-            InstKind::Jump(_) if !matches!(&edge.kind, EdgeKind::Jump) => {
-                continue;
-            }
-
-            InstKind::JumpIf { .. }
-                if replacement.operands.len() != 1 + then_count + else_count =>
-            {
-                continue;
-            }
-
-            InstKind::JumpIf { .. } if !matches!(&edge.kind, EdgeKind::Then | EdgeKind::Else) => {
-                continue;
-            }
-
-            _ => {}
+        let mut replacements: Vec<_> = replacements.into_values().collect();
+        replacements.sort_by_key(|term| term.parent);
+        for replacement in replacements {
+            func.replace_terminator(replacement.parent, replacement);
         }
-
-        // Redirect the selected edge and replace only its arguments.
-        let redirected = match (&mut replacement.kind, &edge.kind) {
-            (InstKind::Jump(to), EdgeKind::Jump) if *to == block_id => {
-                *to = target;
-                replacement.operands = term.operands.clone();
-                true
-            }
-
-            (InstKind::JumpIf { then_block, .. }, EdgeKind::Then) if *then_block == block_id => {
-                *then_block = target;
-
-                replacement
-                    .operands
-                    .splice(1..1 + then_count, term.operands.clone());
-
-                true
-            }
-
-            (InstKind::JumpIf { else_block, .. }, EdgeKind::Else) if *else_block == block_id => {
-                *else_block = target;
-
-                let start = 1 + then_count;
-
-                replacement
-                    .operands
-                    .splice(start..start + else_count, term.operands.clone());
-
-                true
-            }
-
-            _ => false,
-        };
-
-        if !redirected {
-            continue;
-        }
-
-        // Validate all resulting edges, including the untouched branch.
-        if !terminator_operands_are_valid(func, &replacement) {
-            continue;
-        }
-
-        // The predecessor terminator must still be the one we inspected.
-        if func.block(pred).and_then(|b| b.term) != Some(pred_term_id) {
-            continue;
-        }
-
-        func.replace_terminator(pred, replacement);
         func.recompute_control_flow();
-
-        // The only incoming edge was redirected, so the block is now unreachable.
         func.remove_block(block_id);
         func.recompute_control_flow();
 
@@ -242,5 +252,126 @@ fn terminator_operands_are_valid(func: &FunctionDef, term: &Inst) -> bool {
         InstKind::Ret => true,
 
         _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forwards_parameterized_block_with_multiple_predecessors() {
+        let mut func = FunctionDef::new();
+        let entry = func.entry();
+        let condition = func.add_param(Type::Int1);
+        let lhs = func.add_param(Type::Int32);
+        let rhs = func.add_param(Type::Int32);
+        let left = func.create_block();
+        let right = func.create_block();
+        let forwarding = func.create_block();
+        let destination = func.create_block();
+        let one = func.make_int_const(entry, Type::Int32, 1);
+        let forwarded = func.add_block_param(forwarding, Type::Int32);
+        let result = func.add_block_param(destination, Type::Int32);
+
+        func.make_jumpif(entry, condition, left, vec![], right, vec![]);
+        let left_value = func.make_int_add(left, Type::Int32, lhs, one);
+        func.make_jump(left, forwarding, vec![left_value]);
+        let right_value = func.make_int_sub(right, Type::Int32, rhs, one);
+        func.make_jump(right, forwarding, vec![right_value]);
+        func.make_jump(forwarding, destination, vec![forwarded]);
+        func.make_ret(destination, Some(result));
+
+        let mut changed = false;
+        while eliminate_forwarding_blocks(&mut func) {
+            changed = true;
+        }
+        assert!(changed);
+        assert!(func.block(forwarding).is_none());
+        let left_edge = func
+            .edges()
+            .into_iter()
+            .find(|edge| edge.from == left)
+            .unwrap();
+        let right_edge = func
+            .edges()
+            .into_iter()
+            .find(|edge| edge.from == right)
+            .unwrap();
+        assert_eq!(left_edge.to, destination);
+        assert_eq!(left_edge.args, vec![left_value]);
+        assert_eq!(right_edge.to, destination);
+        assert_eq!(right_edge.args, vec![right_value]);
+        assert_eq!(func.block(destination).unwrap().preds().len(), 2);
+    }
+
+    #[test]
+    fn forwards_both_parallel_conditional_edges_independently() {
+        let mut func = FunctionDef::new();
+        let entry = func.entry();
+        let condition = func.add_param(Type::Int1);
+        let lhs = func.add_param(Type::Int32);
+        let rhs = func.add_param(Type::Int32);
+        let forwarding = func.create_block();
+        let destination = func.create_block();
+        let forwarded = func.add_block_param(forwarding, Type::Int32);
+        let result = func.add_block_param(destination, Type::Int32);
+
+        func.make_jumpif(
+            entry,
+            condition,
+            forwarding,
+            vec![lhs],
+            forwarding,
+            vec![rhs],
+        );
+        func.make_jump(forwarding, destination, vec![forwarded]);
+        func.make_ret(destination, Some(result));
+
+        assert!(eliminate_forwarding_blocks(&mut func));
+        assert!(func.block(forwarding).is_none());
+        let term = func
+            .inst(func.block(entry).unwrap().terminator().unwrap())
+            .unwrap();
+        assert_eq!(
+            term.kind,
+            InstKind::JumpIf {
+                then_block: destination,
+                else_block: destination,
+            }
+        );
+        assert_eq!(term.operands, vec![condition, lhs, rhs]);
+        assert_eq!(func.block(destination).unwrap().preds().len(), 2);
+    }
+
+    #[test]
+    fn forwards_dominating_value_from_a_different_block() {
+        let mut func = FunctionDef::new();
+        let entry = func.entry();
+        let dominating = func.create_block();
+        let predecessor = func.create_block();
+        let forwarding = func.create_block();
+        let destination = func.create_block();
+        let base = func.add_param(Type::Int32);
+        let value = func.make_int_add(dominating, Type::Int32, base, base);
+        let ignored = func.make_int_add(predecessor, Type::Int32, base, base);
+        let parameter = func.add_block_param(destination, Type::Int32);
+
+        func.make_jump(entry, dominating, vec![]);
+        func.make_jump(dominating, predecessor, vec![]);
+        func.make_jump(predecessor, forwarding, vec![]);
+        func.make_jump(forwarding, destination, vec![value]);
+        func.make_ret(destination, Some(parameter));
+        let _ = ignored;
+
+        assert!(eliminate_forwarding_blocks(&mut func));
+        assert!(func.block(forwarding).is_none());
+        let edge = func
+            .edges()
+            .into_iter()
+            .find(|edge| edge.from == predecessor)
+            .unwrap();
+        assert_eq!(edge.to, destination);
+        assert_eq!(edge.args, vec![value]);
     }
 }

@@ -1,7 +1,8 @@
 use super::*;
 
 pub fn fold_constant_branches(func: &mut FunctionDef) -> bool {
-    let blocks = func.block_ids();
+    let mut blocks = func.block_ids();
+    blocks.sort_unstable();
     let mut changed = false;
 
     for block in blocks {
@@ -42,4 +43,40 @@ pub fn fold_constant_branches(func: &mut FunctionDef) -> bool {
     }
 
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn folds_constant_branch_and_keeps_selected_arguments() {
+        let mut func = FunctionDef::new();
+        let entry = func.entry();
+        let condition = func.make_int_const(entry, Type::Int1, 0);
+        let then_value = func.make_int_const(entry, Type::Int32, 11);
+        let else_value = func.make_int_const(entry, Type::Int32, 22);
+        let then_block = func.create_block();
+        let else_block = func.create_block();
+        let then_param = func.add_block_param(then_block, Type::Int32);
+        let else_param = func.add_block_param(else_block, Type::Int32);
+        func.make_jumpif(
+            entry,
+            condition,
+            then_block,
+            vec![then_value],
+            else_block,
+            vec![else_value],
+        );
+        func.make_ret(then_block, Some(then_param));
+        func.make_ret(else_block, Some(else_param));
+
+        assert!(fold_constant_branches(&mut func));
+        let term = func
+            .inst(func.block(entry).unwrap().terminator().unwrap())
+            .unwrap();
+        assert_eq!(term.kind, InstKind::Jump(else_block));
+        assert_eq!(term.operands, vec![else_value]);
+        assert_eq!(func.block(then_block).unwrap().preds().len(), 0);
+    }
 }

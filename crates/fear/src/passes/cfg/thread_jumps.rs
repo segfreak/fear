@@ -3,7 +3,8 @@ use super::*;
 /// Thread a nested conditional only when it tests exactly the same SSA value
 /// and the intermediate block contains no work except its terminator.
 pub fn thread_jumps(func: &mut FunctionDef) -> bool {
-    let blocks = func.block_ids();
+    let mut blocks = func.block_ids();
+    blocks.sort_unstable();
     for pred in blocks {
         let Some((_, outer)) = terminator(func, pred) else {
             continue;
@@ -84,4 +85,48 @@ pub fn thread_jumps(func: &mut FunctionDef) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn threads_identical_condition_through_taken_edge() {
+        let mut func = FunctionDef::new();
+        let entry = func.entry();
+        let condition = func.add_param(Type::Int1);
+        let value = func.add_param(Type::Int32);
+        let arm = func.create_block();
+        let fallback = func.create_block();
+        let then_target = func.create_block();
+        let else_target = func.create_block();
+        let then_param = func.add_block_param(then_target, Type::Int32);
+        let else_param = func.add_block_param(else_target, Type::Int32);
+        func.make_jumpif(entry, condition, arm, vec![], fallback, vec![]);
+        func.make_jumpif(
+            arm,
+            condition,
+            then_target,
+            vec![value],
+            else_target,
+            vec![value],
+        );
+        func.make_ret(fallback, None);
+        func.make_ret(then_target, Some(then_param));
+        func.make_ret(else_target, Some(else_param));
+
+        assert!(thread_jumps(&mut func));
+        let term = func
+            .inst(func.block(entry).unwrap().terminator().unwrap())
+            .unwrap();
+        assert!(matches!(
+            term.kind,
+            InstKind::JumpIf {
+                then_block,
+                else_block: fallback_block,
+            } if then_block == then_target && fallback_block == fallback
+        ));
+        assert_eq!(term.operands, vec![condition, value]);
+    }
 }

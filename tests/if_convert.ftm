@@ -1,0 +1,31 @@
+module "if_convert"
+
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
+define @choose(i1, i32, i32) -> i32 {
+bb0(%0: i1, %1: i32, %2: i32):
+  condbr %0, bb1, bb2
+bb1:
+  %3 = add i32 %1, 1
+  br bb3(%3)
+bb2:
+  %4 = sub i32 %2, 1
+  br bb3(%4)
+bb3(%5: i32):
+  br bb4(%5)
+bb4(%6: i32):
+  ret %6
+}
+
+define @main() -> i32 {
+bb0:
+  %0 = call i32 @choose(true, 40, 100)
+  call void @putd(%0)
+  %1 = iconst i32 '\n'
+  call void @putchar(%1)
+  %2 = call i32 @choose(false, 40, 100)
+  call void @putd(%2)
+  %3 = iconst i32 0
+  ret %3
+}

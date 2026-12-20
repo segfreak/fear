@@ -1,11 +1,13 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use crate::analysis::dom::dominates;
 use target_lexicon::Triple;
 
 pub mod eliminate_dead_blocks;
 pub mod eliminate_forwarding_blocks;
 pub mod eliminate_redundant_block_params;
 pub mod fold_constant_branches;
+pub mod if_convert;
 pub mod merge_blocks;
 pub mod simplify_redundant_branches;
 pub mod thread_jumps;
@@ -31,6 +33,8 @@ pub fn cfg(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
         changed |= merge_blocks::merge_blocks(func);
         changed |= eliminate_forwarding_blocks::eliminate_forwarding_blocks(func);
         changed |= thread_jumps::thread_jumps(func);
+        changed |= if_convert::if_convert_simple_diamond(func);
+        changed |= eliminate_redundant_block_params::fold_constant_block_params(func);
         changed |= eliminate_redundant_block_params::eliminate_redundant_block_params(func);
 
         if !changed {
@@ -70,17 +74,22 @@ pub(super) fn set_terminator(
     func.replace_terminator(block, term);
 }
 
-pub(super) fn value_available_at(func: &FunctionDef, value: ValueId, block: BlockId) -> bool {
-    if func.block(block).is_some_and(|b| b.params.contains(&value)) {
-        return true;
-    }
-    if func
-        .block(func.entry())
-        .is_some_and(|b| b.params.contains(&value))
-    {
-        return true;
-    }
-    func.value_def_in(value) == Some(block)
+pub(super) fn value_available_at_with_dom(
+    func: &FunctionDef,
+    value: ValueId,
+    block: BlockId,
+    idom: &HashMap<BlockId, BlockId>,
+) -> bool {
+    let defining_block = func.value_def_in(value).or_else(|| {
+        func.block_ids().into_iter().find(|&candidate| {
+            func.block(candidate)
+                .is_some_and(|block| block.params.contains(&value))
+        })
+    });
+    let Some(defining_block) = defining_block else {
+        return false;
+    };
+    dominates(defining_block, block, idom, func.entry())
 }
 
 /// Debug-only structural check. `preds`/`succs` intentionally retain one entry
@@ -107,5 +116,26 @@ pub(super) fn debug_assert_cfg(func: &FunctionDef) {
             debug_assert_eq!(preds, expected_p, "stale predecessors for block {id}");
             debug_assert_eq!(succs, expected_s, "stale successors for block {id}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_values_defined_in_dominating_blocks() {
+        let mut func = FunctionDef::new();
+        let entry = func.entry();
+        let dominating = func.create_block();
+        let use_block = func.create_block();
+        let value = func.make_int_const(dominating, Type::Int32, 3);
+        func.make_jump(entry, dominating, vec![]);
+        func.make_jump(dominating, use_block, vec![]);
+        func.make_ret(use_block, Some(value));
+        func.recompute_control_flow();
+
+        let idom = crate::analysis::dom::compute_idom(&func);
+        assert!(value_available_at_with_dom(&func, value, use_block, &idom));
     }
 }

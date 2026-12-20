@@ -57,10 +57,11 @@ test: $(TARGETS) pass-test
 		fi; \
 	done
 
-pass-test: simplify.fbm strength_reduction.fbm
+pass-test: simplify.fbm strength_reduction.fbm cfg_merge_parameters.fbm cfg_simplify.ftm if_convert.ftm
 	@set -e; \
 	tmp=$$(mktemp); \
-	trap 'rm -f "$$tmp"' EXIT; \
+	optimized=$$(mktemp); \
+	trap 'rm -f "$$tmp" "$$optimized"' EXIT; \
 	$(FEARDIS) simplify.fbm --stdout > "$$tmp"; \
 	if grep -Eq 'mul i32|xor i32|add i32 %[0-9]+, 0' "$$tmp"; then \
 		printf '  %-8s %-24s .. FAILED: simplify identities remain\n' 'PASS-TEST' 'simplify.fbm'; \
@@ -77,6 +78,25 @@ pass-test: simplify.fbm strength_reduction.fbm
 	grep -Fq 'and i32' "$$tmp"; \
 	grep -Fq 'sdiv i32' "$$tmp"; \
 	grep -Fq 'srem i32' "$$tmp"; \
+	$(FEARDIS) cfg_merge_parameters.fbm --stdout > "$$tmp"; \
+	if [ "$$(awk '/define @single_pred_merge[(]/,/^}/' "$$tmp" | grep -c '^bb[0-9]')" -ne 1 ]; then \
+		printf '  %-8s %-24s .. FAILED: parameterized successor was not merged\n' 'PASS-TEST' 'cfg_merge_parameters.fbm'; \
+		exit 1; \
+	fi; \
+	$(FEAROPT) $(FEAROPT_FLAGS) cfg_simplify.ftm -o "$$optimized"; \
+	$(FEARDIS) "$$optimized" --stdout > "$$tmp"; \
+	if awk '/define @forwarding_arguments[(]/,/^}/' "$$tmp" | grep -Eq 'condbr|^bb[1-9]'; then \
+		printf '  %-8s %-24s .. FAILED: simple diamond remains\n' 'PASS-TEST' 'cfg_simplify.ftm'; \
+		exit 1; \
+	fi; \
+	awk '/define @forwarding_arguments[(]/,/^}/' "$$tmp" | grep -Fq 'select i32'; \
+	$(FEAROPT) $(FEAROPT_FLAGS) if_convert.ftm -o "$$optimized"; \
+	$(FEARDIS) "$$optimized" --stdout > "$$tmp"; \
+	if awk '/define @choose[(]/,/^}/' "$$tmp" | grep -Eq 'condbr|^bb[1-9]'; then \
+		printf '  %-8s %-24s .. FAILED: if-conversion diamond remains\n' 'PASS-TEST' 'if_convert.ftm'; \
+		exit 1; \
+	fi; \
+	awk '/define @choose[(]/,/^}/' "$$tmp" | grep -Fq 'select i32'; \
 	printf '  %-8s %-24s .. OK\n' 'PASS-TEST' 'simplify + strength reduction'
 
 jit-test: $(BMODULES) $(SUPPORT_LIB)
@@ -124,6 +144,7 @@ $(SUPPORT_OBJ): support.c
 %.fbm: %.ftm
 	@printf '  %-8s %-24s -> %s\n' 'FTMOPT' '$<' '$@'
 	@$(FEAROPT) $(FEAROPT_FLAGS) $< -o $@
+	@$(FEARDIS) $@ -o $@
 
 %.o: %.fbm
 	@printf '  %-8s %-24s -> %s\n' 'FBMC' '$<' '$@'

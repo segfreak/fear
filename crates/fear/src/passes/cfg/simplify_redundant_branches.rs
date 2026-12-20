@@ -3,7 +3,8 @@ use super::*;
 /// `br cond, B(args), B(args)` is equivalent to `jmp B(args)`.
 /// If the argument lists differ, the branch is not redundant.
 pub(crate) fn simplify_redundant_branches(func: &mut FunctionDef) -> bool {
-    let blocks = func.block_ids();
+    let mut blocks = func.block_ids();
+    blocks.sort_unstable();
     let mut changed = false;
 
     for block in blocks {
@@ -38,4 +39,49 @@ pub(crate) fn simplify_redundant_branches(func: &mut FunctionDef) -> bool {
     }
 
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replaces_identical_edges_with_unconditional_jump() {
+        let mut func = FunctionDef::new();
+        let entry = func.entry();
+        let condition = func.add_param(Type::Int1);
+        let value = func.add_param(Type::Int32);
+        let target = func.create_block();
+        let parameter = func.add_block_param(target, Type::Int32);
+        func.make_jumpif(entry, condition, target, vec![value], target, vec![value]);
+        func.make_ret(target, Some(parameter));
+
+        assert!(simplify_redundant_branches(&mut func));
+        let term = func
+            .inst(func.block(entry).unwrap().terminator().unwrap())
+            .unwrap();
+        assert_eq!(term.kind, InstKind::Jump(target));
+        assert_eq!(term.operands, vec![value]);
+    }
+
+    #[test]
+    fn preserves_edges_when_arguments_differ() {
+        let mut func = FunctionDef::new();
+        let entry = func.entry();
+        let condition = func.add_param(Type::Int1);
+        let lhs = func.add_param(Type::Int32);
+        let rhs = func.add_param(Type::Int32);
+        let target = func.create_block();
+        let parameter = func.add_block_param(target, Type::Int32);
+        func.make_jumpif(entry, condition, target, vec![lhs], target, vec![rhs]);
+        func.make_ret(target, Some(parameter));
+
+        assert!(!simplify_redundant_branches(&mut func));
+        assert!(matches!(
+            func.inst(func.block(entry).unwrap().terminator().unwrap())
+                .unwrap()
+                .kind,
+            InstKind::JumpIf { .. }
+        ));
+    }
 }
