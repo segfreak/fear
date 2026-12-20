@@ -97,6 +97,20 @@ pass-test: simplify.fbm strength_reduction.fbm cfg_merge_parameters.fbm cfg_simp
 		exit 1; \
 	fi; \
 	awk '/define @choose[(]/,/^}/' "$$tmp" | grep -Fq 'select i32'; \
+	if [ "$$(awk '/define @choose_pair[(]/,/^}/' "$$tmp" | grep -c 'select i32')" -ne 1 ]; then \
+		printf '  %-8s %-24s .. FAILED: duplicate PHI selections were not reused\n' 'PASS-TEST' 'if_convert.ftm'; \
+		exit 1; \
+	fi; \
+	if awk '/define @choose_same[(]/,/^}/' "$$tmp" | grep -Fq 'select i32'; then \
+		printf '  %-8s %-24s .. FAILED: identical incoming values got a select\n' 'PASS-TEST' 'if_convert.ftm'; \
+		exit 1; \
+	fi; \
+	nested_branches=$$(awk '/define @choose_nested[(]/,/^}/' "$$tmp" | grep -c 'condbr' || true); \
+	if [ "$$nested_branches" -ne 1 ]; then \
+		printf '  %-8s %-24s .. FAILED: nested conversion/profitability shape changed\n' 'PASS-TEST' 'if_convert.ftm'; \
+		exit 1; \
+	fi; \
+	awk '/define @choose_nested[(]/,/^}/' "$$tmp" | grep -Fq 'select i32'; \
 	printf '  %-8s %-24s .. OK\n' 'PASS-TEST' 'simplify + strength reduction'
 
 jit-test: $(BMODULES) $(SUPPORT_LIB)

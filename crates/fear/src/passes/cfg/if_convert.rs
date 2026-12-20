@@ -13,11 +13,12 @@ fn is_safe_to_speculate(inst: &Inst) -> bool {
             | InstKind::Neg
             | InstKind::Not
             | InstKind::Cmp(_)
+            | InstKind::Select
     ) && inst.result.is_some()
 }
 
-fn is_profitable(select_count: usize) -> bool {
-    let eliminated_blocks = 2usize;
+fn is_profitable(select_count: usize, then_cost: usize, else_cost: usize) -> bool {
+    let removed_block_credit = 2 * (InstKind::Jump(0).cost() as usize + 1);
     let old_cost = InstKind::JumpIf {
         then_block: 0,
         else_block: 0,
@@ -26,7 +27,47 @@ fn is_profitable(select_count: usize) -> bool {
         + 2 * InstKind::Jump(0).cost() as usize;
     let new_cost = InstKind::Jump(0).cost() as usize
         + select_count.saturating_mul(InstKind::Select.cost() as usize);
-    new_cost <= old_cost + eliminated_blocks
+    new_cost.saturating_add(then_cost.max(else_cost))
+        <= old_cost.saturating_add(removed_block_credit)
+}
+
+fn required_instructions(
+    func: &FunctionDef,
+    instructions: &[InstId],
+    roots: &[ValueId],
+) -> Option<Vec<InstId>> {
+    let definitions: HashMap<_, _> = instructions
+        .iter()
+        .filter_map(|&id| {
+            func.inst(id)
+                .and_then(|inst| inst.result.map(|value| (value, id)))
+        })
+        .collect();
+    let mut needed = HashSet::new();
+    let mut values = roots.to_vec();
+    while let Some(value) = values.pop() {
+        let Some(&id) = definitions.get(&value) else {
+            continue;
+        };
+        if !needed.insert(id) {
+            continue;
+        }
+        let inst = func.inst(id)?;
+        values.extend(inst.operands.iter().copied());
+    }
+    Some(
+        instructions
+            .iter()
+            .copied()
+            .filter(|id| needed.contains(id))
+            .collect(),
+    )
+}
+
+fn instruction_cost(func: &FunctionDef, instructions: &[InstId]) -> Option<usize> {
+    instructions.iter().try_fold(0usize, |cost, &id| {
+        Some(cost.saturating_add(func.inst(id)?.kind.cost() as usize))
+    })
 }
 
 fn collect_speculatable_instructions(
@@ -68,14 +109,51 @@ fn collect_speculatable_instructions(
     Some(ordinary)
 }
 
+fn edge_values_available(
+    func: &FunctionDef,
+    values: &[ValueId],
+    arm: BlockId,
+    predecessor: BlockId,
+    local_insts: &[InstId],
+    idom: &std::collections::HashMap<BlockId, BlockId>,
+) -> bool {
+    let local_values: HashSet<_> = local_insts
+        .iter()
+        .filter_map(|&id| func.inst(id).and_then(|inst| inst.result))
+        .collect();
+    values.iter().all(|&value| {
+        (local_values.contains(&value) && func.value_def_in(value) == Some(arm))
+            || value_available_at_with_dom(func, value, predecessor, idom)
+    })
+}
+
+fn unique_select_count(
+    func: &FunctionDef,
+    then_values: &[ValueId],
+    else_values: &[ValueId],
+    params: &[ValueId],
+) -> usize {
+    then_values
+        .iter()
+        .zip(else_values)
+        .zip(params)
+        .filter(|((then_value, else_value), _)| then_value != else_value)
+        .map(|((then_value, else_value), parameter)| {
+            (func.type_of(*parameter), *then_value, *else_value)
+        })
+        .collect::<HashSet<_>>()
+        .len()
+}
+
 /// Convert a simple diamond when both arms contain only total integer
 /// operations and jump to a common merge block. Trapping and side-effecting
 /// instructions are deliberately excluded from speculation.
 pub fn if_convert_simple_diamond(func: &mut FunctionDef) -> bool {
     func.recompute_control_flow();
-    let idom = crate::analysis::dom::compute_idom(func);
+    let mut idom = crate::analysis::dom::compute_idom(func);
     let mut blocks = func.block_ids();
     blocks.sort_unstable();
+    let mut changed = false;
 
     for predecessor in blocks {
         let Some((predecessor_term_id, branch)) = terminator(func, predecessor) else {
@@ -193,47 +271,89 @@ pub fn if_convert_simple_diamond(func: &mut FunctionDef) -> bool {
         else {
             continue;
         };
-        if then_term
-            .operands
-            .iter()
-            .chain(&else_term.operands)
-            .any(|&value| {
-                !func
-                    .value_def_in(value)
-                    .is_some_and(|definition| definition == then_block || definition == else_block)
-                    && !value_available_at_with_dom(func, value, predecessor, &idom)
-            })
-        {
+        if !edge_values_available(
+            func,
+            &then_term.operands,
+            then_block,
+            predecessor,
+            &then_insts,
+            &idom,
+        ) || !edge_values_available(
+            func,
+            &else_term.operands,
+            else_block,
+            predecessor,
+            &else_insts,
+            &idom,
+        ) {
             continue;
         }
-        if !is_profitable(merge_block.params.len()) {
+        let mut then_roots = Vec::new();
+        let mut else_roots = Vec::new();
+        for (&then_value, &else_value) in then_term.operands.iter().zip(&else_term.operands) {
+            if then_value != else_value {
+                then_roots.push(then_value);
+                else_roots.push(else_value);
+            }
+        }
+        let Some(then_live) = required_instructions(func, &then_insts, &then_roots) else {
+            continue;
+        };
+        let Some(else_live) = required_instructions(func, &else_insts, &else_roots) else {
+            continue;
+        };
+        let (Some(then_cost), Some(else_cost)) = (
+            instruction_cost(func, &then_live),
+            instruction_cost(func, &else_live),
+        ) else {
+            continue;
+        };
+        if !is_profitable(
+            unique_select_count(
+                func,
+                &then_term.operands,
+                &else_term.operands,
+                &merge_block.params,
+            ),
+            then_cost,
+            else_cost,
+        ) {
             continue;
         }
 
-        for id in then_insts.into_iter().chain(else_insts) {
+        for id in then_live.into_iter().chain(else_live) {
             if func.move_instruction(id, predecessor, usize::MAX).is_err() {
                 return false;
             }
         }
 
         let mut selected_values = Vec::with_capacity(merge_block.params.len());
+        let mut selections = HashMap::new();
         for (index, &parameter) in merge_block.params.iter().enumerate() {
-            let selected = func.make_select(
-                predecessor,
-                func.type_of(parameter),
-                condition,
-                then_term.operands[index],
-                else_term.operands[index],
-            );
-            let Some(selected_inst) = func.value_def(selected) else {
-                return false;
+            let then_value = then_term.operands[index];
+            let else_value = else_term.operands[index];
+            let selected = if then_value == else_value {
+                then_value
+            } else {
+                let key = (func.type_of(parameter), then_value, else_value);
+                if let Some(&selected) = selections.get(&key) {
+                    selected
+                } else {
+                    let selected =
+                        func.make_select(predecessor, key.0, condition, then_value, else_value);
+                    let Some(selected_inst) = func.value_def(selected) else {
+                        return false;
+                    };
+                    if func
+                        .move_instruction(selected_inst, predecessor, usize::MAX)
+                        .is_err()
+                    {
+                        return false;
+                    }
+                    selections.insert(key, selected);
+                    selected
+                }
             };
-            if func
-                .move_instruction(selected_inst, predecessor, usize::MAX)
-                .is_err()
-            {
-                return false;
-            }
             selected_values.push(selected);
         }
 
@@ -244,9 +364,10 @@ pub fn if_convert_simple_diamond(func: &mut FunctionDef) -> bool {
         func.remove_block(then_block);
         func.remove_block(else_block);
         func.recompute_control_flow();
-        return true;
+        idom = crate::analysis::dom::compute_idom(func);
+        changed = true;
     }
-    false
+    changed
 }
 
 #[cfg(test)]
@@ -338,5 +459,118 @@ mod tests {
         assert!(!if_convert_simple_diamond(&mut func));
         assert!(func.block(then_block).is_some());
         assert!(func.block(else_block).is_some());
+    }
+
+    #[test]
+    fn rejects_edge_value_defined_in_the_other_arm() {
+        let mut func = FunctionDef::new();
+        let entry = func.entry();
+        let condition = func.add_param(Type::Int1);
+        let value = func.add_param(Type::Int32);
+        let then_block = func.create_block();
+        let else_block = func.create_block();
+        let merge = func.create_block();
+        let merged = func.add_block_param(merge, Type::Int32);
+
+        func.make_jumpif(entry, condition, then_block, vec![], else_block, vec![]);
+        let then_value = func.make_int_add(then_block, Type::Int32, value, value);
+        func.make_jump(then_block, merge, vec![then_value]);
+        func.make_jump(else_block, merge, vec![then_value]);
+        func.make_ret(merge, Some(merged));
+
+        assert!(!if_convert_simple_diamond(&mut func));
+        assert!(func.block(then_block).is_some());
+        assert!(func.block(else_block).is_some());
+    }
+
+    #[test]
+    fn reuses_select_for_duplicate_parameters_and_skips_identical_inputs() {
+        let mut func = FunctionDef::new();
+        let entry = func.entry();
+        let condition = func.add_param(Type::Int1);
+        let then_value = func.add_param(Type::Int32);
+        let else_value = func.add_param(Type::Int32);
+        let then_block = func.create_block();
+        let else_block = func.create_block();
+        let merge = func.create_block();
+        let first = func.add_block_param(merge, Type::Int32);
+        let duplicate = func.add_block_param(merge, Type::Int32);
+        let identical = func.add_block_param(merge, Type::Int32);
+
+        func.make_jumpif(entry, condition, then_block, vec![], else_block, vec![]);
+        func.make_jump(then_block, merge, vec![then_value, then_value, else_value]);
+        func.make_jump(else_block, merge, vec![else_value, else_value, else_value]);
+        func.make_ret(merge, Some(first));
+        let _ = (duplicate, identical);
+
+        assert!(if_convert_simple_diamond(&mut func));
+        let term = func
+            .inst(func.block(entry).unwrap().terminator().unwrap())
+            .unwrap();
+        assert_eq!(term.operands.len(), 3);
+        assert_eq!(term.operands[0], term.operands[1]);
+        assert_eq!(term.operands[2], else_value);
+        assert_eq!(
+            func.insts()
+                .values()
+                .filter(|inst| inst.kind == InstKind::Select)
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn converts_multiple_diamonds_in_one_invocation() {
+        let mut func = FunctionDef::new();
+        let entry = func.entry();
+        let first_condition = func.add_param(Type::Int1);
+        let second_condition = func.add_param(Type::Int1);
+        let then_value = func.add_param(Type::Int32);
+        let else_value = func.add_param(Type::Int32);
+        let first_branch = func.create_block();
+        let first_then = func.create_block();
+        let first_else = func.create_block();
+        let first_merge = func.create_block();
+        let second_branch = func.create_block();
+        let second_then = func.create_block();
+        let second_else = func.create_block();
+        let second_merge = func.create_block();
+        let first_result = func.add_block_param(first_merge, Type::Int32);
+        let second_result = func.add_block_param(second_merge, Type::Int32);
+
+        func.make_jump(entry, first_branch, vec![]);
+        func.make_jumpif(
+            first_branch,
+            first_condition,
+            first_then,
+            vec![],
+            first_else,
+            vec![],
+        );
+        func.make_jump(first_then, first_merge, vec![then_value]);
+        func.make_jump(first_else, first_merge, vec![else_value]);
+        func.make_jump(first_merge, second_branch, vec![first_result]);
+        func.make_jumpif(
+            second_branch,
+            second_condition,
+            second_then,
+            vec![],
+            second_else,
+            vec![],
+        );
+        func.make_jump(second_then, second_merge, vec![first_result]);
+        func.make_jump(second_else, second_merge, vec![else_value]);
+        func.make_ret(second_merge, Some(second_result));
+
+        assert!(if_convert_simple_diamond(&mut func));
+        for block in [first_then, first_else, second_then, second_else] {
+            assert!(func.block(block).is_none());
+        }
+        for block in [first_branch, second_branch] {
+            let term = func
+                .inst(func.block(block).unwrap().terminator().unwrap())
+                .unwrap();
+            assert!(matches!(term.kind, InstKind::Jump(_)));
+        }
     }
 }
