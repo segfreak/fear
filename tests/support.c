@@ -162,6 +162,10 @@ void putlf(double f) {
     printf("%lf", f);
 }
 
+void putbool(bool b) {
+    printf("%s", b ? "true" : "false");
+}
+
 unsigned int rgenseed() {
     return (unsigned int)time(NULL);
 }
