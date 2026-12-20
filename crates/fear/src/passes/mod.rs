@@ -11,6 +11,7 @@ pub mod vn;
 pub mod constfold;
 pub mod dce;
 pub mod dse;
+pub(crate) mod int;
 pub mod mem2reg;
 pub mod simplify;
 pub mod strength_reduction;

@@ -1,0 +1,273 @@
+module "algebraic_bitwise_shifts"
+
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
+define @emit(i32) -> void {
+bb0(%value: i32):
+  call void @putd(%value)
+  call void @putchar(i32 10)
+  ret
+}
+
+define @and_zero(i32) -> i32 {
+bb0(%x: i32):
+  %r = and i32 %x, 0
+  ret %r
+}
+
+define @and_all_ones(i32) -> i32 {
+bb0(%x: i32):
+  %r = and i32 -1, %x
+  ret %r
+}
+
+define @and_self(i32) -> i32 {
+bb0(%x: i32):
+  %r = and i32 %x, %x
+  ret %r
+}
+
+define @and_or(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %inner = or i32 %x, %y
+  %r = and i32 %x, %inner
+  ret %r
+}
+
+define @or_zero(i32) -> i32 {
+bb0(%x: i32):
+  %r = or i32 0, %x
+  ret %r
+}
+
+define @or_all_ones(i32) -> i32 {
+bb0(%x: i32):
+  %r = or i32 %x, -1
+  ret %r
+}
+
+define @or_and(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %inner = and i32 %x, %y
+  %r = or i32 %x, %inner
+  ret %r
+}
+
+define @xor_zero(i32) -> i32 {
+bb0(%x: i32):
+  %r = xor i32 %x, 0
+  ret %r
+}
+
+define @xor_self(i32) -> i32 {
+bb0(%x: i32):
+  %r = xor i32 %x, %x
+  ret %r
+}
+
+define @xor_all_ones(i32) -> i32 {
+bb0(%x: i32):
+  %r = xor i32 -1, %x
+  ret %r
+}
+
+define @double_not(i32) -> i32 {
+bb0(%x: i32):
+  %once = not i32 %x
+  %r = not i32 %once
+  ret %r
+}
+
+define @not_and(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %inner = and i32 %x, %y
+  %r = not i32 %inner
+  ret %r
+}
+
+define @not_or(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %inner = or i32 %x, %y
+  %r = not i32 %inner
+  ret %r
+}
+
+define @complement_and(i32) -> i32 {
+bb0(%x: i32):
+  %n = not i32 %x
+  %r = and i32 %x, %n
+  ret %r
+}
+
+define @complement_or(i32) -> i32 {
+bb0(%x: i32):
+  %n = not i32 %x
+  %r = or i32 %x, %n
+  ret %r
+}
+
+define @nested_mask(i32) -> i32 {
+bb0(%x: i32):
+  %first = and i32 %x, 240
+  %r = and i32 %first, 60
+  ret %r
+}
+
+define @shl_zero(i32) -> i32 {
+bb0(%x: i32):
+  %r = shl i32 %x, 0
+  ret %r
+}
+
+define @lshr_zero(i32) -> i32 {
+bb0(%x: i32):
+  %r = lshr i32 %x, 0
+  ret %r
+}
+
+define @ashr_zero(i32) -> i32 {
+bb0(%x: i32):
+  %r = ashr i32 %x, 0
+  ret %r
+}
+
+define @nested_shl(i32) -> i32 {
+bb0(%x: i32):
+  %first = shl i32 %x, 1
+  %r = shl i32 %first, 2
+  ret %r
+}
+
+define @nested_lshr(i32) -> i32 {
+bb0(%x: i32):
+  %first = lshr i32 %x, 1
+  %r = lshr i32 %first, 2
+  ret %r
+}
+
+define @shl_width_minus_one(i32) -> i32 {
+bb0(%x: i32):
+  %r = shl i32 %x, 31
+  ret %r
+}
+
+define @lshr_width_minus_one(i32) -> i32 {
+bb0(%x: i32):
+  %r = lshr i32 %x, 31
+  ret %r
+}
+
+define @ashr_width_minus_one(i32) -> i32 {
+bb0(%x: i32):
+  %r = ashr i32 %x, 31
+  ret %r
+}
+
+define @shift_mask(i32) -> i32 {
+bb0(%x: i32):
+  %shifted = shl i32 %x, 3
+  %r = and i32 %shifted, 120
+  ret %r
+}
+
+define @shift_pair_mask(i32) -> i32 {
+bb0(%x: i32):
+  %left = shl i32 %x, 3
+  %r = lshr i32 %left, 3
+  ret %r
+}
+
+define @trunc_zext(i8) -> i8 {
+bb0(%x: i8):
+  %wide = cast %x zext i32
+  %r = cast %wide trunc i8
+  ret %r
+}
+
+define @nested_zext(i8) -> i32 {
+bb0(%x: i8):
+  %wide = cast %x zext i16
+  %r = cast %wide zext i32
+  ret %r
+}
+
+define @nested_trunc(i64) -> i8 {
+bb0(%x: i64):
+  %wide = cast %x trunc i32
+  %r = cast %wide trunc i8
+  ret %r
+}
+
+define @main() -> i32 {
+bb0:
+  %x = iconst i32 85
+  %y = iconst i32 15
+  %v0 = call i32 @and_zero(%x)
+  call void @emit(%v0)
+  %v1 = call i32 @and_all_ones(%x)
+  call void @emit(%v1)
+  %v2 = call i32 @and_self(%x)
+  call void @emit(%v2)
+  %v3 = call i32 @and_or(%x, %y)
+  call void @emit(%v3)
+  %v4 = call i32 @or_zero(%x)
+  call void @emit(%v4)
+  %v5 = call i32 @or_all_ones(%x)
+  call void @emit(%v5)
+  %v6 = call i32 @or_and(%x, %y)
+  call void @emit(%v6)
+  %v7 = call i32 @xor_zero(%x)
+  call void @emit(%v7)
+  %v8 = call i32 @xor_self(%x)
+  call void @emit(%v8)
+  %v9 = call i32 @xor_all_ones(%x)
+  call void @emit(%v9)
+  %v10 = call i32 @double_not(%x)
+  call void @emit(%v10)
+  %v11 = call i32 @not_and(%x, %y)
+  call void @emit(%v11)
+  %v12 = call i32 @not_or(%x, %y)
+  call void @emit(%v12)
+  %v13 = call i32 @complement_and(%x)
+  call void @emit(%v13)
+  %v14 = call i32 @complement_or(%x)
+  call void @emit(%v14)
+  %v15 = call i32 @nested_mask(%x)
+  call void @emit(%v15)
+  %v16 = call i32 @shl_zero(%x)
+  call void @emit(%v16)
+  %minus_sixteen = iconst i32 -16
+  %v17 = call i32 @lshr_zero(%minus_sixteen)
+  call void @emit(%v17)
+  %v18 = call i32 @ashr_zero(%minus_sixteen)
+  call void @emit(%v18)
+  %three = iconst i32 3
+  %v19 = call i32 @nested_shl(%three)
+  call void @emit(%v19)
+  %top = iconst i32 -127
+  %v20 = call i32 @nested_lshr(%top)
+  call void @emit(%v20)
+  %one = iconst i32 1
+  %v23 = call i32 @shl_width_minus_one(%one)
+  call void @emit(%v23)
+  %v24 = call i32 @lshr_width_minus_one(%minus_sixteen)
+  call void @emit(%v24)
+  %v25 = call i32 @ashr_width_minus_one(%minus_sixteen)
+  call void @emit(%v25)
+  %v21 = call i32 @shift_mask(%y)
+  call void @emit(%v21)
+  %v22 = call i32 @shift_pair_mask(%top)
+  call void @emit(%v22)
+  %small = iconst i8 -2
+  %roundtrip = call i8 @trunc_zext(%small)
+  %extended = cast %roundtrip sext i32
+  call void @emit(%extended)
+  %zero_extended = call i32 @nested_zext(%small)
+  call void @emit(%zero_extended)
+  %source64 = iconst i64 4660
+  %truncated = call i8 @nested_trunc(%source64)
+  %truncated_wide = cast %truncated sext i32
+  call void @emit(%truncated_wide)
+  ret 0
+}

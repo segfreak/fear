@@ -337,6 +337,10 @@ impl InstKind {
         self.is_call() || self.is_memory()
     }
 
+    pub(crate) fn may_trap(&self) -> bool {
+        matches!(self, Self::Div { .. } | Self::Rem { .. })
+    }
+
     pub fn is_terminator(&self) -> bool {
         matches!(self, Self::Ret | Self::Jump(_) | Self::JumpIf { .. })
     }

@@ -1,0 +1,215 @@
+module "algebraic_comparisons_fp"
+
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+declare @putlf(f64) -> void
+
+define @emit(i32) -> void {
+bb0(%value: i32):
+  call void @putd(%value)
+  call void @putchar(i32 10)
+  ret
+}
+
+define @emit_bool(i1) -> void {
+bb0(%condition: i1):
+  %value = select i32 %condition, 1, 0
+  call void @emit(%value)
+  ret
+}
+
+define @eq_self(i32) -> i1 {
+bb0(%x: i32):
+  %r = cmp eq %x, %x
+  ret %r
+}
+
+define @ne_self(i32) -> i1 {
+bb0(%x: i32):
+  %r = cmp ne %x, %x
+  ret %r
+}
+
+define @not_equal(i32, i32) -> i1 {
+bb0(%x: i32, %y: i32):
+  %equal = cmp eq %x, %y
+  %r = not i1 %equal
+  ret %r
+}
+
+define @not_unsigned_less(i32, i32) -> i1 {
+bb0(%x: i32, %y: i32):
+  %less = cmp ult %x, %y
+  %r = not i1 %less
+  ret %r
+}
+
+define @bool_and_true(i1) -> i1 {
+bb0(%x: i1):
+  %r = and i1 %x, 1
+  ret %r
+}
+
+define @bool_and_false(i1) -> i1 {
+bb0(%x: i1):
+  %r = and i1 0, %x
+  ret %r
+}
+
+define @bool_or_false(i1) -> i1 {
+bb0(%x: i1):
+  %r = or i1 0, %x
+  ret %r
+}
+
+define @bool_or_true(i1) -> i1 {
+bb0(%x: i1):
+  %r = or i1 %x, 1
+  ret %r
+}
+
+define @bool_xor_one(i1) -> i1 {
+bb0(%x: i1):
+  %r = xor i1 %x, 1
+  ret %r
+}
+
+define @not_and_boolean(i1, i1) -> i1 {
+bb0(%x: i1, %y: i1):
+  %both = and i1 %x, %y
+  %r = not i1 %both
+  ret %r
+}
+
+define @nested_boolean(i32, i32) -> i1 {
+bb0(%x: i32, %y: i32):
+  %less = cmp slt %x, %y
+  %both = and i1 %less, 1
+  %r = or i1 %both, 0
+  ret %r
+}
+
+define @complementary_comparisons(i32, i32) -> i1 {
+bb0(%x: i32, %y: i32):
+  %equal = cmp eq %x, %y
+  %different = cmp ne %x, %y
+  %r = and i1 %equal, %different
+  ret %r
+}
+
+define @select_false(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %r = select i32 0, %x, %y
+  ret %r
+}
+
+define @select_true(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %r = select i32 1, %x, %y
+  ret %r
+}
+
+define @select_same(i32, i32) -> i32 {
+bb0(%condition: i1, %x: i32):
+  %r = select i32 %condition, %x, %x
+  ret %r
+}
+
+define @select_boolean(i1) -> i1 {
+bb0(%condition: i1):
+  %r = select i1 %condition, 1, 0
+  ret %r
+}
+
+define @select_boolean_inverse(i1) -> i1 {
+bb0(%condition: i1):
+  %r = select i1 %condition, 0, 1
+  ret %r
+}
+
+define @not_ordered_equal(f64, f64) -> i1 {
+bb0(%x: f64, %y: f64):
+  %equal = fcmp oeq %x, %y
+  %r = not i1 %equal
+  ret %r
+}
+
+define @rounding_sensitive(f64, f64, f64) -> f64 {
+bb0(%x: f64, %y: f64, %z: f64):
+  %first = fadd f64 %x, %y
+  %r = fadd f64 %first, %z
+  ret %r
+}
+
+define @main() -> i32 {
+bb0:
+  %nl = iconst i32 10
+  %x = iconst i32 9
+  %y = iconst i32 20
+  %v0 = call i1 @eq_self(%x)
+  %w0 = cast %v0 zext i32
+  call void @emit(%w0)
+  %v1 = call i1 @ne_self(%x)
+  call void @emit_bool(%v1)
+  %v2 = call i1 @not_equal(%x, %y)
+  call void @emit_bool(%v2)
+  %v3 = call i1 @not_unsigned_less(%x, %y)
+  call void @emit_bool(%v3)
+  %true = iconst i1 1
+  %v4 = call i1 @bool_and_true(%true)
+  call void @emit_bool(%v4)
+  %v5 = call i1 @bool_and_false(%true)
+  call void @emit_bool(%v5)
+  %v6 = call i1 @bool_or_false(%true)
+  call void @emit_bool(%v6)
+  %v7 = call i1 @bool_or_true(0)
+  call void @emit_bool(%v7)
+  %v8 = call i1 @nested_boolean(%x, %y)
+  call void @emit_bool(%v8)
+  %v9 = call i1 @complementary_comparisons(%x, %y)
+  call void @emit_bool(%v9)
+  %v9a = call i1 @select_boolean(1)
+  call void @emit_bool(%v9a)
+  %v9b = call i1 @select_boolean_inverse(1)
+  call void @emit_bool(%v9b)
+  %v9c = call i1 @select_boolean_inverse(0)
+  call void @emit_bool(%v9c)
+  %v9d = call i1 @bool_xor_one(1)
+  call void @emit_bool(%v9d)
+  %v9e = call i1 @bool_xor_one(0)
+  call void @emit_bool(%v9e)
+  %v9f = call i1 @not_and_boolean(1, 1)
+  call void @emit_bool(%v9f)
+  %v9g = call i1 @not_and_boolean(1, 0)
+  call void @emit_bool(%v9g)
+  %forty_two = iconst i32 42
+  %seventeen = iconst i32 17
+  %v10 = call i32 @select_false(%forty_two, %seventeen)
+  call void @emit(%v10)
+  %v11 = call i32 @select_true(%forty_two, %seventeen)
+  call void @emit(%v11)
+  %v12 = call i32 @select_same(0, %x)
+  call void @emit(%v12)
+  %nan = cast i64 0x7ff8000000000000 bitcast f64
+  %infinity = cast i64 0x7ff0000000000000 bitcast f64
+  %one = fconst f64 1.0
+  %positive_zero = cast i64 0 bitcast f64
+  %negative_zero = cast i64 0x8000000000000000 bitcast f64
+  %not_equal_nan = call i1 @not_ordered_equal(%nan, %nan)
+  call void @emit_bool(%not_equal_nan)
+  %f0 = fcmp uno %nan, %nan
+  %f1 = fcmp oeq %nan, %nan
+  %f2 = fcmp ogt %infinity, %one
+  %f3 = fcmp oeq %positive_zero, %negative_zero
+  call void @emit_bool(%f0)
+  call void @emit_bool(%f1)
+  call void @emit_bool(%f2)
+  call void @emit_bool(%f3)
+  %large = cast i64 0x4341c37937e08000 bitcast f64
+  %negative_large = cast i64 0xc341c37937e08000 bitcast f64
+  %last = cast i64 0x3ff0000000000000 bitcast f64
+  %rounded = call f64 @rounding_sensitive(%large, %negative_large, %last)
+  call void @putlf(%rounded)
+  call void @putchar(%nl)
+  ret 0
+}

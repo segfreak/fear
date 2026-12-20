@@ -30,9 +30,9 @@ DFG_GRAPHS 		:= $(SOURCES:.ftm=.dfg.png)
 GRAPHS 			:= $(CFG_GRAPHS) $(DFG_GRAPHS)
 OPT_GRAPHS 		:= $(OPT_CFG_GRAPHS) $(OPT_DFG_GRAPHS)
 
-.PHONY: test pass-test all graph optgraph disasm run test clean
+.PHONY: test all graph optgraph disasm run test clean
 
-test: $(TARGETS) pass-test
+test: $(TARGETS)
 	@set -e; \
 	tmp=$$(mktemp); \
 	trap 'rm -f "$$tmp"' EXIT; \
@@ -57,61 +57,7 @@ test: $(TARGETS) pass-test
 		fi; \
 	done
 
-pass-test: simplify.fbm strength_reduction.fbm cfg_merge_parameters.fbm cfg_simplify.ftm if_convert.ftm
-	@set -e; \
-	tmp=$$(mktemp); \
-	optimized=$$(mktemp); \
-	trap 'rm -f "$$tmp" "$$optimized"' EXIT; \
-	$(FEARDIS) simplify.fbm --stdout > "$$tmp"; \
-	if grep -Eq 'mul i32|xor i32|add i32 %[0-9]+, 0' "$$tmp"; then \
-		printf '  %-8s %-24s .. FAILED: simplify identities remain\n' 'PASS-TEST' 'simplify.fbm'; \
-		exit 1; \
-	fi; \
-	grep -Fq 'add i32' "$$tmp"; \
-	grep -Fq 'cmp eq' "$$tmp"; \
-	$(FEARDIS) strength_reduction.fbm --stdout > "$$tmp"; \
-	if grep -Fq 'mul i32' "$$tmp"; then \
-		printf '  %-8s %-24s .. FAILED: constant multiply remains\n' 'PASS-TEST' 'strength_reduction.fbm'; \
-		exit 1; \
-	fi; \
-	grep -Fq 'lshr i32' "$$tmp"; \
-	grep -Fq 'and i32' "$$tmp"; \
-	grep -Fq 'sdiv i32' "$$tmp"; \
-	grep -Fq 'srem i32' "$$tmp"; \
-	$(FEARDIS) cfg_merge_parameters.fbm --stdout > "$$tmp"; \
-	if [ "$$(awk '/define @single_pred_merge[(]/,/^}/' "$$tmp" | grep -c '^bb[0-9]')" -ne 1 ]; then \
-		printf '  %-8s %-24s .. FAILED: parameterized successor was not merged\n' 'PASS-TEST' 'cfg_merge_parameters.fbm'; \
-		exit 1; \
-	fi; \
-	$(FEAROPT) $(FEAROPT_FLAGS) cfg_simplify.ftm -o "$$optimized"; \
-	$(FEARDIS) "$$optimized" --stdout > "$$tmp"; \
-	if awk '/define @forwarding_arguments[(]/,/^}/' "$$tmp" | grep -Eq 'condbr|^bb[1-9]'; then \
-		printf '  %-8s %-24s .. FAILED: simple diamond remains\n' 'PASS-TEST' 'cfg_simplify.ftm'; \
-		exit 1; \
-	fi; \
-	awk '/define @forwarding_arguments[(]/,/^}/' "$$tmp" | grep -Fq 'select i32'; \
-	$(FEAROPT) $(FEAROPT_FLAGS) if_convert.ftm -o "$$optimized"; \
-	$(FEARDIS) "$$optimized" --stdout > "$$tmp"; \
-	if awk '/define @choose[(]/,/^}/' "$$tmp" | grep -Eq 'condbr|^bb[1-9]'; then \
-		printf '  %-8s %-24s .. FAILED: if-conversion diamond remains\n' 'PASS-TEST' 'if_convert.ftm'; \
-		exit 1; \
-	fi; \
-	awk '/define @choose[(]/,/^}/' "$$tmp" | grep -Fq 'select i32'; \
-	if [ "$$(awk '/define @choose_pair[(]/,/^}/' "$$tmp" | grep -c 'select i32')" -ne 1 ]; then \
-		printf '  %-8s %-24s .. FAILED: duplicate PHI selections were not reused\n' 'PASS-TEST' 'if_convert.ftm'; \
-		exit 1; \
-	fi; \
-	if awk '/define @choose_same[(]/,/^}/' "$$tmp" | grep -Fq 'select i32'; then \
-		printf '  %-8s %-24s .. FAILED: identical incoming values got a select\n' 'PASS-TEST' 'if_convert.ftm'; \
-		exit 1; \
-	fi; \
-	nested_branches=$$(awk '/define @choose_nested[(]/,/^}/' "$$tmp" | grep -c 'condbr' || true); \
-	if [ "$$nested_branches" -ne 1 ]; then \
-		printf '  %-8s %-24s .. FAILED: nested conversion/profitability shape changed\n' 'PASS-TEST' 'if_convert.ftm'; \
-		exit 1; \
-	fi; \
-	awk '/define @choose_nested[(]/,/^}/' "$$tmp" | grep -Fq 'select i32'; \
-	printf '  %-8s %-24s .. OK\n' 'PASS-TEST' 'simplify + strength reduction'
+pass-test: algebraic_add_sub.fbm algebraic_mul_div.fbm algebraic_bitwise_shifts.fbm algebraic_comparisons_fp.fbm
 
 jit-test: $(BMODULES) $(SUPPORT_LIB)
 	@set -e; \

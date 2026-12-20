@@ -1,0 +1,194 @@
+module "algebraic_mul_div"
+
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
+define @emit(i32) -> void {
+bb0(%value: i32):
+  call void @putd(%value)
+  call void @putchar(i32 10)
+  ret
+}
+
+define @mul_zero(i32) -> i32 {
+bb0(%x: i32):
+  %r = mul i32 %x, 0
+  ret %r
+}
+
+define @mul_one(i32) -> i32 {
+bb0(%x: i32):
+  %r = mul i32 1, %x
+  ret %r
+}
+
+define @mul_negative_one(i32) -> i32 {
+bb0(%x: i32):
+  %r = mul i32 %x, -1
+  ret %r
+}
+
+define @mul_two(i32) -> i32 {
+bb0(%x: i32):
+  %r = mul i32 %x, 2
+  ret %r
+}
+
+define @nested_mul(i32) -> i32 {
+bb0(%x: i32):
+  %first = mul i32 %x, 3
+  %r = mul i32 %first, 4
+  ret %r
+}
+
+define @nested_mul_runtime(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %first = mul i32 %x, %y
+  %r = mul i32 %first, %z
+  ret %r
+}
+
+define @mul_sum(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %sum = add i32 %y, %z
+  %r = mul i32 %x, %sum
+  ret %r
+}
+
+define @common_factor(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %left = mul i32 %x, %y
+  %right = mul i32 %x, %z
+  %r = add i32 %left, %right
+  ret %r
+}
+
+define @mul_negated(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %negative = neg i32 %y
+  %r = mul i32 %x, %negative
+  ret %r
+}
+
+define @signed_div_one(i32) -> i32 {
+bb0(%x: i32):
+  %r = sdiv i32 %x, 1
+  ret %r
+}
+
+define @unsigned_div_one(i32) -> i32 {
+bb0(%x: i32):
+  %r = udiv i32 %x, 1
+  ret %r
+}
+
+define @signed_div_eight(i32) -> i32 {
+bb0(%x: i32):
+  %r = sdiv i32 %x, 8
+  ret %r
+}
+
+define @unsigned_div_eight(i32) -> i32 {
+bb0(%x: i32):
+  %r = udiv i32 %x, 8
+  ret %r
+}
+
+define @signed_rem_eight(i32) -> i32 {
+bb0(%x: i32):
+  %r = srem i32 %x, 8
+  ret %r
+}
+
+define @unsigned_rem_eight(i32) -> i32 {
+bb0(%x: i32):
+  %r = urem i32 %x, 8
+  ret %r
+}
+
+define @signed_self_div(i32) -> i32 {
+bb0(%x: i32):
+  %r = sdiv i32 %x, %x
+  ret %r
+}
+
+define @unsigned_zero_div(i32) -> i32 {
+bb0(%x: i32):
+  %r = udiv i32 0, %x
+  ret %r
+}
+
+define @signed_mul_div_truncation(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %quotient = sdiv i32 %y, %z
+  %r = mul i32 %x, %quotient
+  ret %r
+}
+
+define @unsigned_mul_div_truncation(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %quotient = udiv i32 %y, %z
+  %r = mul i32 %x, %quotient
+  ret %r
+}
+
+define @mul_two_wrap(i32) -> i32 {
+bb0(%x: i32):
+  %r = mul i32 %x, 2
+  ret %r
+}
+
+define @main() -> i32 {
+bb0:
+  %x = iconst i32 17
+  %v0 = call i32 @mul_zero(%x)
+  call void @emit(%v0)
+  %v1 = call i32 @mul_one(%x)
+  call void @emit(%v1)
+  %v2 = call i32 @mul_negative_one(%x)
+  call void @emit(%v2)
+  %v3 = call i32 @mul_two(%x)
+  call void @emit(%v3)
+  %v4 = call i32 @nested_mul(%x)
+  call void @emit(%v4)
+  %three_for_tree = iconst i32 3
+  %four_for_tree = iconst i32 4
+  %v17 = call i32 @nested_mul_runtime(2, %three_for_tree, %four_for_tree)
+  call void @emit(%v17)
+  %v18 = call i32 @mul_sum(2, %three_for_tree, %four_for_tree)
+  call void @emit(%v18)
+  %v19 = call i32 @common_factor(2, %three_for_tree, %four_for_tree)
+  call void @emit(%v19)
+  %five = iconst i32 5
+  %minus_seven = iconst i32 -7
+  %v5 = call i32 @mul_negated(%five, %minus_seven)
+  call void @emit(%v5)
+  %minus_seventeen = iconst i32 -17
+  %v6 = call i32 @signed_div_one(%minus_seventeen)
+  call void @emit(%v6)
+  %v7 = call i32 @unsigned_div_one(%minus_seventeen)
+  call void @emit(%v7)
+  %v8 = call i32 @signed_div_eight(%minus_seventeen)
+  call void @emit(%v8)
+  %minus_one = iconst i32 -1
+  %v9 = call i32 @unsigned_div_eight(%minus_one)
+  call void @emit(%v9)
+  %v10 = call i32 @signed_rem_eight(%minus_seventeen)
+  call void @emit(%v10)
+  %v11 = call i32 @unsigned_rem_eight(%minus_one)
+  call void @emit(%v11)
+  %v12 = call i32 @signed_self_div(%x)
+  call void @emit(%v12)
+  %v13 = call i32 @unsigned_zero_div(%x)
+  call void @emit(%v13)
+  %two = iconst i32 2
+  %three = iconst i32 3
+  %v14 = call i32 @signed_mul_div_truncation(%two, %three, %two)
+  call void @emit(%v14)
+  %v15 = call i32 @unsigned_mul_div_truncation(%two, %three, %two)
+  call void @emit(%v15)
+  %max = iconst i32 2147483647
+  %v16 = call i32 @mul_two_wrap(%max)
+  call void @emit(%v16)
+  ret 0
+}

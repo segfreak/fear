@@ -1,0 +1,239 @@
+module "algebraic_add_sub"
+
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
+define @emit(i32) -> void {
+bb0(%value: i32):
+  call void @putd(%value)
+  call void @putchar(i32 10)
+  ret
+}
+
+define @add_zero_left(i32) -> i32 {
+bb0(%x: i32):
+  %r = add i32 0, %x
+  ret %r
+}
+
+define @add_zero_right(i32) -> i32 {
+bb0(%x: i32):
+  %r = add i32 %x, 0
+  ret %r
+}
+
+define @sub_zero(i32) -> i32 {
+bb0(%x: i32):
+  %r = sub i32 %x, 0
+  ret %r
+}
+
+define @sub_self(i32) -> i32 {
+bb0(%x: i32):
+  %r = sub i32 %x, %x
+  ret %r
+}
+
+define @sub_zero_left(i32) -> i32 {
+bb0(%x: i32):
+  %r = sub i32 0, %x
+  ret %r
+}
+
+define @add_neg_right(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %n = neg i32 %y
+  %r = add i32 %x, %n
+  ret %r
+}
+
+define @add_neg_left(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %n = neg i32 %x
+  %r = add i32 %n, %y
+  ret %r
+}
+
+define @sub_neg_right(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %n = neg i32 %y
+  %r = sub i32 %x, %n
+  ret %r
+}
+
+define @add_sub_right(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %inner = sub i32 %y, %z
+  %r = add i32 %x, %inner
+  ret %r
+}
+
+define @add_sub_left(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %inner = sub i32 %x, %y
+  %r = add i32 %inner, %z
+  ret %r
+}
+
+define @sub_add_left(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %inner = add i32 %x, %y
+  %r = sub i32 %inner, %z
+  ret %r
+}
+
+define @sub_add_right(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %inner = add i32 %y, %z
+  %r = sub i32 %x, %inner
+  ret %r
+}
+
+define @sub_sub_right(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %inner = sub i32 %y, %z
+  %r = sub i32 %x, %inner
+  ret %r
+}
+
+define @sub_sub_left(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %inner = sub i32 %x, %y
+  %r = sub i32 %inner, %z
+  ret %r
+}
+
+define @add_two_differences(i32, i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32, %w: i32):
+  %left = sub i32 %x, %y
+  %right = sub i32 %z, %w
+  %r = add i32 %left, %right
+  ret %r
+}
+
+define @deep_tree(i32, i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32, %w: i32):
+  %xy = add i32 %x, %y
+  %zw = sub i32 %z, %w
+  %r = add i32 %xy, %zw
+  ret %r
+}
+
+define @deep_mixed_tree(i32, i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32, %w: i32):
+  %yz = sub i32 %y, %z
+  %sum = add i32 %x, %yz
+  %negative_w = neg i32 %w
+  %r = add i32 %sum, %negative_w
+  ret %r
+}
+
+define @nested_constants(i32) -> i32 {
+bb0(%x: i32):
+  %x3 = add i32 %x, 3
+  %r = add i32 %x3, 4
+  ret %r
+}
+
+define @shared_subexpression(i32, i32, i32) -> i32 {
+bb0(%x: i32, %y: i32, %z: i32):
+  %difference = sub i32 %x, %y
+  %sum = add i32 %difference, %z
+  %product = mul i32 %difference, %z
+  %r = add i32 %sum, %product
+  ret %r
+}
+
+define @add_i8(i8, i8) -> i8 {
+bb0(%x: i8, %y: i8):
+  %r = add i8 %x, %y
+  ret %r
+}
+
+define @cancel_add_sub(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %difference = sub i32 %y, %x
+  %r = add i32 %x, %difference
+  ret %r
+}
+
+define @cancel_sub_add_left(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %sum = add i32 %x, %y
+  %r = sub i32 %sum, %x
+  ret %r
+}
+
+define @cancel_add_sub_right(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %difference = sub i32 %x, %y
+  %r = add i32 %difference, %y
+  ret %r
+}
+
+define @cancel_sub_add_right(i32, i32) -> i32 {
+bb0(%x: i32, %y: i32):
+  %sum = add i32 %x, %y
+  %r = sub i32 %x, %sum
+  ret %r
+}
+
+define @main() -> i32 {
+bb0:
+  %x = iconst i32 20
+  %y = iconst i32 9
+  %z = iconst i32 4
+  %w = iconst i32 2
+  %v0 = call i32 @add_zero_left(%x)
+  call void @emit(%v0)
+  %v1 = call i32 @add_zero_right(%x)
+  call void @emit(%v1)
+  %v2 = call i32 @sub_zero(%x)
+  call void @emit(%v2)
+  %v3 = call i32 @sub_self(%x)
+  call void @emit(%v3)
+  %v4 = call i32 @sub_zero_left(%x)
+  call void @emit(%v4)
+  %v5 = call i32 @add_neg_right(%x, %y)
+  call void @emit(%v5)
+  %v6 = call i32 @add_neg_left(%x, %y)
+  call void @emit(%v6)
+  %v7 = call i32 @sub_neg_right(%x, %y)
+  call void @emit(%v7)
+  %v8 = call i32 @add_sub_right(%x, %y, %z)
+  call void @emit(%v8)
+  %v9 = call i32 @add_sub_left(%x, %y, %z)
+  call void @emit(%v9)
+  %v10 = call i32 @sub_add_left(%x, %y, %z)
+  call void @emit(%v10)
+  %v11 = call i32 @sub_add_right(%x, %y, %z)
+  call void @emit(%v11)
+  %v12 = call i32 @sub_sub_right(%x, %y, %z)
+  call void @emit(%v12)
+  %v13 = call i32 @sub_sub_left(%x, %y, %z)
+  call void @emit(%v13)
+  %v14 = call i32 @add_two_differences(%x, %y, %z, %w)
+  call void @emit(%v14)
+  %v15 = call i32 @deep_tree(%x, %y, %z, %w)
+  call void @emit(%v15)
+  %v16 = call i32 @nested_constants(%x)
+  call void @emit(%v16)
+  %v17 = call i32 @shared_subexpression(%x, %y, %z)
+  call void @emit(%v17)
+  %v18 = call i32 @deep_mixed_tree(%x, %y, %z, %w)
+  call void @emit(%v18)
+  %v19 = call i32 @cancel_add_sub(%x, %y)
+  call void @emit(%v19)
+  %v20 = call i32 @cancel_sub_add_left(%x, %y)
+  call void @emit(%v20)
+  %v21 = call i32 @cancel_add_sub_right(%x, %y)
+  call void @emit(%v21)
+  %v22 = call i32 @cancel_sub_add_right(%x, %y)
+  call void @emit(%v22)
+  %a = iconst i8 120
+  %b = iconst i8 20
+  %small = call i8 @add_i8(%a, %b)
+  %wide = cast %small sext i32
+  call void @emit(%wide)
+  ret 0
+}

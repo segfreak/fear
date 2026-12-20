@@ -353,53 +353,14 @@ pub fn print_module(m: &Module) -> String {
     let mut gids: Vec<_> = m.globals.keys().copied().collect();
     gids.sort();
 
-    for id in gids {
-        let g = &m.globals[&id];
-
-        w!(o, "global {} {}", sym(&g.symbol), g.linkage);
-
-        if g.writable {
-            w!(o, " writable");
-        }
-
-        if g.tls {
-            w!(o, " tls");
-        }
-
-        w!(o, " align {} size {}", g.align, g.size);
-
-        match &g.initializer {
-            None => {}
-            Some(GlobalConstant::Zeroinit) => {
-                w!(o, " = zeroinit");
-            }
-            Some(GlobalConstant::Bytes(bytes)) => {
-                let hex = bytes
-                    .iter()
-                    .map(|b| format!("{b:02x}"))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-
-                w!(o, " = bytes [{hex}]");
-            }
-            Some(GlobalConstant::CString(s)) => {
-                w!(o, " = cstring \"{}\"", escape(s));
-            }
-        }
-
-        o.push('\n');
-    }
-
-    if !m.globals.is_empty() {
-        o.push('\n');
-    }
-
     let mut fids: Vec<_> = m.functions.keys().copied().collect();
     fids.sort();
 
+    let mut declarations = Vec::new();
+    let mut definitions = Vec::new();
+
     for id in fids {
         let f = &m.functions[&id];
-
         let params = f
             .signature
             .params
@@ -411,33 +372,84 @@ pub fn print_module(m: &Module) -> String {
         let is_definition = f.definition().is_some();
         let kw = if is_definition { "define" } else { "declare" };
 
-        w!(
-            o,
-            "{kw} {}({params}) -> {}",
-            sym(&f.name),
-            f.signature.returns,
-        );
+        let mut header = format!("{kw} {}({params}) -> {}", sym(&f.name), f.signature.returns);
 
         let mut attrs = Vec::new();
-
         if f.linkage != Linkage::default() {
             attrs.push(format!("linkage({})", f.linkage));
         }
-
         if f.calling_convention != CallingConvention::default() {
             attrs.push(format!("callconv({})", f.calling_convention));
         }
-
         if !attrs.is_empty() {
-            w!(o, " {}", attrs.join(" "));
+            header.push(' ');
+            header.push_str(&attrs.join(" "));
         }
 
         if let Some(def) = f.definition() {
+            definitions.push((header, def));
+        } else {
+            declarations.push(header);
+        }
+    }
+
+    let mut has_section = false;
+
+    if !declarations.is_empty() {
+        for decl in declarations {
+            o.push_str(&decl);
+            o.push('\n');
+        }
+        has_section = true;
+    }
+
+    if !gids.is_empty() {
+        if has_section {
+            o.push('\n');
+        }
+        for id in gids {
+            let g = &m.globals[&id];
+
+            w!(o, "global {} {}", sym(&g.symbol), g.linkage);
+            if g.writable {
+                w!(o, " writable");
+            }
+            if g.tls {
+                w!(o, " tls");
+            }
+            w!(o, " align {} size {}", g.align, g.size);
+
+            match &g.initializer {
+                None => {}
+                Some(GlobalConstant::Zeroinit) => w!(o, " = zeroinit"),
+                Some(GlobalConstant::Bytes(bytes)) => {
+                    let hex = bytes
+                        .iter()
+                        .map(|b| format!("{b:02x}"))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    w!(o, " = bytes [{hex}]");
+                }
+                Some(GlobalConstant::CString(s)) => w!(o, " = cstring \"{}\"", escape(s)),
+            }
+
+            o.push('\n');
+        }
+        has_section = true;
+    }
+
+    if !definitions.is_empty() {
+        if has_section {
+            o.push('\n');
+        }
+        for (i, (header, def)) in definitions.into_iter().enumerate() {
+            if i > 0 {
+                o.push('\n');
+            }
+            o.push_str(&header);
             o.push_str(" {\n");
             print_def(&mut o, def, &names);
-            o.push_str("}\n\n");
-        } else {
-            o.push_str("\n\n");
+            o.push_str("}\n");
         }
     }
 

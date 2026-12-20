@@ -632,12 +632,18 @@ fn get_int_or_const(
     triple: &Triple,
 ) -> Result<ClValue> {
     if let Some(value) = values.get(&v) {
-        return Ok(*value);
+        return Ok(if def.type_of(v) == Type::Int1 {
+            normalize_i1(*value, fx)
+        } else {
+            *value
+        });
     }
 
     if let Some(c) = def.int_const(v) {
-        let ty = map_type(triple, def.type_of(v))?;
-        return Ok(fx.ins().iconst(ty, c));
+        let value_ty = def.type_of(v);
+        let ty = map_type(triple, value_ty)?;
+        let value = if value_ty == Type::Int1 { c & 1 } else { c };
+        return Ok(fx.ins().iconst(ty, value));
     }
 
     Err(CodegenError::MissingValue(v))
@@ -675,6 +681,10 @@ fn get_operand(
         Type::Float32 | Type::Float64 => get_float_or_const(def, v, values, fx),
         _ => get_int_or_const(def, v, values, fx, triple),
     }
+}
+
+fn normalize_i1(value: ClValue, fx: &mut cranelift::prelude::FunctionBuilder) -> ClValue {
+    fx.ins().band_imm(value, 1)
 }
 
 // fn bool_to_b1(
@@ -804,7 +814,14 @@ fn compile_inst<M: cranelift_module::Module>(
                 result_id.ok_or_else(|| CodegenError::InvalidIr("iconst without result".into()))?;
 
             let ty = map_type(triple, def.type_of(result))?;
-            let value = fx.ins().iconst(ty, *x);
+            let value = fx.ins().iconst(
+                ty,
+                if def.type_of(result) == Type::Int1 {
+                    *x & 1
+                } else {
+                    *x
+                },
+            );
             values.insert(result, value);
         }
 
@@ -950,7 +967,7 @@ fn compile_inst<M: cranelift_module::Module>(
             let result =
                 result_id.ok_or_else(|| CodegenError::InvalidIr("icmp without result".into()))?;
 
-            values.insert(result, b1);
+            values.insert(result, normalize_i1(b1, fx));
         }
 
         InstKind::FCmp(kind) => {
@@ -970,7 +987,7 @@ fn compile_inst<M: cranelift_module::Module>(
             let result =
                 result_id.ok_or_else(|| CodegenError::InvalidIr("fcmp without result".into()))?;
 
-            values.insert(result, b1);
+            values.insert(result, normalize_i1(b1, fx));
         }
 
         InstKind::Alloca(ty) => {
@@ -1221,6 +1238,11 @@ fn compile_inst<M: cranelift_module::Module>(
             );
 
             let result = lower_cast(*kind, src, src_ty, dst_ty, fx, triple)?;
+            let result = if dst_ty == Type::Int1 {
+                normalize_i1(result, fx)
+            } else {
+                result
+            };
 
             values.insert(result_id.unwrap(), result);
         }
@@ -1311,7 +1333,14 @@ fn compile_inst<M: cranelift_module::Module>(
             let result_id =
                 result_id.ok_or_else(|| CodegenError::InvalidIr("select without result".into()))?;
 
-            values.insert(result_id, result);
+            values.insert(
+                result_id,
+                if def.type_of(result_id) == Type::Int1 {
+                    normalize_i1(result, fx)
+                } else {
+                    result
+                },
+            );
         }
     }
 
@@ -1387,6 +1416,11 @@ where
         .ok_or_else(|| CodegenError::InvalidIr("integer instruction without result".into()))?;
 
     let value = f(fx, a, b);
+    let value = if def.type_of(result) == Type::Int1 {
+        normalize_i1(value, fx)
+    } else {
+        value
+    };
     values.insert(result, value);
 
     Ok(())
@@ -1410,6 +1444,11 @@ where
         .ok_or_else(|| CodegenError::InvalidIr("integer instruction without result".into()))?;
 
     let value = f(fx, a);
+    let value = if def.type_of(result) == Type::Int1 {
+        normalize_i1(value, fx)
+    } else {
+        value
+    };
     values.insert(result, value);
 
     Ok(())
