@@ -1,4 +1,6 @@
 DOT  			?= dot
+DOTFLAGS		?= -Grankdir=TB -Granksep=1.2 -Gnodesep=0.3
+DOTIMG			?= png
 
 CC 				?= cc
 CFLAGS 			?= -O2 -fPIC -Wall -Wextra -Werror
@@ -28,14 +30,14 @@ UNOPT_OBJECTS 	:= $(SOURCES:.ftm=.unopt.o)
 UNOPT_TARGETS 	:= $(SOURCES:.ftm=.unopt.x)
 DISASMS 		:= $(SOURCES:.ftm=.dis)
 UNOPT_DISASMS 	:= $(SOURCES:.ftm=.unopt.dis)
-OPT_CFG_GRAPHS 	:= $(BMODULES:.fbm=.opt.cfg.png)
-OPT_DFG_GRAPHS 	:= $(BMODULES:.fbm=.opt.dfg.png)
-CFG_GRAPHS 		:= $(SOURCES:.ftm=.cfg.png)
-DFG_GRAPHS 		:= $(SOURCES:.ftm=.dfg.png)
+OPT_CFG_GRAPHS 	:= $(BMODULES:.fbm=.opt.cfg.$(DOTIMG))
+OPT_DFG_GRAPHS 	:= $(BMODULES:.fbm=.opt.dfg.$(DOTIMG))
+CFG_GRAPHS 		:= $(SOURCES:.ftm=.cfg.$(DOTIMG))
+DFG_GRAPHS 		:= $(SOURCES:.ftm=.dfg.$(DOTIMG))
 GRAPHS 			:= $(CFG_GRAPHS) $(DFG_GRAPHS)
 OPT_GRAPHS 		:= $(OPT_CFG_GRAPHS) $(OPT_DFG_GRAPHS)
 
-.PHONY: all graph optgraph disasm run clean test jit-test test-unopt jit-test-unopt $(TEST_TARGETS) $(JIT_TARGETS) $(UNOPT_TEST_TARGETS) $(UNOPT_JIT_TARGETS)
+.PHONY: all graph optgraph disasm disasm-unopt run clean test jit-test test-unopt jit-test-unopt $(TEST_TARGETS) $(JIT_TARGETS) $(UNOPT_TEST_TARGETS) $(UNOPT_JIT_TARGETS)
 
 all: $(BMODULES) $(GRAPHS) $(OPT_GRAPHS) $(UNOPT_OBJECTS) $(OBJECTS) $(UNOPT_TARGETS) $(TARGETS) $(DISASMS) $(UNOPT_DISASMS)
 graph: $(GRAPHS)
@@ -217,11 +219,11 @@ $(SUPPORT_OBJ): support.c
 %.opt.dfg.dot: %.fbm
 	@$(FEARDUMP) --dump dfg $< -o $@
 
-%.cfg.png: %.cfg.dot
-	@$(DOT) -Tpng $< -o $@
+%.cfg.$(DOTIMG): %.cfg.dot
+	@$(DOT) $(DOTFLAGS) -T$(DOTIMG) $< -o $@
 
-%.dfg.png: %.dfg.dot
-	@$(DOT) -Tpng $< -o $@
+%.dfg.$(DOTIMG): %.dfg.dot
+	@$(DOT) -T$(DOTIMG) $< -o $@
 
 run: $(TARGETS)
 	@set -e; \
@@ -237,4 +239,4 @@ run: $(TARGETS)
 	done
 
 clean:
-	@rm -rf *.o *.png *.dot *.fbm *.x *.dis *.so $(STATE_DIR)
+	@rm -rf *.o *.png *.svg *.dot *.fbm *.x *.dis *.so $(STATE_DIR)
