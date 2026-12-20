@@ -44,7 +44,8 @@ pub fn tcf(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
         if let Some(val) = folded {
             let parent = inst.parent;
             let new_val = func.make_int_const(parent, Type::Int1, val);
-            func.replace_all_uses(result, new_val).expect("cannot replace uses");
+            func.replace_all_uses(result, new_val)
+                .expect("cannot replace uses");
             func.remove_inst(id);
             changed = true;
         }

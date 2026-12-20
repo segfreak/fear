@@ -56,9 +56,7 @@ pub fn thread_jumps(func: &mut FunctionDef) -> bool {
             let Some((_, mut replacement)) = terminator(func, pred) else {
                 continue;
             };
-            let target_count = func
-                .block(target)
-                .map_or(usize::MAX, |b| b.params.len());
+            let target_count = func.block(target).map_or(usize::MAX, |b| b.params.len());
             if args.len() != target_count {
                 continue;
             }

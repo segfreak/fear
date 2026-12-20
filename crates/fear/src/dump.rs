@@ -20,10 +20,7 @@ impl FunctionDef {
     }
 
     fn fmt_inst(&self, module: &Module, inst: &Inst) -> String {
-        let ty = inst
-            .result
-            .map(|v| self.type_of(v))
-            .unwrap_or(Type::Void);
+        let ty = inst.result.map(|v| self.type_of(v)).unwrap_or(Type::Void);
         match &inst.kind {
             InstKind::IConst(x) => {
                 format!("const.{} {} \t# hex: 0x{:X}, bits: 0b{:b}", ty, x, x, x)

@@ -168,7 +168,10 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
 
     w!(o, "  ");
 
-    let res_ty = inst.result_value().map(|r| def.type_of(r)).unwrap_or(Type::Void);
+    let res_ty = inst
+        .result_value()
+        .map(|r| def.type_of(r))
+        .unwrap_or(Type::Void);
 
     if let Some(r) = inst.result_value()
         && r != ValueId::MAX

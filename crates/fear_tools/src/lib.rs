@@ -26,11 +26,7 @@ pub fn read_module(path: &Path) -> io::Result<Module> {
     }
 }
 
-pub fn optimize_module(
-    module: &mut Module,
-    triple: &Triple,
-    level: OptLevel,
-) {
+pub fn optimize_module(module: &mut Module, triple: &Triple, level: OptLevel) {
     module.verify().expect("pre-opt verify failed");
     module.optimize(level, triple);
     module.verify().expect("post-opt verify failed");

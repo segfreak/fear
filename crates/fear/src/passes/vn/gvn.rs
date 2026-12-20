@@ -236,7 +236,8 @@ fn apply_replacements(func: &mut FunctionDef, repl: &HashMap<ValueId, ValueId>) 
             func.type_of(canonical),
             func.value_def_in(canonical).unwrap(),
         );
-        func.replace_all_uses(result, canonical).expect("cannot replace uses");
+        func.replace_all_uses(result, canonical)
+            .expect("cannot replace uses");
         if let Some(inst_id) = func.value_def(result) {
             func.remove_inst(inst_id);
         }
@@ -246,11 +247,7 @@ fn apply_replacements(func: &mut FunctionDef, repl: &HashMap<ValueId, ValueId>) 
 }
 
 pub fn gvn(module: &mut Module, f: FuncId, _triple: &Triple) -> bool {
-    let func = module
-        .function_mut(f)
-        .unwrap()
-        .definition_mut()
-        .unwrap();
+    let func = module.function_mut(f).unwrap().definition_mut().unwrap();
 
     let dom = Dominance::build(func);
     let dom_children = build_dom_children(&dom);

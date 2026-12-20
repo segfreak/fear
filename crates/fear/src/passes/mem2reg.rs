@@ -187,7 +187,8 @@ fn rename_block(
                     None => continue,
                 };
 
-                func.replace_all_uses(result, current).expect("cannot replace uses");
+                func.replace_all_uses(result, current)
+                    .expect("cannot replace uses");
                 to_remove.push(inst_id);
             }
 
@@ -263,10 +264,7 @@ fn materialize_undef(func: &mut FunctionDef, ty: Type) -> ValueId {
 fn store_blocks(func: &FunctionDef, alloca_val: ValueId) -> HashSet<BlockId> {
     let mut out = HashSet::new();
 
-    let uses = func
-        .value(alloca_val)
-        .map(|v| v.uses())
-        .unwrap_or_default();
+    let uses = func.value(alloca_val).map(|v| v.uses()).unwrap_or_default();
 
     for u in uses {
         let inst = match func.inst(u.inst()) {

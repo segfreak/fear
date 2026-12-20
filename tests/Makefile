@@ -11,6 +11,7 @@ FEARC_FLAGS 	?= --pic --opt none --backend-opt full --host-cpu -b $(BACKEND)
 FEAROPT 		?= cargo run --quiet --bin fear-opt --
 FEAROPT_FLAGS 	?= --opt default
 FEARDUMP 		?= cargo run --quiet --bin fear-dump --
+FEARDIS 		?= cargo run --quiet --bin fear-dis --
 FEARJIT 		?= cargo run --quiet --bin fear-jit --
 FEARJIT_FLAGS 	?= -l ./$(SUPPORT_LIB) --opt none -b $(BACKEND) --
 
@@ -29,9 +30,9 @@ DFG_GRAPHS 		:= $(SOURCES:.ftm=.dfg.png)
 GRAPHS 			:= $(CFG_GRAPHS) $(DFG_GRAPHS)
 OPT_GRAPHS 		:= $(OPT_CFG_GRAPHS) $(OPT_DFG_GRAPHS)
 
-.PHONY: test all graph optgraph disasm run test clean
+.PHONY: test pass-test all graph optgraph disasm run test clean
 
-test: $(TARGETS)
+test: $(TARGETS) pass-test
 	@set -e; \
 	tmp=$$(mktemp); \
 	trap 'rm -f "$$tmp"' EXIT; \
@@ -55,6 +56,28 @@ test: $(TARGETS)
 			exit 1; \
 		fi; \
 	done
+
+pass-test: simplify.fbm strength_reduction.fbm
+	@set -e; \
+	tmp=$$(mktemp); \
+	trap 'rm -f "$$tmp"' EXIT; \
+	$(FEARDIS) simplify.fbm --stdout > "$$tmp"; \
+	if grep -Eq 'mul i32|xor i32|add i32 %[0-9]+, 0' "$$tmp"; then \
+		printf '  %-8s %-24s .. FAILED: simplify identities remain\n' 'PASS-TEST' 'simplify.fbm'; \
+		exit 1; \
+	fi; \
+	grep -Fq 'add i32' "$$tmp"; \
+	grep -Fq 'cmp eq' "$$tmp"; \
+	$(FEARDIS) strength_reduction.fbm --stdout > "$$tmp"; \
+	if grep -Fq 'mul i32' "$$tmp"; then \
+		printf '  %-8s %-24s .. FAILED: constant multiply remains\n' 'PASS-TEST' 'strength_reduction.fbm'; \
+		exit 1; \
+	fi; \
+	grep -Fq 'lshr i32' "$$tmp"; \
+	grep -Fq 'and i32' "$$tmp"; \
+	grep -Fq 'sdiv i32' "$$tmp"; \
+	grep -Fq 'srem i32' "$$tmp"; \
+	printf '  %-8s %-24s .. OK\n' 'PASS-TEST' 'simplify + strength reduction'
 
 jit-test: $(BMODULES) $(SUPPORT_LIB)
 	@set -e; \

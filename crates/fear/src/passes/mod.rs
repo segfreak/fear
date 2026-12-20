@@ -54,11 +54,7 @@ impl PassManager {
 
         macro_rules! fnhash {
             () => {
-                m.function_mut(f)
-                    .unwrap()
-                    .definition()
-                    .unwrap()
-                    .as_hash()
+                m.function_mut(f).unwrap().definition().unwrap().as_hash()
             };
         }
 

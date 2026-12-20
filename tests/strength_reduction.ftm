@@ -1,0 +1,63 @@
+module "strength_reduction_pass"
+
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
+define @multiply_by_ten(i32) -> i32 {
+bb0(%0: i32):
+  %1 = mul i32 %0, 10
+  ret %1
+}
+
+define @unsigned_divide_by_eight(i32) -> i32 {
+bb0(%0: i32):
+  %1 = udiv i32 %0, 8
+  ret %1
+}
+
+define @unsigned_remainder_by_eight(i32) -> i32 {
+bb0(%0: i32):
+  %1 = urem i32 %0, 8
+  ret %1
+}
+
+define @signed_divide_by_eight(i32) -> i32 {
+bb0(%0: i32):
+  %1 = sdiv i32 %0, 8
+  ret %1
+}
+
+define @signed_remainder_by_eight(i32) -> i32 {
+bb0(%0: i32):
+  %1 = srem i32 %0, 8
+  ret %1
+}
+
+define @main() -> i32 {
+bb0:
+  %0 = iconst i32 2147483647
+  %1 = call i32 @multiply_by_ten(%0)
+  call void @putd(%1)
+  %2 = iconst i32 '\n'
+  call void @putchar(%2)
+
+  %3 = iconst i32 -1
+  %4 = call i32 @unsigned_divide_by_eight(%3)
+  call void @putd(%4)
+  call void @putchar(%2)
+
+  %5 = call i32 @unsigned_remainder_by_eight(%3)
+  call void @putd(%5)
+  call void @putchar(%2)
+
+  %6 = iconst i32 -7
+  %7 = call i32 @signed_divide_by_eight(%6)
+  call void @putd(%7)
+  call void @putchar(%2)
+
+  %8 = call i32 @signed_remainder_by_eight(%6)
+  call void @putd(%8)
+
+  %9 = iconst i32 0
+  ret %9
+}

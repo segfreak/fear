@@ -73,11 +73,7 @@ pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
         return false;
     }
 
-    let def = module
-        .function_mut(fid)
-        .unwrap()
-        .definition_mut()
-        .unwrap();
+    let def = module.function_mut(fid).unwrap().definition_mut().unwrap();
 
     let loop_header = def.create_block();
     let loop_header_params: Vec<ValueId> = entry_params
@@ -89,7 +85,8 @@ pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
         .collect();
 
     for (&old_param, &new_param) in entry_params.iter().zip(loop_header_params.iter()) {
-        def.replace_all_uses(old_param, new_param).expect("cannot replace uses");
+        def.replace_all_uses(old_param, new_param)
+            .expect("cannot replace uses");
     }
 
     let entry_insts: Vec<InstId> = def.entry_block().insts.clone();

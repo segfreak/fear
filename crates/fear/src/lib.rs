@@ -1,9 +1,9 @@
 pub mod analysis;
+pub mod api;
 pub mod builder;
 pub mod dump;
 pub mod passes;
 pub mod verify;
-pub mod api;
 
 pub mod prelude {
     pub use super::*;
@@ -75,8 +75,18 @@ pub struct Inst {
 }
 
 impl Inst {
-    pub fn new(kind: InstKind, operands: &[ValueId], parent: BlockId, result: Option<ValueId>) ->Self{
-        Self { kind, operands: operands.into(), parent, result }
+    pub fn new(
+        kind: InstKind,
+        operands: &[ValueId],
+        parent: BlockId,
+        result: Option<ValueId>,
+    ) -> Self {
+        Self {
+            kind,
+            operands: operands.into(),
+            parent,
+            result,
+        }
     }
 
     pub fn kind(&self) -> &InstKind {

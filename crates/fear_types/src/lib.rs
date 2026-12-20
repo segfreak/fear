@@ -66,7 +66,10 @@ impl TryFrom<&str> for Type {
 
 impl Type {
     pub fn is_integer(&self) -> bool {
-        matches!(self, Type::Int1 | Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64)
+        matches!(
+            self,
+            Type::Int1 | Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64
+        )
     }
 
     pub fn is_float(&self) -> bool {

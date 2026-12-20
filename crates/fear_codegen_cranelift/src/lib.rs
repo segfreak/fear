@@ -613,7 +613,6 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
             .define_function(cl_fid, &mut ctx)
             .map_err(|e| CodegenError::Cranelift(e.to_string()))?;
 
-
         self.defined_functions.push(fid);
 
         Ok(())

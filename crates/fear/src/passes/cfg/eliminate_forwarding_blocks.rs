@@ -45,11 +45,7 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
 
         let target_params = target_block.params.clone();
 
-        if !edge_arguments_match_types(
-            func,
-            &term.operands,
-            &target_params,
-        ) {
+        if !edge_arguments_match_types(func, &term.operands, &target_params) {
             continue;
         }
 
@@ -96,26 +92,20 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
                 then_block,
                 else_block,
             } => {
-                let (Some(then_bb), Some(else_bb)) = (
-                    func.block(*then_block),
-                    func.block(*else_block),
-                ) else {
+                let (Some(then_bb), Some(else_bb)) =
+                    (func.block(*then_block), func.block(*else_block))
+                else {
                     continue;
                 };
 
-                (
-                    then_bb.params.len(),
-                    else_bb.params.len(),
-                )
+                (then_bb.params.len(), else_bb.params.len())
             }
 
             _ => continue,
         };
 
         match &replacement.kind {
-            InstKind::Jump(_)
-                if !matches!(&edge.kind, EdgeKind::Jump) =>
-            {
+            InstKind::Jump(_) if !matches!(&edge.kind, EdgeKind::Jump) => {
                 continue;
             }
 
@@ -125,9 +115,7 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
                 continue;
             }
 
-            InstKind::JumpIf { .. }
-                if !matches!(&edge.kind, EdgeKind::Then | EdgeKind::Else) =>
-            {
+            InstKind::JumpIf { .. } if !matches!(&edge.kind, EdgeKind::Then | EdgeKind::Else) => {
                 continue;
             }
 
@@ -136,42 +124,30 @@ pub fn eliminate_forwarding_blocks(func: &mut FunctionDef) -> bool {
 
         // Redirect the selected edge and replace only its arguments.
         let redirected = match (&mut replacement.kind, &edge.kind) {
-            (InstKind::Jump(to), EdgeKind::Jump)
-                if *to == block_id =>
-            {
+            (InstKind::Jump(to), EdgeKind::Jump) if *to == block_id => {
                 *to = target;
                 replacement.operands = term.operands.clone();
                 true
             }
 
-            (InstKind::JumpIf { then_block, .. }, EdgeKind::Then)
-                if *then_block == block_id =>
-            {
+            (InstKind::JumpIf { then_block, .. }, EdgeKind::Then) if *then_block == block_id => {
                 *then_block = target;
 
                 replacement
                     .operands
-                    .splice(
-                        1..1 + then_count,
-                        term.operands.clone(),
-                    );
+                    .splice(1..1 + then_count, term.operands.clone());
 
                 true
             }
 
-            (InstKind::JumpIf { else_block, .. }, EdgeKind::Else)
-                if *else_block == block_id =>
-            {
+            (InstKind::JumpIf { else_block, .. }, EdgeKind::Else) if *else_block == block_id => {
                 *else_block = target;
 
                 let start = 1 + then_count;
 
                 replacement
                     .operands
-                    .splice(
-                        start..start + else_count,
-                        term.operands.clone(),
-                    );
+                    .splice(start..start + else_count, term.operands.clone());
 
                 true
             }
@@ -216,51 +192,35 @@ fn edge_arguments_match_types(
         && arguments
             .iter()
             .zip(parameters)
-            .all(|(&argument, &parameter)| {
-                match (
-                    func.value(argument),
-                    func.value(parameter),
-                ) {
-                    (Some(argument), Some(parameter)) => {
-                        argument.ty() == parameter.ty()
-                    }
+            .all(
+                |(&argument, &parameter)| match (func.value(argument), func.value(parameter)) {
+                    (Some(argument), Some(parameter)) => argument.ty() == parameter.ty(),
                     _ => false,
-                }
-            })
+                },
+            )
 }
 
 /// Validates the complete operand layout of a terminator.
-fn terminator_operands_are_valid(
-    func: &FunctionDef,
-    term: &Inst,
-) -> bool {
+fn terminator_operands_are_valid(func: &FunctionDef, term: &Inst) -> bool {
     match &term.kind {
         InstKind::Jump(target) => {
             let Some(target) = func.block(*target) else {
                 return false;
             };
 
-            edge_arguments_match_types(
-                func,
-                &term.operands,
-                &target.params,
-            )
+            edge_arguments_match_types(func, &term.operands, &target.params)
         }
 
         InstKind::JumpIf {
             then_block,
             else_block,
         } => {
-            let (Some(then_bb), Some(else_bb)) = (
-                func.block(*then_block),
-                func.block(*else_block),
-            ) else {
+            let (Some(then_bb), Some(else_bb)) = (func.block(*then_block), func.block(*else_block))
+            else {
                 return false;
             };
 
-            let Some((&condition, branch_args)) =
-                term.operands.split_first()
-            else {
+            let Some((&condition, branch_args)) = term.operands.split_first() else {
                 return false;
             };
 
@@ -275,16 +235,8 @@ fn terminator_operands_are_valid(
             let else_args = &branch_args[then_count..];
 
             func.value(condition).is_some()
-                && edge_arguments_match_types(
-                    func,
-                    then_args,
-                    &then_bb.params,
-                )
-                && edge_arguments_match_types(
-                    func,
-                    else_args,
-                    &else_bb.params,
-                )
+                && edge_arguments_match_types(func, then_args, &then_bb.params)
+                && edge_arguments_match_types(func, else_args, &else_bb.params)
         }
 
         InstKind::Ret => true,

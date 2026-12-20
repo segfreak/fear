@@ -154,7 +154,7 @@ impl Module {
 
                 InstKind::FuncAddr(func) => {
                     if let None = self.function(func) {
-                        return Err(VerifyError::UndeclaredFunction(func))
+                        return Err(VerifyError::UndeclaredFunction(func));
                     }
                 }
 

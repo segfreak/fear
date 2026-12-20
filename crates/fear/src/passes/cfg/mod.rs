@@ -71,10 +71,7 @@ pub(super) fn set_terminator(
 }
 
 pub(super) fn value_available_at(func: &FunctionDef, value: ValueId, block: BlockId) -> bool {
-    if func
-        .block(block)
-        .is_some_and(|b| b.params.contains(&value))
-    {
+    if func.block(block).is_some_and(|b| b.params.contains(&value)) {
         return true;
     }
     if func

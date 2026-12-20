@@ -1,7 +1,6 @@
-
 use std::collections::{HashMap, HashSet};
 use std::ffi::{CString, c_void};
-use std::sync::{RwLock};
+use std::sync::RwLock;
 
 use libloading::Library;
 
@@ -29,23 +28,13 @@ impl SymbolResolver {
         Ok(())
     }
 
-    pub fn load_library(
-        &self,
-        library: Library,
-        names: &[&str],
-    ) -> Result<(), JitError> {
-        let exports = names
-            .iter()
-            .map(|name| (*name).to_owned())
-            .collect();
+    pub fn load_library(&self, library: Library, names: &[&str]) -> Result<(), JitError> {
+        let exports = names.iter().map(|name| (*name).to_owned()).collect();
 
         self.libraries
             .write()
             .map_err(|_| "library table poisoned")?
-            .push(LoadedLibrary {
-                library,
-                exports,
-            });
+            .push(LoadedLibrary { library, exports });
 
         Ok(())
     }
@@ -76,9 +65,9 @@ impl SymbolResolver {
             }
 
             let symbol = unsafe {
-                loaded.library.get::<*mut c_void>(
-                    name_c.as_bytes_with_nul(),
-                )
+                loaded
+                    .library
+                    .get::<*mut c_void>(name_c.as_bytes_with_nul())
             };
 
             let Ok(symbol) = symbol else {
@@ -105,4 +94,3 @@ impl SymbolResolver {
         None
     }
 }
-

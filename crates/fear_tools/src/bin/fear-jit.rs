@@ -90,11 +90,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let triple = Triple::host();
 
     let mut module = read_module(&cli.input)?;
-    optimize_module(
-        &mut module,
-        &triple,
-        cli.opt_level,
-    );
+    optimize_module(&mut module, &triple, cli.opt_level);
 
     let config = JitConfig::new(
         cli.backend
@@ -105,7 +101,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut session = JitSession::new(config).unwrap();
 
     for lib in cli.libs.iter() {
-        session.load_entire_library(lib).expect("failed to load library");
+        session
+            .load_entire_library(lib)
+            .expect("failed to load library");
     }
 
     session.module(&module).expect("jit error");

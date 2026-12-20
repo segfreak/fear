@@ -50,11 +50,7 @@ pub fn constfold(m: &mut Module, f: FuncId, triple: &Triple) -> bool {
             None => continue,
         };
 
-        let c: Vec<Option<i64>> = inst
-            .operands
-            .iter()
-            .map(|&v| func.int_const(v))
-            .collect();
+        let c: Vec<Option<i64>> = inst.operands.iter().map(|&v| func.int_const(v)).collect();
 
         let folded = match inst.kind {
             InstKind::Add => match (c[0], c[1]) {

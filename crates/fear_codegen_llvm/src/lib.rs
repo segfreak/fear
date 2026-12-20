@@ -309,13 +309,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
             }
         }
 
-        for (i, &param_val) in def
-            .block(entry)
-            .unwrap()
-            .params()
-            .iter()
-            .enumerate()
-        {
+        for (i, &param_val) in def.block(entry).unwrap().params().iter().enumerate() {
             let arg = llvm_fn
                 .get_nth_param(i as u32)
                 .unwrap_or_else(|| panic!("function '{}' missing param #{}", func.name, i));
@@ -488,8 +482,10 @@ impl<'ctx> LlvmCodegen<'ctx> {
                     .copied()
                     .unwrap_or_else(|| panic!("unknown global: {:?}", gid));
 
-                self.values
-                    .insert(inst.result_value().unwrap(), global.as_pointer_value().into());
+                self.values.insert(
+                    inst.result_value().unwrap(),
+                    global.as_pointer_value().into(),
+                );
             }
 
             InstKind::FuncAddr(func) => {
@@ -779,10 +775,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
             }
             CastKind::Bitcast => {
                 let dst = self.map_type(dst_ty);
-                self.builder
-                    .build_bit_cast(src, dst, "")
-                    .unwrap()
-                    .into()
+                self.builder.build_bit_cast(src, dst, "").unwrap().into()
             }
             CastKind::SIToFP => {
                 let int_val = src.into_int_value();
