@@ -69,7 +69,7 @@ pub fn cse(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
                     func.type_of(existing),
                     func.value_def_in(existing).unwrap(),
                 );
-                func.replace_uses(result, existing);
+                func.replace_all_uses(result, existing).expect("cannot replace uses");
                 func.remove_inst(id);
                 changed = true;
             }

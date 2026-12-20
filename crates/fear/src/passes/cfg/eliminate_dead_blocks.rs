@@ -31,6 +31,11 @@ pub fn eliminate_dead_blocks(func: &mut FunctionDef) -> bool {
         .filter_map(|block| func.block(*block))
         .flat_map(|block| block.insts.iter().copied())
         .collect();
+
+    for &inst in &dead_insts {
+        func.remove_inst_uses(inst);
+    }
+
     for inst in dead_insts {
         func.remove_inst(inst);
     }

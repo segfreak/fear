@@ -797,9 +797,9 @@ fn compile_inst<M: cranelift_module::Module>(
     //     inst.operands
     // );
 
-    let result_id = inst.result;
+    let result_id = inst.result_value();
 
-    match &inst.kind {
+    match inst.kind() {
         InstKind::IConst(x) => {
             let result =
                 result_id.ok_or_else(|| CodegenError::InvalidIr("iconst without result".into()))?;
@@ -897,8 +897,8 @@ fn compile_inst<M: cranelift_module::Module>(
         InstKind::FMul => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fmul(a, b))?,
         InstKind::FDiv => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fdiv(a, b))?,
         InstKind::FRem => {
-            let lhs_id = inst.operands[0];
-            let rhs_id = inst.operands[1];
+            let lhs_id = inst.operands()[0];
+            let rhs_id = inst.operands()[1];
 
             let lhs = get_float_or_const(def, lhs_id, values, fx)?;
             let rhs = get_float_or_const(def, rhs_id, values, fx)?;
@@ -944,8 +944,8 @@ fn compile_inst<M: cranelift_module::Module>(
         })?,
 
         InstKind::Cmp(kind) => {
-            let lhs = get_operand(def, inst.operands[0], values, fx, triple)?;
-            let rhs = get_operand(def, inst.operands[1], values, fx, triple)?;
+            let lhs = get_operand(def, inst.operands()[0], values, fx, triple)?;
+            let rhs = get_operand(def, inst.operands()[1], values, fx, triple)?;
 
             let b1 = fx.ins().icmp(map_int_cond(*kind), lhs, rhs);
             let result =
@@ -955,8 +955,8 @@ fn compile_inst<M: cranelift_module::Module>(
         }
 
         InstKind::FCmp(kind) => {
-            let lhs = get_float_or_const(def, inst.operands[0], values, fx)?;
-            let rhs = get_float_or_const(def, inst.operands[1], values, fx)?;
+            let lhs = get_float_or_const(def, inst.operands()[0], values, fx)?;
+            let rhs = get_float_or_const(def, inst.operands()[1], values, fx)?;
 
             let b1 = if *kind == FloatCmp::UNe {
                 let unordered = fx.ins().fcmp(FloatCC::Unordered, lhs, rhs);
@@ -1028,7 +1028,7 @@ fn compile_inst<M: cranelift_module::Module>(
                 );
             }
 
-            let ptr = get_operand(def, inst.operands[0], values, fx, triple)?;
+            let ptr = get_operand(def, inst.operands()[0], values, fx, triple)?;
 
             let result =
                 result_id.ok_or_else(|| CodegenError::InvalidIr("load without result".into()))?;
@@ -1050,17 +1050,17 @@ fn compile_inst<M: cranelift_module::Module>(
                 );
             }
 
-            let ptr = get_operand(def, inst.operands[0], values, fx, triple)?;
+            let ptr = get_operand(def, inst.operands()[0], values, fx, triple)?;
 
-            let value = get_operand(def, inst.operands[1], values, fx, triple)?;
+            let value = get_operand(def, inst.operands()[1], values, fx, triple)?;
 
             fx.ins().store(MemFlags::new(), value, ptr, 0);
         }
 
         InstKind::PtrOffset => {
-            let base = get_operand(def, inst.operands[0], values, fx, triple)?;
+            let base = get_operand(def, inst.operands()[0], values, fx, triple)?;
 
-            let raw_offset = get_operand(def, inst.operands[1], values, fx, triple)?;
+            let raw_offset = get_operand(def, inst.operands()[1], values, fx, triple)?;
 
             let ptr_ty = pointer_type(triple)?;
             let offset_ty = fx.func.dfg.value_type(raw_offset);
@@ -1093,9 +1093,9 @@ fn compile_inst<M: cranelift_module::Module>(
         }
 
         InstKind::ElementPtr(ty) => {
-            let base = get_operand(def, inst.operands[0], values, fx, triple)?;
+            let base = get_operand(def, inst.operands()[0], values, fx, triple)?;
 
-            let raw_offset = get_operand(def, inst.operands[1], values, fx, triple)?;
+            let raw_offset = get_operand(def, inst.operands()[1], values, fx, triple)?;
 
             let ptr_ty = pointer_type(triple)?;
             let offset_ty = fx.func.dfg.value_type(raw_offset);
@@ -1149,7 +1149,7 @@ fn compile_inst<M: cranelift_module::Module>(
             };
 
             let args = inst
-                .operands
+                .operands()
                 .iter()
                 .map(|&v| get_operand(def, v, values, fx, triple))
                 .collect::<Result<Vec<_>>>()?;
@@ -1177,7 +1177,7 @@ fn compile_inst<M: cranelift_module::Module>(
 
         InstKind::CallIndirect(sig, cc) => {
             let (&callee_op, arg_ops) = inst
-                .operands
+                .operands()
                 .split_first()
                 .ok_or_else(|| CodegenError::InvalidIr("call_indirect has no callee".into()))?;
 
@@ -1213,7 +1213,7 @@ fn compile_inst<M: cranelift_module::Module>(
         }
 
         InstKind::Cast(kind) => {
-            let src_id = inst.operands[0];
+            let src_id = inst.operands()[0];
             let src = get_operand(def, src_id, values, fx, triple)?;
 
             let src_ty = def.type_of(src_id);
@@ -1232,7 +1232,7 @@ fn compile_inst<M: cranelift_module::Module>(
             })?;
 
             let args = inst
-                .operands
+                .operands()
                 .iter()
                 .map(|&op| get_operand(def, op, values, fx, triple).map(BlockArg::Value))
                 .collect::<Result<Vec<_>>>()?;
@@ -1244,7 +1244,7 @@ fn compile_inst<M: cranelift_module::Module>(
             then_block,
             else_block,
         } => {
-            let cond = get_operand(def, inst.operands[0], values, fx, triple)?;
+            let cond = get_operand(def, inst.operands()[0], values, fx, triple)?;
 
             let (_, then_params, else_params) = def
                 .jumpif_params(inst)
@@ -1273,10 +1273,10 @@ fn compile_inst<M: cranelift_module::Module>(
         }
 
         InstKind::Ret => {
-            if inst.operands.is_empty() {
+            if inst.operands().is_empty() {
                 fx.ins().return_(&[]);
             } else {
-                let value = get_operand(def, inst.operands[0], values, fx, triple)?;
+                let value = get_operand(def, inst.operands()[0], values, fx, triple)?;
 
                 fx.ins().return_(&[value]);
             }
@@ -1301,11 +1301,11 @@ fn compile_inst<M: cranelift_module::Module>(
         }
 
         InstKind::Select => {
-            let cond = get_operand(def, inst.operands[0], values, fx, triple)?;
+            let cond = get_operand(def, inst.operands()[0], values, fx, triple)?;
 
-            let true_value = get_operand(def, inst.operands[1], values, fx, triple)?;
+            let true_value = get_operand(def, inst.operands()[1], values, fx, triple)?;
 
-            let false_value = get_operand(def, inst.operands[2], values, fx, triple)?;
+            let false_value = get_operand(def, inst.operands()[2], values, fx, triple)?;
 
             let result = fx.ins().select(cond, true_value, false_value);
 
@@ -1379,12 +1379,12 @@ fn bin_int<F>(
 where
     F: Fn(&mut cranelift::prelude::FunctionBuilder, ClValue, ClValue) -> ClValue,
 {
-    let a = get_operand(def, inst.operands[0], values, fx, triple)?;
+    let a = get_operand(def, inst.operands()[0], values, fx, triple)?;
 
-    let b = get_operand(def, inst.operands[1], values, fx, triple)?;
+    let b = get_operand(def, inst.operands()[1], values, fx, triple)?;
 
     let result = inst
-        .result
+        .result_value()
         .ok_or_else(|| CodegenError::InvalidIr("integer instruction without result".into()))?;
 
     let value = f(fx, a, b);
@@ -1404,10 +1404,10 @@ fn un_int<F>(
 where
     F: Fn(&mut cranelift::prelude::FunctionBuilder, ClValue) -> ClValue,
 {
-    let a = get_operand(def, inst.operands[0], values, fx, triple)?;
+    let a = get_operand(def, inst.operands()[0], values, fx, triple)?;
 
     let result = inst
-        .result
+        .result_value()
         .ok_or_else(|| CodegenError::InvalidIr("integer instruction without result".into()))?;
 
     let value = f(fx, a);
@@ -1426,12 +1426,12 @@ fn bin_float<F>(
 where
     F: Fn(&mut cranelift::prelude::FunctionBuilder, ClValue, ClValue) -> ClValue,
 {
-    let a = get_float_or_const(def, inst.operands[0], values, fx)?;
+    let a = get_float_or_const(def, inst.operands()[0], values, fx)?;
 
-    let b = get_float_or_const(def, inst.operands[1], values, fx)?;
+    let b = get_float_or_const(def, inst.operands()[1], values, fx)?;
 
     let result = inst
-        .result
+        .result_value()
         .ok_or_else(|| CodegenError::InvalidIr("float instruction without result".into()))?;
 
     let value = f(fx, a, b);
@@ -1450,10 +1450,10 @@ fn un_float<F>(
 where
     F: Fn(&mut cranelift::prelude::FunctionBuilder, ClValue) -> ClValue,
 {
-    let a = get_float_or_const(def, inst.operands[0], values, fx)?;
+    let a = get_float_or_const(def, inst.operands()[0], values, fx)?;
 
     let result = inst
-        .result
+        .result_value()
         .ok_or_else(|| CodegenError::InvalidIr("float instruction without result".into()))?;
 
     let value = f(fx, a);

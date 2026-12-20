@@ -187,7 +187,7 @@ fn rename_block(
                     None => continue,
                 };
 
-                func.replace_uses(result, current);
+                func.replace_all_uses(result, current).expect("cannot replace uses");
                 to_remove.push(inst_id);
             }
 

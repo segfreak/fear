@@ -89,7 +89,7 @@ pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
         .collect();
 
     for (&old_param, &new_param) in entry_params.iter().zip(loop_header_params.iter()) {
-        def.replace_uses(old_param, new_param);
+        def.replace_all_uses(old_param, new_param).expect("cannot replace uses");
     }
 
     let entry_insts: Vec<InstId> = def.entry_block().insts.clone();

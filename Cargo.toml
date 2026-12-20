@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/exprtree_codegen_fear", "crates/fear", "crates/fear_compiler_api", "crates/fear_codegen_cranelift", "crates/fear_codegen_exprtree", "crates/fear_codegen_llvm", "crates/fear_exprtree", "crates/fear_link", "crates/fear_types", "crates/fear_binary", "crates/fear_tools", "crates/fear_text"]
+members = ["crates/fear", "crates/fear_compiler_api", "crates/fear_codegen_cranelift", "crates/fear_codegen_llvm", "crates/fear_link", "crates/fear_types", "crates/fear_binary", "crates/fear_tools", "crates/fear_text"]
 
 [workspace.package]
 version = "0.0.3"
@@ -13,9 +13,6 @@ fear_text = { path = "crates/fear_text" }
 fear_binary = { path = "crates/fear_binary" }
 fear_link = { path = "crates/fear_link" }
 fear_types = { path = "crates/fear_types" }
-fear_exprtree = { path = "crates/fear_exprtree" }
-fear_codegen_exprtree = { path = "crates/fear_codegen_exprtree" }
-exprtree_codegen_fear = { path = "crates/exprtree_codegen_fear" }
 fear_codegen_cranelift = { path = "crates/fear_codegen_cranelift" }
 fear_codegen_llvm = { path = "crates/fear_codegen_llvm" }
 fear_compiler_api = { path = "crates/fear_compiler_api" }

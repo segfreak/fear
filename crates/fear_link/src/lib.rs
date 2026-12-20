@@ -278,7 +278,7 @@ fn remap_function_def(
     global_remap: &HashMap<GlobalId, GlobalId>,
 ) -> FunctionDef {
     for inst in def.insts_mut().values_mut() {
-        match &mut inst.kind {
+        match inst.kind_mut() {
             InstKind::Call(fid) | InstKind::FuncAddr(fid) => {
                 if let Some(&new_id) = function_remap.get(fid) {
                     log::trace!("remapping function f{} => f{}", fid, new_id);

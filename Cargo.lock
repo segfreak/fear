@@ -454,16 +454,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
-name = "exprtree_codegen_fear"
-version = "0.0.3"
-dependencies = [
- "fear",
- "fear_exprtree",
- "fear_types",
- "log",
-]
-
-[[package]]
 name = "fear"
 version = "0.0.3"
 dependencies = [
@@ -502,14 +492,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fear_codegen_exprtree"
-version = "0.0.3"
-dependencies = [
- "fear",
- "fear_exprtree",
-]
-
-[[package]]
 name = "fear_codegen_llvm"
 version = "0.0.3"
 dependencies = [
@@ -539,16 +521,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fear_exprtree"
-version = "0.0.3"
-dependencies = [
- "fear",
- "fear_types",
- "log",
- "target-lexicon",
-]
-
-[[package]]
 name = "fear_link"
 version = "0.0.3"
 dependencies = [
@@ -569,12 +541,9 @@ name = "fear_tools"
 version = "0.0.3"
 dependencies = [
  "clap",
- "exprtree_codegen_fear",
  "fear",
  "fear_binary",
- "fear_codegen_exprtree",
  "fear_compiler_api",
- "fear_exprtree",
  "fear_link",
  "fear_text",
  "log",

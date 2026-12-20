@@ -51,25 +51,6 @@ struct Cli {
     #[arg(long = "backend-opt", value_enum, value_name = "LEVEL", default_value_t = OptLevel::None)]
     backend_opt_level: OptLevel,
 
-    /// Enable high-level Expression Tree optimizations.
-    ///
-    /// Lifts function bodies into Expression Trees, runs cost-guided rewrite
-    /// passes, and lowers them back to FEAR IR followed by cleanup passes.
-    #[arg(long = "enable-exprtree")]
-    exprtree: bool,
-
-    /// Maximum number of Expression Tree optimization passes.
-    ///
-    /// Caps the pass pipeline iterations per function when `--enable-exprtree`
-    /// is active.
-    #[arg(
-        long = "exprtree-max-passes",
-        value_name = "COUNT",
-        default_value_t = 64,
-        requires = "exprtree"
-    )]
-    exprtree_max_passes: i32,
-
     /// Entry-point function name.
     ///
     /// Specifies the exported symbol to invoke as the program entry point.
@@ -113,8 +94,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &mut module,
         &triple,
         cli.opt_level,
-        cli.exprtree,
-        cli.exprtree_max_passes,
     );
 
     let config = JitConfig::new(

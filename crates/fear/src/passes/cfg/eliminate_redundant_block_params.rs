@@ -129,7 +129,7 @@ pub fn eliminate_redundant_block_params(func: &mut FunctionDef) -> bool {
             if let Some(block) = func.block_mut(block_id) {
                 block.params.remove(param_index);
             }
-            func.replace_uses(param, replacement);
+            func.replace_all_uses(param, replacement).expect("cannot replace uses");
 
             for (term_id, positions) in edits {
                 let Some(mut new) = func.inst(term_id).cloned() else {

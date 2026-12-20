@@ -161,7 +161,7 @@ pub fn try_simplify(func: &mut FunctionDef, id: InstId) -> bool {
 
 fn replace(func: &mut FunctionDef, inst: &Inst, id: InstId, val: ValueId) -> bool {
     let res = inst.result.unwrap();
-    func.replace_uses(res, val);
+    func.replace_all_uses(res, val).expect("cannot replace uses");
     func.remove_inst(id);
     true
 }

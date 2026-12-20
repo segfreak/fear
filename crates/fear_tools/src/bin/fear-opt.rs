@@ -37,25 +37,6 @@ struct Cli {
     #[arg(long = "opt", value_enum, value_name = "LEVEL")]
     opt_level: Option<OptLevel>,
 
-    /// Enable high-level Expression Tree optimizations.
-    ///
-    /// Lifts function bodies into Expression Trees, runs cost-guided rewrite
-    /// passes, and lowers them back to FEAR IR followed by cleanup passes.
-    #[arg(long = "enable-exprtree")]
-    exprtree: bool,
-
-    /// Maximum number of Expression Tree optimization passes.
-    ///
-    /// Caps the pass pipeline iterations per function when `--enable-exprtree`
-    /// is active.
-    #[arg(
-        long = "exprtree-max-passes",
-        value_name = "COUNT",
-        default_value_t = 64,
-        requires = "exprtree"
-    )]
-    exprtree_max_passes: i32,
-
     /// Target platform triple.
     ///
     /// Specifies the target architecture, vendor, OS, and ABI in standard
@@ -83,8 +64,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         &mut module,
         &triple,
         level,
-        cli.exprtree,
-        cli.exprtree_max_passes,
     );
 
     fear_binary::write_to_file::<Module>(

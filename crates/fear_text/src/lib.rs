@@ -164,31 +164,33 @@ fn unop_name(kind: &InstKind) -> Option<&'static str> {
 fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
     use InstKind::*;
 
+    let kind = inst.kind();
+
     w!(o, "  ");
 
-    let res_ty = inst.result.map(|r| def.type_of(r)).unwrap_or(Type::Void);
+    let res_ty = inst.result_value().map(|r| def.type_of(r)).unwrap_or(Type::Void);
 
-    if let Some(r) = inst.result
+    if let Some(r) = inst.result_value()
         && r != ValueId::MAX
         && !res_ty.is_void()
     {
         w!(o, "%{r} = ");
     }
 
-    let ops = &inst.operands;
+    let ops = inst.operands();
 
-    if let Some(n) = binop_name(&inst.kind) {
+    if let Some(n) = binop_name(kind) {
         w!(o, "{n} {res_ty} {}", vlist(ops));
         o.push('\n');
         return;
     }
-    if let Some(n) = unop_name(&inst.kind) {
+    if let Some(n) = unop_name(kind) {
         w!(o, "{n} {res_ty} {}", vlist(ops));
         o.push('\n');
         return;
     }
 
-    match &inst.kind {
+    match kind {
         IConst(v) => w!(o, "iconst {res_ty} {v}"),
         FConst(b) => match res_ty {
             Type::Float32 => {
@@ -227,18 +229,18 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
                 w!(
                     o,
                     "indcall %{} {} ({})",
-                    inst.operands[0],
+                    inst.operand(0).unwrap(),
                     sig.returns,
-                    vlist_typed(&sig.params, &inst.operands[1..]),
+                    vlist_typed(&sig.params, &inst.operands()[1..]),
                 )
             } else {
                 w!(
                     o,
                     "indcall {} %{} {} ({})",
                     cc,
-                    inst.operands[0],
+                    inst.operand(0).unwrap(),
                     sig.returns,
-                    vlist_typed(&sig.params, &inst.operands[1..]),
+                    vlist_typed(&sig.params, &inst.operands()[1..]),
                 )
             }
         }

@@ -3,6 +3,7 @@ pub mod builder;
 pub mod dump;
 pub mod passes;
 pub mod verify;
+pub mod api;
 
 pub mod prelude {
     pub use super::*;
@@ -67,10 +68,48 @@ impl Use {
 
 #[derive(Debug, Clone, Hash, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Inst {
-    pub kind: InstKind,
-    pub operands: Vec<ValueId>,
-    pub parent: BlockId,
-    pub result: Option<ValueId>,
+    kind: InstKind,
+    operands: Vec<ValueId>,
+    parent: BlockId,
+    result: Option<ValueId>,
+}
+
+impl Inst {
+    pub fn new(kind: InstKind, operands: &[ValueId], parent: BlockId, result: Option<ValueId>) ->Self{
+        Self { kind, operands: operands.into(), parent, result }
+    }
+
+    pub fn kind(&self) -> &InstKind {
+        &self.kind
+    }
+
+    pub fn kind_mut(&mut self) -> &mut InstKind {
+        &mut self.kind
+    }
+
+    pub fn result_value(&self) -> Option<ValueId> {
+        self.result
+    }
+
+    pub fn parent(&self) -> BlockId {
+        self.parent
+    }
+
+    pub fn operand(&self, index: usize) -> Option<&ValueId> {
+        self.operands.get(index)
+    }
+
+    pub fn operand_mut(&mut self, index: usize) -> Option<&mut ValueId> {
+        self.operands.get_mut(index)
+    }
+
+    pub fn operands(&self) -> &[ValueId] {
+        &self.operands
+    }
+
+    pub fn operands_mut(&mut self) -> &mut Vec<ValueId> {
+        &mut self.operands
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -893,101 +932,6 @@ impl FunctionDef {
         self.blocks.get_mut(&to).unwrap().preds.push(from);
     }
 
-    pub fn remove_block(&mut self, block: BlockId) {
-        let Some(b) = self.blocks.get(&block).cloned() else {
-            return;
-        };
-
-        for inst_id in b.insts.iter().copied() {
-            self.remove_inst(inst_id);
-        }
-
-        for param in b.params.iter() {
-            if let Some(val) = self.values.remove(param) {
-                debug_assert!(
-                    val.uses.is_empty(),
-                    "removing block with live uses of parameter value"
-                );
-            }
-        }
-
-        for pred in &b.preds {
-            if let Some(pb) = self.blocks.get_mut(pred) {
-                pb.succs.retain(|&s| s != block);
-            }
-        }
-
-        for succ in &b.succs {
-            if let Some(sb) = self.blocks.get_mut(succ) {
-                sb.preds.retain(|&p| p != block);
-            }
-        }
-
-        self.blocks.remove(&block);
-    }
-
-    pub fn remove_inst(&mut self, inst_id: InstId) {
-        if let Some(inst) = self.insts.remove(&inst_id) {
-            if let Some(res) = inst.result {
-                self.values.remove(&res);
-            }
-
-            for op in inst.operands {
-                if let Some(v) = self.values.get_mut(&op) {
-                    v.uses.retain(|u| u.inst != inst_id);
-                }
-            }
-
-            if let Some(block) = self.blocks.get_mut(&inst.parent) {
-                block.insts.retain(|&i| i != inst_id);
-            }
-        }
-    }
-
-    pub fn replace_inst(&mut self, id: InstId, to: Inst) -> bool {
-        let old = self.insts.get(&id).cloned();
-        if old.is_none() {
-            return false;
-        }
-        let old = old.unwrap();
-
-        let old_cost = old.kind.cost();
-        let to_cost = to.kind.cost();
-
-        if to_cost > old_cost {
-            log::warn!("replacement is more expensive");
-            log::warn!("{:?}({}) -> {:?}({})", old.kind, old_cost, to.kind, to_cost);
-        }
-
-        self.insts.insert(id, to.clone());
-
-        for (i, &op) in old.operands.iter().enumerate() {
-            if let Some(v) = self.values.get_mut(&op) {
-                v.uses.retain(|u| !(u.inst == id && u.index == i as u32));
-            }
-        }
-
-        for (i, &op) in to.operands.iter().enumerate() {
-            self.add_use(op, id, i as u32);
-        }
-
-        true
-    }
-
-    pub fn remove_inst_uses(&mut self, inst_id: InstId) {
-        let inst = match self.insts.get(&inst_id) {
-            Some(i) => i,
-            None => return,
-        };
-
-        for (i, &op) in inst.operands.iter().enumerate() {
-            if let Some(v) = self.values.get_mut(&op) {
-                v.uses
-                    .retain(|u| !(u.inst == inst_id && u.index == i as u32));
-            }
-        }
-    }
-
     pub fn values(&self) -> &HashMap<ValueId, Value> {
         &self.values
     }
@@ -1018,25 +962,6 @@ impl FunctionDef {
 
     pub fn inst_mut(&mut self, id: InstId) -> Option<&mut Inst> {
         self.insts.get_mut(&id)
-    }
-
-    pub fn replace_uses(&mut self, from: ValueId, to: ValueId) {
-        log::trace!("replacing %{} => %{}", from, to);
-
-        let uses = self.uses(from).to_vec();
-        for u in uses {
-            if let Some(inst) = self.inst_mut(u.inst) {
-                inst.operands[u.index as usize] = to;
-            }
-
-            if let Some(v) = self.values.get_mut(&to) {
-                v.uses.push(u);
-            }
-        }
-
-        if let Some(v) = self.values.get_mut(&from) {
-            v.uses.clear();
-        }
     }
 
     pub fn clear_uses(&mut self, val: ValueId) {
@@ -1528,8 +1453,7 @@ impl FunctionDef {
                 .expect("block terminator does not exist");
 
             assert!(old.kind.is_terminator());
-
-            self.replace_inst(old_id, term);
+            assert!(self.replace_inst(old_id, term));
         } else {
             let id = self.next_inst;
             self.next_inst += 1;
