@@ -3093,6 +3093,7 @@ This table summarizes the instruction spellings emitted by the current printer.
 | `cast` | Yes | Yes | No |
 | `select` | Yes | Yes | No |
 | `globaddr` | Yes | No | No |
+| `funcaddr` | Yes | No | No |
 | `debugtrap` | No | No | No |
 | `br` | No | No | Yes |
 | `condbr` | No | No | Yes |
