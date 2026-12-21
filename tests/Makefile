@@ -37,9 +37,10 @@ DFG_GRAPHS 		:= $(SOURCES:.ftm=.dfg.$(DOTIMG))
 GRAPHS 			:= $(CFG_GRAPHS) $(DFG_GRAPHS)
 OPT_GRAPHS 		:= $(OPT_CFG_GRAPHS) $(OPT_DFG_GRAPHS)
 
-.PHONY: all graph optgraph disasm disasm-unopt run clean test jit-test test-unopt jit-test-unopt $(TEST_TARGETS) $(JIT_TARGETS) $(UNOPT_TEST_TARGETS) $(UNOPT_JIT_TARGETS)
+.PHONY: all opt graph optgraph disasm disasm-unopt run clean test jit-test test-unopt jit-test-unopt $(TEST_TARGETS) $(JIT_TARGETS) $(UNOPT_TEST_TARGETS) $(UNOPT_JIT_TARGETS)
 
 all: $(BMODULES) $(GRAPHS) $(OPT_GRAPHS) $(UNOPT_OBJECTS) $(OBJECTS) $(UNOPT_TARGETS) $(TARGETS) $(DISASMS) $(UNOPT_DISASMS)
+opt: $(BMODULES)
 graph: $(GRAPHS)
 optgraph: $(OPT_GRAPHS)
 disasm: $(DISASMS)
