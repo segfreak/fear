@@ -4,84 +4,84 @@ declare @putd(i32) -> void
 declare @putchar(i32) -> void
 declare @putlf(f64) -> void
 
-define @emit(i32) -> void {
+define @emit(i32) -> void linkage(internal) {
 bb0(%value: i32):
   call void @putd(%value)
   call void @putchar(i32 10)
   ret
 }
 
-define @emit_bool(i1) -> void {
+define @emit_bool(i1) -> void linkage(internal) {
 bb0(%condition: i1):
   %value = select i32 %condition, 1, 0
   call void @emit(%value)
   ret
 }
 
-define @eq_self(i32) -> i1 {
+define @eq_self(i32) -> i1 linkage(internal) {
 bb0(%x: i32):
   %r = cmp eq %x, %x
   ret %r
 }
 
-define @ne_self(i32) -> i1 {
+define @ne_self(i32) -> i1 linkage(internal) {
 bb0(%x: i32):
   %r = cmp ne %x, %x
   ret %r
 }
 
-define @not_equal(i32, i32) -> i1 {
+define @not_equal(i32, i32) -> i1 linkage(internal) {
 bb0(%x: i32, %y: i32):
   %equal = cmp eq %x, %y
   %r = not i1 %equal
   ret %r
 }
 
-define @not_unsigned_less(i32, i32) -> i1 {
+define @not_unsigned_less(i32, i32) -> i1 linkage(internal) {
 bb0(%x: i32, %y: i32):
   %less = cmp ult %x, %y
   %r = not i1 %less
   ret %r
 }
 
-define @bool_and_true(i1) -> i1 {
+define @bool_and_true(i1) -> i1 linkage(internal) {
 bb0(%x: i1):
   %r = and i1 %x, 1
   ret %r
 }
 
-define @bool_and_false(i1) -> i1 {
+define @bool_and_false(i1) -> i1 linkage(internal) {
 bb0(%x: i1):
   %r = and i1 0, %x
   ret %r
 }
 
-define @bool_or_false(i1) -> i1 {
+define @bool_or_false(i1) -> i1 linkage(internal) {
 bb0(%x: i1):
   %r = or i1 0, %x
   ret %r
 }
 
-define @bool_or_true(i1) -> i1 {
+define @bool_or_true(i1) -> i1 linkage(internal) {
 bb0(%x: i1):
   %r = or i1 %x, 1
   ret %r
 }
 
-define @bool_xor_one(i1) -> i1 {
+define @bool_xor_one(i1) -> i1 linkage(internal) {
 bb0(%x: i1):
   %r = xor i1 %x, 1
   ret %r
 }
 
-define @not_and_boolean(i1, i1) -> i1 {
+define @not_and_boolean(i1, i1) -> i1 linkage(internal) {
 bb0(%x: i1, %y: i1):
   %both = and i1 %x, %y
   %r = not i1 %both
   ret %r
 }
 
-define @nested_boolean(i32, i32) -> i1 {
+define @nested_boolean(i32, i32) -> i1 linkage(internal) {
 bb0(%x: i32, %y: i32):
   %less = cmp slt %x, %y
   %both = and i1 %less, 1
@@ -89,7 +89,7 @@ bb0(%x: i32, %y: i32):
   ret %r
 }
 
-define @complementary_comparisons(i32, i32) -> i1 {
+define @complementary_comparisons(i32, i32) -> i1 linkage(internal) {
 bb0(%x: i32, %y: i32):
   %equal = cmp eq %x, %y
   %different = cmp ne %x, %y
@@ -97,44 +97,44 @@ bb0(%x: i32, %y: i32):
   ret %r
 }
 
-define @select_false(i32, i32) -> i32 {
+define @select_false(i32, i32) -> i32 linkage(internal) {
 bb0(%x: i32, %y: i32):
   %r = select i32 0, %x, %y
   ret %r
 }
 
-define @select_true(i32, i32) -> i32 {
+define @select_true(i32, i32) -> i32 linkage(internal) {
 bb0(%x: i32, %y: i32):
   %r = select i32 1, %x, %y
   ret %r
 }
 
-define @select_same(i1, i32) -> i32 {
+define @select_same(i1, i32) -> i32 linkage(internal) {
 bb0(%condition: i1, %x: i32):
   %r = select i32 %condition, %x, %x
   ret %r
 }
 
-define @select_boolean(i1) -> i1 {
+define @select_boolean(i1) -> i1 linkage(internal) {
 bb0(%condition: i1):
   %r = select i1 %condition, 1, 0
   ret %r
 }
 
-define @select_boolean_inverse(i1) -> i1 {
+define @select_boolean_inverse(i1) -> i1 linkage(internal) {
 bb0(%condition: i1):
   %r = select i1 %condition, 0, 1
   ret %r
 }
 
-define @not_ordered_equal(f64, f64) -> i1 {
+define @not_ordered_equal(f64, f64) -> i1 linkage(internal) {
 bb0(%x: f64, %y: f64):
   %equal = fcmp oeq %x, %y
   %r = not i1 %equal
   ret %r
 }
 
-define @rounding_sensitive(f64, f64, f64) -> f64 {
+define @rounding_sensitive(f64, f64, f64) -> f64 linkage(internal) {
 bb0(%x: f64, %y: f64, %z: f64):
   %first = fadd f64 %x, %y
   %r = fadd f64 %first, %z

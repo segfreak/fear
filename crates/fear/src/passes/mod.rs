@@ -10,7 +10,9 @@ pub mod vn;
 
 pub mod constfold;
 pub mod dce;
+pub mod dfe;
 pub mod dse;
+pub mod indirect;
 pub mod inline;
 pub(crate) mod int;
 pub mod mem2reg;
@@ -33,6 +35,8 @@ pub enum PassKind {
     CFGSimplify,
     Mem2Reg,
     TrivialComparesFolding,
+    DeadFunctionElimination,
+    IndirectCallElimination,
 }
 
 impl PassKind {
@@ -52,6 +56,7 @@ impl PassKind {
                 | CFGSimplify
                 | Mem2Reg
                 | TrivialComparesFolding
+                | IndirectCallElimination
         )
     }
 }
@@ -80,6 +85,8 @@ impl Pipeline {
                 PassKind::CommonSubexpressionElimination,
                 PassKind::DeadCodeElimination,
                 PassKind::CFGSimplify,
+                PassKind::IndirectCallElimination,
+                PassKind::DeadFunctionElimination,
             ],
             OptLevel::Standard => vec![
                 PassKind::ConstantFolding,
@@ -93,9 +100,12 @@ impl Pipeline {
                 PassKind::DeadStoreElimination,
                 PassKind::DeadCodeElimination,
                 PassKind::TailRecursionElimination,
+                PassKind::IndirectCallElimination,
+                PassKind::DeadFunctionElimination,
             ],
             OptLevel::Aggressive => vec![
                 PassKind::Mem2Reg,
+                PassKind::IndirectCallElimination,
                 PassKind::Inlining,
                 PassKind::ConstantFolding,
                 PassKind::Simplify,
@@ -112,6 +122,8 @@ impl Pipeline {
                 PassKind::GlobalValueNumbering,
                 PassKind::DeadCodeElimination,
                 PassKind::CFGSimplify,
+                PassKind::IndirectCallElimination,
+                PassKind::DeadFunctionElimination,
             ],
         };
 
@@ -154,6 +166,8 @@ impl Pipeline {
                 "cfg-simplify" | "cfg" => PassKind::CFGSimplify,
                 "mem2reg" => PassKind::Mem2Reg,
                 "trivial-compares-folding" | "tcf" => PassKind::TrivialComparesFolding,
+                "dead-function-elimination" | "dfe" => PassKind::DeadFunctionElimination,
+                "indirect-call-elimination" | "ice" => PassKind::IndirectCallElimination,
                 _ => {
                     return Err(format!(
                         "unknown pass `{raw_name}` at position {}",
@@ -252,21 +266,39 @@ impl PassManager {
         for iteration in 0..max_pipeline_iterations {
             let mut changed_this_iteration = false;
             for &pass in &self.pipeline.passes {
-                if pass == PassKind::Inlining {
-                    let inlined = inline::inline_module(
-                        &inliner_settings.unwrap_or_default(),
-                        module,
-                        triple,
-                    );
-                    if !inlined.is_empty() {
-                        changed_this_iteration = true;
-                        for function in inlined {
-                            let result = results.entry(function).or_default();
-                            result.changed = true;
-                            result.passes.push(PassKind::Inlining);
+                match pass {
+                    PassKind::Inlining => {
+                        let inlined = inline::inline_module(
+                            &inliner_settings.unwrap_or_default(),
+                            module,
+                            triple,
+                        );
+                        log::debug!("inlined: {inlined:?}");
+                        if !inlined.is_empty() {
+                            changed_this_iteration = true;
+                            for function in inlined {
+                                let result = results.entry(function).or_default();
+                                result.changed = true;
+                                result.passes.push(PassKind::Inlining);
+                            }
                         }
+                        continue;
                     }
-                    continue;
+                    PassKind::DeadFunctionElimination => {
+                        let count = dfe::dfe_module(module);
+                        if count > 0 {
+                            log::debug!("eliminated {count} dead functions");
+                            changed_this_iteration = true;
+                            function_ids = module
+                                .iter_functions()
+                                .filter_map(|(id, function)| function.is_definition().then_some(id))
+                                .collect();
+                            function_ids.sort_unstable();
+                            results.retain(|id, _| module.functions.contains_key(id));
+                        }
+                        continue;
+                    }
+                    _ => {}
                 }
 
                 for &function in &function_ids {
@@ -338,6 +370,9 @@ fn run_function_pass(
         PassKind::CFGSimplify => cfg::cfg(module, function, triple),
         PassKind::Mem2Reg => mem2reg::mem2reg(module, function, triple),
         PassKind::TrivialComparesFolding => tcf::tcf(module, function, triple),
+        PassKind::IndirectCallElimination => {
+            indirect::indirect_call_elimination(module, function, triple)
+        }
         _ => unreachable!(),
     }
 }
@@ -469,5 +504,41 @@ mod tests {
         let returned = definition.block(definition.entry()).unwrap().term.unwrap();
         let return_value = definition.inst(returned).unwrap().operands[0];
         assert_eq!(definition.int_const(return_value), Some(5));
+    }
+
+    #[test]
+    fn manager_dfe_removal_is_iterative_and_does_not_panic() {
+        let mut module = Module::new("dfe_pipeline_test");
+
+        let mut dead_def = FunctionDef::new();
+        dead_def.make_ret(dead_def.entry(), None);
+        let dead = module.add_function(Function::define(
+            "dead",
+            FunctionSignature::new(vec![], Type::Void),
+            Linkage::Internal,
+            CallingConvention::C,
+            dead_def,
+        ));
+
+        let mut root_def = FunctionDef::new();
+        root_def.make_ret(root_def.entry(), None);
+        let root = module.add_function(Function::define(
+            "root",
+            FunctionSignature::new(vec![], Type::Void),
+            Linkage::External,
+            CallingConvention::C,
+            root_def,
+        ));
+
+        let manager =
+            PassManager::from_pipeline(Pipeline::new(vec![PassKind::DeadFunctionElimination]));
+        let results = manager.run(&Triple::host(), &mut module, 8, None);
+
+        assert!(module.function(dead).is_none());
+        assert!(module.function(root).is_some());
+        assert!(!results.contains_key(&dead));
+        assert!(results.contains_key(&root));
+        assert_eq!(dfe::dfe_module(&mut module), 0);
+        module.verify().unwrap();
     }
 }

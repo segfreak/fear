@@ -111,6 +111,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut module = read_module(&cli.input)?;
 
+    if let Some(entry_id) = module.lookup_function(&cli.entry) {
+        if let Some(entry) = module.function_mut(entry_id) {
+            entry.linkage = Linkage::External;
+        }
+    }
+
     let pipeline = cli
         .pipeline
         .unwrap_or(Pipeline::from_opt_level(cli.opt_level));

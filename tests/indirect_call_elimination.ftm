@@ -1,0 +1,25 @@
+module "indirect_call_elimination"
+
+declare @putchar(i32) -> void
+
+define @emit(i32) -> void linkage(internal) {
+bb0(%value: i32):
+  call void @putchar(%value)
+  ret
+}
+
+define @emitzero() -> void linkage(internal) {
+bb0:
+  call void @putchar('0')
+  ret
+}
+
+define @main() -> i32 {
+bb0:
+  %pointer = funcaddr @emit
+  %pointer2 = funcaddr @emitzero
+  indcall %pointer void (i32 'A')
+  indcall %pointer2 void ()
+  indcall %pointer void (i32 '\n')
+  ret 0
+}
