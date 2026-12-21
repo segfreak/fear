@@ -15,7 +15,7 @@ use inkwell::{
 #[cfg(feature = "llvm")]
 use fear::prelude::*;
 #[cfg(feature = "llvm")]
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 #[cfg(feature = "llvm")]
 use target_lexicon::Triple;
 
@@ -267,7 +267,11 @@ impl<'ctx> LlvmCodegen<'ctx> {
         self.globals.insert(id, llvm_global);
     }
 
-    pub fn lower_module(&mut self, m: &fear::Module) {
+    pub fn lower_module(&mut self, m: &fear::Module) -> Result<(), String> {
+        if let Err(errors) = m.verify() {
+            return Err(format!("invalid FEAR IR module '{}': {errors:?}", m.name));
+        }
+
         for (&gid, global) in &m.globals {
             self.declare_global(gid, global);
         }
@@ -282,7 +286,16 @@ impl<'ctx> LlvmCodegen<'ctx> {
             }
         }
 
+        if let Err(error) = self.module.verify() {
+            return Err(format!(
+                "LLVM module verification failed for '{}': {}",
+                m.name,
+                error.to_string()
+            ));
+        }
+
         log::trace!("\n\n{}\n\n", self.module.to_string());
+        Ok(())
     }
 
     fn lower_function(&mut self, m: &fear::Module, fid: FuncId) {
@@ -318,12 +331,22 @@ impl<'ctx> LlvmCodegen<'ctx> {
 
         self.build_phi_nodes(def);
 
-        let block_ids: Vec<BlockId> = def.compute_rpo();
-        for bid in block_ids {
+        let mut block_ids = def.compute_rpo();
+        let reachable: HashSet<BlockId> = block_ids.iter().copied().collect();
+        let mut remaining: Vec<BlockId> = def
+            .block_ids()
+            .into_iter()
+            .filter(|bid| !reachable.contains(bid))
+            .collect();
+        remaining.sort_unstable();
+        block_ids.extend(remaining);
+
+        for &bid in &block_ids {
             self.compile_block(m, def, bid);
         }
 
-        let block_ids = def.block_ids();
+        let mut block_ids = def.block_ids();
+        block_ids.sort_unstable();
         for bid in block_ids {
             self.fill_phi_incoming(def, bid);
         }
@@ -373,59 +396,90 @@ impl<'ctx> LlvmCodegen<'ctx> {
     // todo
     fn fill_phi_incoming(&mut self, def: &FunctionDef, bid: BlockId) {
         if bid == def.entry() {
-            return; /* entry params are function args */
+            return;
         }
 
-        let block = &def.block(bid).unwrap();
+        let Some(block) = def.block(bid) else {
+            log::error!("missing FEAR block B{} while lowering PHI nodes", bid);
+            return;
+        };
+
+        let mut predecessors: Vec<BlockId> = block.preds().iter().copied().collect();
+        predecessors.sort_unstable();
+        predecessors.dedup();
 
         for (param_idx, &param_val) in block.params().iter().enumerate() {
-            let phi = match self.phis.get(&param_val) {
-                Some(p) => *p,
-                None => continue,
+            let Some(&phi) = self.phis.get(&param_val) else {
+                continue;
             };
 
-            for &pred_bid in block.preds() {
-                let pred_block = def.block(pred_bid).unwrap();
-                let pred_bb = self.blocks[&pred_bid];
-
-                let term_id = pred_block
-                    .terminator()
-                    .expect("basic block has no terminator");
-                let term = def.inst(term_id).unwrap();
+            for pred_bid in &predecessors {
+                let Some(pred_block) = def.block(*pred_bid) else {
+                    continue;
+                };
+                let Some(pred_bb) = self.blocks.get(pred_bid).copied() else {
+                    continue;
+                };
+                let Some(term_id) = pred_block.terminator() else {
+                    continue;
+                };
+                let Some(term) = def.inst(*term_id) else {
+                    continue;
+                };
 
                 let incoming_val: BasicValueEnum = match term.kind() {
-                    InstKind::Jump(_) => {
-                        // operands[param_idx] is the value passed to the target
-                        let op = term.operands()[param_idx];
-                        self.get_or_const(def, op)
+                    InstKind::Jump(target) => {
+                        if *target != bid {
+                            continue;
+                        }
+                        let Some(op) = term.operands().get(param_idx) else {
+                            continue;
+                        };
+                        self.get_or_const(def, *op)
                     }
-
                     InstKind::JumpIf {
                         then_block,
                         else_block,
                     } => {
-                        // JumpIf operand layout:
-                        //   [cond, then_params..., else_params...]
-                        let (_, then_params, else_params) = def.jumpif_params(term).unwrap();
+                        let Some((_, then_params, else_params)) = def.jumpif_params(term) else {
+                            continue;
+                        };
 
-                        if *then_block == bid {
-                            let op = then_params[param_idx];
+                        if *then_block == bid && *else_block == bid {
+                            self.builder.position_at_end(pred_bb);
+                            let cond = self.get_int_or_const(def, term.operands()[0]);
+                            let Some(&then_op) = then_params.get(param_idx) else {
+                                continue;
+                            };
+                            let Some(&else_op) = else_params.get(param_idx) else {
+                                continue;
+                            };
+                            let then_value = self.get_or_const(def, then_op);
+                            let else_value = self.get_or_const(def, else_op);
+                            let selected = self
+                                .builder
+                                .build_select(cond, then_value, else_value, "")
+                                .ok();
+                            self.builder.position_at_end(self.blocks[&bid]);
+                            let Some(selected) = selected else {
+                                continue;
+                            };
+                            selected
+                        } else if *then_block == bid {
+                            let Some(&op) = then_params.get(param_idx) else {
+                                continue;
+                            };
                             self.get_or_const(def, op)
                         } else if *else_block == bid {
-                            let op = else_params[param_idx];
+                            let Some(&op) = else_params.get(param_idx) else {
+                                continue;
+                            };
                             self.get_or_const(def, op)
                         } else {
-                            panic!(
-                                "block B{} is a predecessor of B{} but neither then nor else",
-                                pred_bid, bid
-                            );
+                            continue;
                         }
                     }
-
-                    oth => panic!(
-                        "unexpected terminator kind {:?} in predecessor B{}",
-                        oth, pred_bid
-                    ),
+                    _ => continue,
                 };
 
                 phi.add_incoming(&[(&incoming_val, pred_bb)]);
@@ -455,7 +509,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
         match inst.kind() {
             InstKind::IConst(x) => {
                 let ty = def.type_of(inst.result_value().unwrap());
-                let val = self.map_int_type(ty).const_int(*x as u64, true);
+                let val = self.map_int_type(ty).const_int(*x as u64, false);
                 self.values.insert(inst.result_value().unwrap(), val.into());
             }
 
@@ -463,12 +517,18 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let ty = def.type_of(inst.result_value().unwrap());
                 let val: BasicValueEnum = match ty {
                     Type::Float32 => {
-                        let f = f32::from_bits(*bits as u32);
-                        self.context.f32_type().const_float(f as f64).into()
+                        let int = self.context.i32_type().const_int(*bits & 0xffff_ffff, false);
+                        self.builder
+                            .build_bit_cast(int, self.context.f32_type(), "")
+                            .unwrap()
+                            .into()
                     }
                     Type::Float64 => {
-                        let f = f64::from_bits(*bits);
-                        self.context.f64_type().const_float(f).into()
+                        let int = self.context.i64_type().const_int(*bits, false);
+                        self.builder
+                            .build_bit_cast(int, self.context.f64_type(), "")
+                            .unwrap()
+                            .into()
                     }
                     _ => panic!("FConst with non-float type"),
                 };
@@ -922,12 +982,11 @@ impl<'ctx> LlvmCodegen<'ctx> {
     fn get_or_const(&self, def: &FunctionDef, v: ValueId) -> BasicValueEnum<'ctx> {
         if let Some(c) = def.int_const(v) {
             let ty = self.map_int_type(def.type_of(v));
-            return ty.const_int(c as u64, true).into();
+            return ty.const_int(c as u64, false).into();
         }
 
-        if let Some(c) = def.float_const(v) {
-            let ty = self.map_float_type(def.type_of(v));
-            return ty.const_float(c).into();
+        if def.type_of(v).is_float() {
+            return self.get_float_or_const(def, v).into();
         }
 
         self.get(v)
@@ -936,14 +995,32 @@ impl<'ctx> LlvmCodegen<'ctx> {
     fn get_int_or_const(&self, def: &FunctionDef, v: ValueId) -> IntValue<'ctx> {
         if let Some(c) = def.int_const(v) {
             let ty = self.map_int_type(def.type_of(v));
-            ty.const_int(c as u64, true)
+            ty.const_int(c as u64, false)
         } else {
             self.get(v).into_int_value()
         }
     }
 
     fn get_float_or_const(&self, def: &FunctionDef, v: ValueId) -> FloatValue<'ctx> {
-        if let Some(c) = def.float_const(v) {
+        if let Some(bits) = def.float_const_bits(v) {
+            match def.type_of(v) {
+                Type::Float32 => {
+                    let int = self.context.i32_type().const_int(bits & 0xffff_ffff, false);
+                    self.builder
+                        .build_bit_cast(int, self.context.f32_type(), "")
+                        .unwrap()
+                        .into_float_value()
+                }
+                Type::Float64 => {
+                    let int = self.context.i64_type().const_int(bits, false);
+                    self.builder
+                        .build_bit_cast(int, self.context.f64_type(), "")
+                        .unwrap()
+                        .into_float_value()
+                }
+                _ => panic!("floating-point constant has non-floating type"),
+            }
+        } else if let Some(c) = def.float_const(v) {
             let ty = self.map_float_type(def.type_of(v));
             ty.const_float(c)
         } else {

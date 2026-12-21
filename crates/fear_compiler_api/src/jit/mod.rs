@@ -365,7 +365,7 @@ mod llvm_jit_impl {
             let context: &'static Context = unsafe { &*(self.context.as_ref() as *const Context) };
 
             let mut codegen = LlvmCodegen::new(&module.name, &self.target, context);
-            codegen.lower_module(module);
+            codegen.lower_module(module)?;
             let llvm_module = codegen.get_module().clone();
 
             if let Some(engine) = &self.engine {

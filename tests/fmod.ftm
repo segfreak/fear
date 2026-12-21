@@ -35,7 +35,7 @@ bb0(%x: f32, %y: f32):
   %ay = call f32 @f32.abs(%y)
   %y_zero = fcmp oeq %ay, 0.0
   %x_nan_inf = fcmp uno %ax, %ax
-  %inf = cast i32 0x7FF00000 bitcast f32
+  %inf = cast i32 0x7F800000 bitcast f32
   %x_inf = fcmp oeq %ax, %inf
   condbr %y_zero, bb1, bb2
 bb1:
