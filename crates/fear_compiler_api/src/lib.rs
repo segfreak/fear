@@ -26,8 +26,10 @@ impl ToLlvmOptLevel for OptLevel {
     fn to_llvm(self) -> fear_codegen_llvm::inkwell::OptimizationLevel {
         match self {
             OptLevel::None => fear_codegen_llvm::inkwell::OptimizationLevel::None,
-            OptLevel::Default => fear_codegen_llvm::inkwell::OptimizationLevel::Default,
-            OptLevel::Full => fear_codegen_llvm::inkwell::OptimizationLevel::Aggressive,
+            OptLevel::Basic | OptLevel::Standard => {
+                fear_codegen_llvm::inkwell::OptimizationLevel::Default
+            }
+            OptLevel::Aggressive => fear_codegen_llvm::inkwell::OptimizationLevel::Aggressive,
         }
     }
 }

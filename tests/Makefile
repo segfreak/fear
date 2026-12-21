@@ -12,7 +12,7 @@ CARGO_PROFILE	?=
 CARGO_TARGET_DIR ?= target
 FEARC 			?= cargo run --quiet --bin fearc --
 FEARC_FLAGS 	?= --pic --opt none --backend-opt aggressive --host-cpu -b $(BACKEND)
-FEAROPT 		?= RUST_LOG=fear=debug cargo run --quiet --bin fear-opt --
+FEAROPT 		?= cargo run --quiet --bin fear-opt --
 FEAROPT_FLAGS 	?= --opt aggressive
 FEARDUMP 		?= cargo run --quiet --bin fear-dump --
 FEARDIS 		?= cargo run --quiet --bin fear-dis --
@@ -96,7 +96,7 @@ $(JIT_TARGETS): jit-test-%: % $(SUPPORT_SO)
 		cat "$$log"; \
 		exit 0; \
 	fi; \
-	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp" 2>&1; then \
+	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp"; then \
 		status=$$?; \
 		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
 		cat "$$log"; \
@@ -158,7 +158,7 @@ $(UNOPT_JIT_TARGETS): jit-test-unopt-%: % $(SUPPORT_SO)
 		cat "$$log"; \
 		exit 0; \
 	fi; \
-	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp" 2>&1; then \
+	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp"; then \
 		status=$$?; \
 		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
 		cat "$$log"; \

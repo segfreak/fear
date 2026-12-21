@@ -15,7 +15,7 @@ use inkwell::{
 #[cfg(feature = "llvm")]
 use fear::prelude::*;
 #[cfg(feature = "llvm")]
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 #[cfg(feature = "llvm")]
 use target_lexicon::Triple;
 
@@ -384,13 +384,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 None => continue,
             };
 
-            let mut preds = HashSet::new();
-
             for &pred_bid in block.preds() {
-                preds.insert(pred_bid);
-            }
-
-            for &pred_bid in preds {
                 let pred_block = def.block(pred_bid).unwrap();
                 let pred_bb = self.blocks[&pred_bid];
 
@@ -414,18 +408,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
                         //   [cond, then_params..., else_params...]
                         let (_, then_params, else_params) = def.jumpif_params(term).unwrap();
 
-                        if *then_block == bid && *else_block == bid {
-                            self.builder.position_at_end(pred_bb);
-                            let cond = self.get_int_or_const(def, term.operands()[0]);
-                            let then_value = self.get_or_const(def, then_params[param_idx]);
-                            let else_value = self.get_or_const(def, else_params[param_idx]);
-                            let selected = self
-                                .builder
-                                .build_select(cond, then_value, else_value, "")
-                                .unwrap();
-                            self.builder.position_at_end(llvm_bb);
-                            selected
-                        } else if *then_block == bid {
+                        if *then_block == bid {
                             let op = then_params[param_idx];
                             self.get_or_const(def, op)
                         } else if *else_block == bid {
