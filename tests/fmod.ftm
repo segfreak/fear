@@ -1,32 +1,90 @@
 
 declare @fmod(f64, f64) -> f64
 declare @fmodf(f32, f32) -> f32
-
-define @fear.fmod(f64, f64) -> f64 {
-bb0(%x: f64, %y: f64):
-  ; todo: fmod implementation
-    %res = call f64 @fmod(%x, %y)
-    ret %res
-}
-
-define @fear.fmodf(f32, f32) -> f32 {
-bb0(%x: f32, %y: f32):
-  ; todo: fmodf implementation
-    %res = call f32 @fmodf(%x, %y)
-    ret %res
-}
-
 declare @putf(f32) -> void
 declare @putlf(f64) -> void
 declare @putchar(i32) -> void
+declare @abort() -> void
+
+define @f32.abs(f32) -> f32 {
+bb0(%x: f32):
+  %1 = fcmp olt %x, 0.0
+  %2 = fneg f32 %x
+  %3 = select f32 %1, %2, %x
+  ret %3
+}
+
+define @f32.cmp.epsilon.eq(f32, f32, f32) -> i1 {
+bb0(%0: f32, %1: f32, %2: f32):
+  %3 = fsub f32 %0, %1
+  %4 = call f32 @f32.abs(%3)
+  %5 = fcmp ole %4, %2
+  ret %5
+}
+
+define @f32.isnan(f32) -> i1 {
+bb0(%0: f32):
+  %1 = fcmp uno %0, %0
+  ret %1
+}
+
+define @f32.mod(f32, f32) -> f32 {
+bb0(%x: f32, %y: f32):
+  %x_neg = fcmp olt %x, 0.0
+  %ax = call f32 @f32.abs(%x)
+  %ay = call f32 @f32.abs(%y)
+  %y_zero = fcmp oeq %ay, 0.0
+  %x_nan_inf = fcmp uno %ax, %ax
+  %inf = cast i32 0x7FF00000 bitcast f32
+  %x_inf = fcmp oeq %ax, %inf
+  condbr %y_zero, bb1, bb2
+bb1:
+  %nan = fdiv f32 0.0, 0.0
+  ret %nan
+bb2:
+  %lt = fcmp olt %ax, %ay
+  condbr %lt, bb7(%ax), bb3
+bb3:
+  %half_ax = fmul f32 %ax, 0.5
+  br bb4(%ay)
+bb4(%scaled_y: f32):
+  %can_double = fcmp ole %scaled_y, %half_ax
+  condbr %can_double, bb5(%scaled_y), bb6(%ax, %scaled_y)
+bb5(%curr_sy: f32):
+  %next_sy = fmul f32 %curr_sy, 2.0
+  br bb4(%next_sy)
+bb6(%rem: f32, %sy: f32):
+  %ge = fcmp oge %rem, %sy
+  %sub = fsub f32 %rem, %sy
+  %next_rem = select f32 %ge, %sub, %rem
+  %next_sy2 = fmul f32 %sy, 0.5
+  %keep_going = fcmp oge %next_sy2, %ay
+  condbr %keep_going, bb6(%next_rem, %next_sy2), bb7(%next_rem)
+bb7(%abs_res: f32):
+  %neg_res = fneg f32 %abs_res
+  %res = select f32 %x_neg, %neg_res, %abs_res
+  ret %res
+}
+
+define @assert(i1) -> void {
+bb0(%c: i1):
+	condbr %c, bb1, bb2
+bb1:
+	ret
+bb2:
+	call void @abort()
+	ret
+}
 
 define @main() -> i32 {
 bb0:
-    %result = call f64 @fear.fmod(5.3, 2.0)
-    %result2 = call f32 @fear.fmodf(5.3, 2.0)
-    call void @putlf(%result)
-    call void @putchar('\n')
-    call void @putf(%result2)
-    call void @putchar('\n')
-    ret 0
+  %l = call f32 @f32.mod(5.3, 2.0)
+  %r = call f32 @fmodf(5.3, 2.0)
+  call void @putf(%l)
+  call void @putchar('\n')
+  call void @putf(%r)
+  call void @putchar('\n')
+  %eq = call i1 @f32.cmp.epsilon.eq(%l, %r, 0.00001)
+  call void @assert(%eq)
+  ret 0
 }

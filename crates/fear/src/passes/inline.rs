@@ -4,10 +4,13 @@ use target_lexicon::Triple;
 
 #[derive(Debug, Clone, Copy)]
 pub struct InlinerSettings {
-    max_inline_instructions: usize,
-    max_inline_blocks: usize,
-    max_caller_growth: usize,
-    max_inline_rounds: usize,
+    pub max_inline_instructions: usize,
+    pub max_inline_blocks: usize,
+    pub max_caller_growth: usize,
+    pub max_module_growth: usize,
+    pub max_inline_rounds: usize,
+    pub loop_threshold_bonus: i32,
+    pub constant_argument_bonus: i32,
 }
 
 impl Default for InlinerSettings {
@@ -16,9 +19,35 @@ impl Default for InlinerSettings {
             max_inline_instructions: 24,
             max_inline_blocks: 8,
             max_caller_growth: 48,
+            max_module_growth: 256,
             max_inline_rounds: 3,
+            loop_threshold_bonus: 16,
+            constant_argument_bonus: 6,
         }
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct InlineCost {
+    pub cost: i32,
+    pub threshold: i32,
+    pub benefit: i32,
+    pub estimated_growth: usize,
+    pub loop_depth: u32,
+}
+
+impl InlineCost {
+    pub fn should_inline(&self) -> bool {
+        self.cost.saturating_sub(self.benefit) <= self.threshold
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InlineDecision {
+    Inline,
+    RejectLegality,
+    RejectCost,
+    RejectGrowth,
 }
 
 fn call_graph(module: &Module) -> HashMap<FuncId, Vec<FuncId>> {
@@ -127,28 +156,148 @@ fn reachable_blocks(definition: &FunctionDef) -> Vec<BlockId> {
     definition.compute_rpo()
 }
 
-fn inline_cost(settings: &InlinerSettings, definition: &FunctionDef) -> Option<(usize, usize)> {
-    let blocks = reachable_blocks(definition);
+fn loop_headers(definition: &FunctionDef) -> HashSet<BlockId> {
+    let idom = crate::analysis::dom::compute_idom(definition);
+    let mut headers = HashSet::new();
+    for edge in definition.edges() {
+        if crate::analysis::dom::dominates(edge.to, edge.from, &idom, definition.entry()) {
+            headers.insert(edge.to);
+        }
+    }
+    headers
+}
+
+fn loop_depth(definition: &FunctionDef, block: BlockId) -> u32 {
+    let headers = loop_headers(definition);
+    let idom = crate::analysis::dom::compute_idom(definition);
+    headers
+        .iter()
+        .filter(|&&header| {
+            crate::analysis::dom::dominates(header, block, &idom, definition.entry())
+        })
+        .count()
+        .min(u32::MAX as usize) as u32
+}
+
+fn constant_argument_benefit(
+    settings: &InlinerSettings,
+    caller: &FunctionDef,
+    callee: &FunctionDef,
+    arguments: &[ValueId],
+) -> i32 {
+    let mut benefit = 0i32;
+    let mut useful_parameters = 0usize;
+
+    for (parameter, &argument) in callee.params().iter().zip(arguments) {
+        let is_constant = caller.int_const(argument).is_some()
+            || caller.float_const(argument).is_some()
+            || caller.float_const_bits(argument).is_some()
+            || caller
+                .inst(caller.value_def(argument).unwrap_or(InstId::MAX))
+                .is_some_and(|inst| matches!(inst.kind, InstKind::IConst(_) | InstKind::FConst(_)));
+        if !is_constant {
+            continue;
+        }
+
+        let mut uses = 0i32;
+        let mut branch_use = false;
+        for inst in callee.insts().values() {
+            if inst.operands().contains(parameter) {
+                uses = uses.saturating_add(1);
+            }
+            if matches!(inst.kind, InstKind::JumpIf { .. })
+                && inst.operands().first() == Some(parameter)
+            {
+                branch_use = true;
+            }
+        }
+        if branch_use {
+            benefit = benefit.saturating_add(settings.constant_argument_bonus.saturating_mul(2));
+        }
+        if uses > 0 {
+            useful_parameters = useful_parameters.saturating_add(1);
+            benefit = benefit
+                .saturating_add(settings.constant_argument_bonus.min(uses.saturating_mul(2)));
+        }
+    }
+
+    benefit.saturating_add(
+        (useful_parameters.min(4) as i32).saturating_mul(settings.constant_argument_bonus),
+    )
+}
+
+fn inline_cost(
+    settings: &InlinerSettings,
+    caller: &FunctionDef,
+    callee: &FunctionDef,
+    arguments: &[ValueId],
+    call_block: BlockId,
+) -> Option<InlineCost> {
+    let blocks = reachable_blocks(callee);
     if blocks.is_empty() || blocks.len() > settings.max_inline_blocks {
         return None;
     }
-    let instruction_count = blocks
-        .iter()
-        .map(|&block| {
-            definition
-                .block(block)
-                .into_iter()
-                .flat_map(|block| block.insts())
-                .filter(|&&id| {
-                    definition
-                        .inst(id)
-                        .is_some_and(|inst| !inst.kind.is_terminator())
-                })
-                .count()
-        })
-        .sum::<usize>();
-    (instruction_count <= settings.max_inline_instructions)
-        .then_some((instruction_count, blocks.len()))
+
+    let mut cost = 0i32;
+    let mut instruction_count = 0usize;
+    let mut branch_count = 0i32;
+    let mut call_count = 0i32;
+
+    for &block_id in &blocks {
+        let block = callee.block(block_id)?;
+        cost = cost.saturating_add(2);
+        cost = cost.saturating_add((block.params().len() as i32).saturating_mul(2));
+        for &inst_id in block.insts() {
+            let inst = callee.inst(inst_id)?;
+            instruction_count = instruction_count.saturating_add(1);
+            cost = cost.saturating_add(inst.kind.cost() as i32);
+            if matches!(inst.kind, InstKind::Jump(_) | InstKind::JumpIf { .. }) {
+                branch_count = branch_count.saturating_add(1);
+            }
+            if inst.kind.is_call() {
+                call_count = call_count.saturating_add(1);
+            }
+        }
+    }
+
+    cost = cost.saturating_add(branch_count.saturating_mul(2));
+    cost = cost.saturating_add(call_count.saturating_mul(6));
+
+    let caller_loop_depth = loop_depth(caller, call_block);
+    let callee_loop_depth = loop_headers(callee).len().min(i32::MAX as usize) as i32;
+    let benefit = constant_argument_benefit(settings, caller, callee, arguments)
+        .saturating_add(caller_loop_depth.saturating_mul(4) as i32)
+        .saturating_add(callee_loop_depth.saturating_mul(2));
+
+    if instruction_count > settings.max_inline_instructions && benefit == 0 {
+        return None;
+    }
+
+    let mut threshold: i32 = if instruction_count <= 2 && blocks.len() == 1 {
+        48
+    } else if instruction_count <= 8 {
+        32
+    } else if instruction_count <= settings.max_inline_instructions {
+        24
+    } else {
+        16
+    };
+    threshold = threshold.saturating_add(
+        settings
+            .loop_threshold_bonus
+            .saturating_mul(caller_loop_depth as i32),
+    );
+    if callee_loop_depth > 0 {
+        threshold = threshold.saturating_add(settings.loop_threshold_bonus);
+    }
+
+    Some(InlineCost {
+        cost,
+        threshold,
+        benefit,
+        estimated_growth: instruction_count.saturating_add(blocks.len()),
+        loop_depth: caller_loop_depth,
+    })
 }
 
 fn has_reachable_return(definition: &FunctionDef) -> bool {
@@ -255,9 +404,21 @@ fn legal_call(
         (false, Some(result)) if caller_definition.type_of(result) == callee.signature.returns => {}
         _ => return None,
     }
-    let (cost, _) = inline_cost(settings, callee_definition)?;
-    let block = call.parent;
-    Some((cost.max(1), call.operands.clone(), block))
+    let analysis = inline_cost(
+        settings,
+        caller_definition,
+        callee_definition,
+        &call.operands,
+        call.parent,
+    )?;
+    if !analysis.should_inline() {
+        return None;
+    }
+    Some((
+        analysis.estimated_growth.max(1),
+        call.operands.clone(),
+        call.parent,
+    ))
 }
 
 fn remap_operand(value: ValueId, values: &HashMap<ValueId, ValueId>) -> Option<ValueId> {
@@ -442,55 +603,60 @@ fn inline_call(
     call_block: BlockId,
     return_type: Type,
 ) -> bool {
-    let Some(call) = caller.inst(call_id).cloned() else {
+    let mut candidate = caller.clone();
+
+    let Some(call) = candidate.inst(call_id).cloned() else {
         return false;
     };
-    let Some(call_index) = caller
+    let Some(call_index) = candidate
         .block(call_block)
         .and_then(|block| block.insts.iter().position(|&id| id == call_id))
     else {
         return false;
     };
 
-    let continuation = caller.create_block();
+    let continuation = candidate.create_block();
     let return_param = if return_type.is_void() {
         None
     } else {
-        Some(caller.add_block_param(continuation, return_type))
+        Some(candidate.add_block_param(continuation, return_type))
     };
-    let Some(block) = caller.block(call_block) else {
+    let Some(block) = candidate.block(call_block) else {
         return false;
     };
     let suffix = block.insts[call_index + 1..].to_vec();
     let continuation_term = suffix.last().copied().filter(|&id| {
-        caller
+        candidate
             .inst(id)
             .is_some_and(|inst| inst.kind.is_terminator())
     });
+
     {
-        let block = caller.block_mut(call_block).unwrap();
+        let block = candidate.block_mut(call_block).unwrap();
         block.insts.truncate(call_index + 1);
         block.term = None;
     }
     {
-        let continuation_block = caller.block_mut(continuation).unwrap();
+        let continuation_block = candidate.block_mut(continuation).unwrap();
         continuation_block.insts = suffix.clone();
         continuation_block.term = continuation_term;
     }
     for inst_id in suffix {
-        if let Some(inst) = caller.inst_mut(inst_id) {
+        if let Some(inst) = candidate.inst_mut(inst_id) {
             inst.parent = continuation;
         }
     }
 
-    if let (Some(call_result), Some(return_param)) = (call.result, return_param) {
-        if caller.replace_all_uses(call_result, return_param).is_err() {
-            return false;
-        }
+    if let (Some(call_result), Some(return_param)) = (call.result, return_param)
+        && candidate
+            .replace_all_uses(call_result, return_param)
+            .is_err()
+    {
+        return false;
     }
-    caller.remove_inst(call_id);
+    candidate.remove_inst(call_id);
     if !clone_body_into(
-        caller,
+        &mut candidate,
         callee,
         arguments,
         continuation,
@@ -499,7 +665,8 @@ fn inline_call(
     ) {
         return false;
     }
-    caller.reconstruct();
+    candidate.reconstruct();
+    *caller = candidate;
     true
 }
 
@@ -508,12 +675,15 @@ fn inline_round(
     module: &mut Module,
     recursive: &HashSet<FuncId>,
     growth: &mut HashMap<FuncId, usize>,
+    module_growth: &mut usize,
 ) -> HashSet<FuncId> {
-    let sites: Vec<_> = module
+    let mut sites: Vec<_> = module
         .call_sites()
         .into_iter()
         .map(|(caller, call, _)| (caller, call))
         .collect();
+    sites.sort_unstable();
+
     let mut changed_callers = HashSet::new();
 
     for (caller_id, call_id) in sites {
@@ -549,10 +719,14 @@ fn inline_round(
         ) else {
             continue;
         };
-        let used = growth.get(&caller_id).copied().unwrap_or_default();
-        if used.saturating_add(cost) > settings.max_caller_growth {
+
+        let caller_growth = growth.get(&caller_id).copied().unwrap_or_default();
+        if caller_growth.saturating_add(cost) > settings.max_caller_growth
+            || (*module_growth).saturating_add(cost) > settings.max_module_growth
+        {
             continue;
         }
+
         let callee_definition = callee_definition.clone();
         let return_type = callee.signature.returns;
         let Some(caller_definition) = module
@@ -561,6 +735,7 @@ fn inline_round(
         else {
             continue;
         };
+
         if inline_call(
             caller_definition,
             call_id,
@@ -569,10 +744,12 @@ fn inline_round(
             call_block,
             return_type,
         ) {
-            *growth.entry(caller_id).or_default() += cost;
+            growth.insert(caller_id, caller_growth.saturating_add(cost));
+            *module_growth = (*module_growth).saturating_add(cost);
             changed_callers.insert(caller_id);
         }
     }
+
     changed_callers
 }
 
@@ -585,9 +762,16 @@ pub fn inline_module(
     let recursive = recursive_functions(&graph);
     let mut changed = HashSet::new();
     let mut growth = HashMap::new();
+    let mut module_growth = 0;
 
     for _ in 0..settings.max_inline_rounds {
-        let round_changed = inline_round(settings, module, &recursive, &mut growth);
+        let round_changed = inline_round(
+            settings,
+            module,
+            &recursive,
+            &mut growth,
+            &mut module_growth,
+        );
         if round_changed.is_empty() {
             break;
         }
@@ -883,5 +1067,144 @@ mod tests {
         );
         let definition = module.function(caller).unwrap().definition().unwrap();
         assert_eq!(definition.call_sites().len(), 3);
+    }
+
+    #[test]
+    fn constant_branch_argument_is_profitable_to_inline() {
+        let mut module = Module::new("constant_inline_test");
+
+        let mut callee_def = FunctionDef::new();
+        let entry = callee_def.entry();
+        let condition = callee_def.add_param(Type::Int1);
+        let fast = callee_def.create_block();
+        let slow = callee_def.create_block();
+        let fast_value = callee_def.make_int_const(fast, Type::Int32, 1);
+        let slow_value = callee_def.make_int_const(slow, Type::Int32, 100);
+        callee_def.make_jumpif(entry, condition, fast, vec![], slow, vec![]);
+        callee_def.make_ret(fast, Some(fast_value));
+        callee_def.make_ret(slow, Some(slow_value));
+        let callee = module.add_function(Function::define(
+            "constant_choose",
+            FunctionSignature::new(vec![Type::Int1], Type::Int32),
+            Linkage::Internal,
+            CallingConvention::C,
+            callee_def,
+        ));
+
+        let mut caller_def = FunctionDef::new();
+        let entry = caller_def.entry();
+        let constant = caller_def.make_int_const(entry, Type::Int1, 1);
+        let call = caller_def.make_call(entry, Type::Int32, callee, &[constant]);
+        caller_def.make_ret(entry, Some(call));
+        let caller = module.add_function(Function::define(
+            "caller",
+            FunctionSignature::new(vec![], Type::Int32),
+            Linkage::Internal,
+            CallingConvention::C,
+            caller_def,
+        ));
+
+        assert!(
+            inline_module(&InlinerSettings::default(), &mut module, &Triple::host())
+                .contains(&caller)
+        );
+        assert!(
+            module
+                .function(caller)
+                .unwrap()
+                .definition()
+                .unwrap()
+                .call_sites()
+                .is_empty()
+        );
+        module.verify().unwrap();
+    }
+
+    #[test]
+    fn rejects_large_unprofitable_callee() {
+        let mut module = Module::new("large_inline_test");
+        let mut callee_def = FunctionDef::new();
+        let entry = callee_def.entry();
+        let mut value = callee_def.make_int_const(entry, Type::Int32, 1);
+        for _ in 0..30 {
+            let one = callee_def.make_int_const(entry, Type::Int32, 1);
+            value = callee_def.make_int_add(entry, Type::Int32, value, one);
+        }
+        callee_def.make_ret(entry, Some(value));
+        let callee = module.add_function(Function::define(
+            "large",
+            FunctionSignature::new(vec![], Type::Int32),
+            Linkage::Internal,
+            CallingConvention::C,
+            callee_def,
+        ));
+
+        let mut caller_def = FunctionDef::new();
+        let entry = caller_def.entry();
+        let call = caller_def.make_call(entry, Type::Int32, callee, &[]);
+        caller_def.make_ret(entry, Some(call));
+        let caller = module.add_function(Function::define(
+            "caller",
+            FunctionSignature::new(vec![], Type::Int32),
+            Linkage::Internal,
+            CallingConvention::C,
+            caller_def,
+        ));
+
+        assert!(
+            inline_module(&InlinerSettings::default(), &mut module, &Triple::host()).is_empty()
+        );
+        assert_eq!(
+            module
+                .function(caller)
+                .unwrap()
+                .definition()
+                .unwrap()
+                .call_sites()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn respects_caller_and_module_growth_limits() {
+        let mut module = Module::new("growth_inline_test");
+        let mut callee_def = FunctionDef::new();
+        callee_def.make_ret(callee_def.entry(), None);
+        let callee = module.add_function(Function::define(
+            "leaf",
+            FunctionSignature::new(vec![], Type::Void),
+            Linkage::Internal,
+            CallingConvention::C,
+            callee_def,
+        ));
+
+        let mut caller_def = FunctionDef::new();
+        let entry = caller_def.entry();
+        caller_def.make_call(entry, Type::Void, callee, &[]);
+        caller_def.make_call(entry, Type::Void, callee, &[]);
+        caller_def.make_ret(entry, None);
+        let caller = module.add_function(Function::define(
+            "caller",
+            FunctionSignature::new(vec![], Type::Void),
+            Linkage::Internal,
+            CallingConvention::C,
+            caller_def,
+        ));
+
+        let mut settings = InlinerSettings::default();
+        settings.max_caller_growth = 1;
+        settings.max_module_growth = 1;
+        assert!(inline_module(&settings, &mut module, &Triple::host()).is_empty());
+        assert_eq!(
+            module
+                .function(caller)
+                .unwrap()
+                .definition()
+                .unwrap()
+                .call_sites()
+                .len(),
+            2
+        );
     }
 }

@@ -1,0 +1,22 @@
+module "inlining_profitability"
+
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
+define @choose(i1) -> i32 linkage(internal) {
+bb0(%condition: i1):
+  condbr %condition, bb1, bb2
+bb1:
+  ret 7
+bb2:
+  ret 99
+}
+
+define @main() -> i32 {
+bb0:
+  %one = iconst i1 1
+  %value = call i32 @choose(%one)
+  call void @putd(%value)
+  call void @putchar('\n')
+  ret 0
+}
