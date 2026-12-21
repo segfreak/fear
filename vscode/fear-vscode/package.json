@@ -1,0 +1,28 @@
+{
+  "name": "fear-language",
+  "displayName": "FEAR Language",
+  "description": "Syntax highlighting for FEAR textual IR",
+  "version": "0.0.2",
+  "publisher": "fear",
+  "engines": {
+    "vscode": "^1.80.0"
+  },
+  "categories": ["Programming Languages"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "fear",
+        "aliases": ["FEAR", "FEAR IR", "fear"],
+        "extensions": [".fear", ".ftm"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "fear",
+        "scopeName": "source.fear",
+        "path": "./syntaxes/fear.tmLanguage.json"
+      }
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 DOT  			?= dot
 DOTFLAGS		?= -Grankdir=TB -Granksep=1.2 -Gnodesep=0.3
-DOTIMG			?= png
+DOTIMG			?= svg
 
 CC 				?= cc
 CFLAGS 			?= -O2 -fPIC -Wall -Wextra -Werror

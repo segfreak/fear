@@ -1,0 +1,32 @@
+
+declare @fmod(f64, f64) -> f64
+declare @fmodf(f32, f32) -> f32
+
+define @fear.fmod(f64, f64) -> f64 {
+bb0(%x: f64, %y: f64):
+  ; todo: fmod implementation
+    %res = call f64 @fmod(%x, %y)
+    ret %res
+}
+
+define @fear.fmodf(f32, f32) -> f32 {
+bb0(%x: f32, %y: f32):
+  ; todo: fmodf implementation
+    %res = call f32 @fmodf(%x, %y)
+    ret %res
+}
+
+declare @putf(f32) -> void
+declare @putlf(f64) -> void
+declare @putchar(i32) -> void
+
+define @main() -> i32 {
+bb0:
+    %result = call f64 @fear.fmod(5.3, 2.0)
+    %result2 = call f32 @fear.fmodf(5.3, 2.0)
+    call void @putlf(%result)
+    call void @putchar('\n')
+    call void @putf(%result2)
+    call void @putchar('\n')
+    ret 0
+}

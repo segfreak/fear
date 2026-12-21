@@ -1,0 +1,534 @@
+
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "FEAR IR",
+  "scopeName": "source.fear",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#function-definitions" },
+    { "include": "#function-declarations" },
+    { "include": "#global-definitions" },
+    { "include": "#basic-blocks" },
+    { "include": "#assignments" },
+    { "include": "#instructions" },
+    { "include": "#attributes" },
+    { "include": "#types" },
+    { "include": "#ssa" },
+    { "include": "#symbols" },
+    { "include": "#constants" },
+    { "include": "#keywords" },
+    { "include": "#punctuation" }
+  ],
+
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.semicolon.fear",
+          "match": ";.*$"
+        }
+      ]
+    },
+
+    "strings": {
+      "name": "string.quoted.double.fear",
+      "begin": "\"",
+      "end": "\"",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.fear"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.fear"
+        }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.fear",
+          "match": "\\\\(?:[nrt0\\\\\"']|x[0-9a-fA-F]{2})"
+        }
+      ]
+    },
+
+    "function-definitions": {
+      "patterns": [
+        {
+          "name": "meta.function.definition.fear",
+          "begin": "\\b(define)\\s+",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.declaration.function.fear"
+            }
+          },
+          "end": "(?=\\{)",
+          "patterns": [
+            {
+              "name": "entity.name.function.fear",
+              "match": "@(?:[A-Za-z0-9_.$]+|\"(?:\\\\.|[^\"\\\\])*\")"
+            },
+            { "include": "#types" },
+            { "include": "#attributes" },
+            {
+              "name": "variable.parameter.fear",
+              "match": "%[A-Za-z0-9_.$+-]+"
+            },
+            { "include": "#constants" },
+            { "include": "#punctuation" }
+          ]
+        }
+      ]
+    },
+
+    "function-declarations": {
+      "patterns": [
+        {
+          "name": "meta.function.declaration.fear",
+          "begin": "\\b(declare)\\s+",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.declaration.function.fear"
+            }
+          },
+          "end": "$",
+          "patterns": [
+            {
+              "name": "entity.name.function.fear",
+              "match": "@(?:[A-Za-z0-9_.$]+|\"(?:\\\\.|[^\"\\\\])*\")"
+            },
+            { "include": "#types" },
+            { "include": "#attributes" },
+            {
+              "name": "variable.parameter.fear",
+              "match": "%[A-Za-z0-9_.$+-]+"
+            },
+            { "include": "#constants" },
+            { "include": "#punctuation" }
+          ]
+        }
+      ]
+    },
+
+    "global-definitions": {
+      "patterns": [
+        {
+          "name": "meta.global.definition.fear",
+          "begin": "\\b(global)\\s+",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.declaration.global.fear"
+            }
+          },
+          "end": "$",
+          "patterns": [
+            {
+              "name": "variable.other.global.fear",
+              "match": "@(?:[A-Za-z0-9_.$]+|\"(?:\\\\.|[^\"\\\\])*\")"
+            },
+            { "include": "#types" },
+            { "include": "#attributes" },
+            { "include": "#constants" },
+            { "include": "#strings" },
+            { "include": "#punctuation" }
+          ]
+        }
+      ]
+    },
+
+    "basic-blocks": {
+      "patterns": [
+        {
+          "name": "meta.block.fear",
+          "match": "\\b(bb[0-9]+)\\s*:",
+          "captures": {
+            "1": {
+              "name": "entity.name.label.block.fear"
+            }
+          }
+        }
+      ]
+    },
+
+    "assignments": {
+      "patterns": [
+        {
+          "name": "meta.assignment.fear",
+          "match": "(%[A-Za-z0-9_.$+-]+)(\\s*=)",
+          "captures": {
+            "1": {
+              "name": "variable.other.ssa.definition.fear"
+            },
+            "2": {
+              "name": "keyword.operator.assignment.fear"
+            }
+          }
+        }
+      ]
+    },
+
+    "instructions": {
+      "patterns": [
+        { "include": "#call-instructions" },
+        { "include": "#constant-instructions" },
+        { "include": "#memory-instructions" },
+        { "include": "#comparison-instructions" },
+        { "include": "#cast-instructions" },
+        { "include": "#arithmetic-instructions" },
+        { "include": "#address-instructions" },
+        { "include": "#control-instructions" },
+        { "include": "#select-instructions" }
+      ]
+    },
+
+    "call-instructions": {
+      "patterns": [
+        {
+          "name": "meta.instruction.call.fear",
+          "begin": "\\b(call|indcall)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.call.fear"
+            }
+          },
+          "end": "(?=;|$)",
+          "patterns": [
+            {
+              "name": "entity.name.function.call.fear",
+              "match": "@(?:[A-Za-z0-9_.$]+|\"(?:\\\\.|[^\"\\\\])*\")"
+            },
+            {
+              "name": "variable.other.ssa.callee.fear",
+              "match": "%[A-Za-z0-9_.$+-]+"
+            },
+            { "include": "#types" },
+            { "include": "#attributes" },
+            { "include": "#constants" },
+            { "include": "#punctuation" }
+          ]
+        }
+      ]
+    },
+
+    "constant-instructions": {
+      "patterns": [
+        {
+          "name": "meta.instruction.iconst.fear",
+          "begin": "\\b(iconst)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.instruction.constant.integer.fear"
+            }
+          },
+          "end": "(?=;|$)",
+          "patterns": [
+            { "include": "#types" },
+            { "include": "#constants" }
+          ]
+        },
+        {
+          "name": "meta.instruction.fconst.fear",
+          "begin": "\\b(fconst)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.instruction.constant.float.fear"
+            }
+          },
+          "end": "(?=;|$)",
+          "patterns": [
+            { "include": "#types" },
+            { "include": "#constants" }
+          ]
+        }
+      ]
+    },
+
+    "memory-instructions": {
+      "patterns": [
+        {
+          "name": "meta.instruction.memory.fear",
+          "begin": "\\b(load\\.volatile|store\\.volatile|load|store)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.memory.fear"
+            }
+          },
+          "end": "(?=;|$)",
+          "patterns": [
+            { "include": "#types" },
+            { "include": "#ssa" },
+            { "include": "#symbols" },
+            { "include": "#constants" },
+            { "include": "#attributes" }
+          ]
+        }
+      ]
+    },
+
+    "comparison-instructions": {
+      "patterns": [
+        {
+          "name": "meta.instruction.comparison.fear",
+          "begin": "\\b(cmp|fcmp)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.operator.comparison.fear"
+            }
+          },
+          "end": "(?=;|$)",
+          "patterns": [
+            {
+              "name": "constant.language.predicate.fear",
+              "match": "\\b(?:eq|ne|slt|sle|sgt|sge|ult|ule|ugt|uge|ord|oeq|one|olt|ole|ogt|oge|uno|ueq|une)\\b"
+            },
+            { "include": "#types" },
+            { "include": "#ssa" },
+            { "include": "#constants" }
+          ]
+        }
+      ]
+    },
+
+    "cast-instructions": {
+      "patterns": [
+        {
+          "name": "meta.instruction.cast.fear",
+          "begin": "\\b(cast|zext|sext|trunc|bitcast|sitofp|uitofp|fptosi|fptoui|fpromote|ftrunc|inttoptr|ptrtoint)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.cast.fear"
+            }
+          },
+          "end": "(?=;|$)",
+          "patterns": [
+            { "include": "#types" },
+            { "include": "#ssa" },
+            { "include": "#constants" }
+          ]
+        }
+      ]
+    },
+
+    "arithmetic-instructions": {
+      "patterns": [
+        {
+          "name": "meta.instruction.arithmetic.fear",
+          "begin": "\\b(fadd|fsub|fmul|fdiv|frem|fneg|add|sub|mul|sdiv|udiv|srem|urem|neg|and|or|xor|not|shl|lshr|ashr)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.operator.instruction.fear"
+            }
+          },
+          "end": "(?=;|$)",
+          "patterns": [
+            { "include": "#types" },
+            { "include": "#ssa" },
+            { "include": "#constants" }
+          ]
+        }
+      ]
+    },
+
+    "address-instructions": {
+      "patterns": [
+        {
+          "name": "meta.instruction.address.fear",
+          "begin": "\\b(alloca|nalloca|ptroffset|elementptr|globaddr|funcaddr)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.addressing.fear"
+            }
+          },
+          "end": "(?=;|$)",
+          "patterns": [
+            { "include": "#types" },
+            { "include": "#ssa" },
+            { "include": "#symbols" },
+            { "include": "#constants" }
+          ]
+        }
+      ]
+    },
+
+    "control-instructions": {
+      "patterns": [
+        {
+          "name": "meta.instruction.control.fear",
+          "begin": "\\b(br|condbr|ret)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.terminator.fear"
+            }
+          },
+          "end": "(?=;|$)",
+          "patterns": [
+            { "include": "#types" },
+            { "include": "#ssa" },
+            { "include": "#constants" }
+          ]
+        }
+      ]
+    },
+
+    "select-instructions": {
+      "patterns": [
+        {
+          "name": "meta.instruction.select.fear",
+          "begin": "\\b(select)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.instruction.fear"
+            }
+          },
+          "end": "(?=;|$)",
+          "patterns": [
+            { "include": "#types" },
+            { "include": "#ssa" },
+            { "include": "#constants" }
+          ]
+        }
+      ]
+    },
+
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.fear",
+          "match": "(?<![A-Za-z0-9_.$])(?:void|ptr|i1|i8|i16|i32|i64|f32|f64)(?![A-Za-z0-9_.$])"
+        }
+      ]
+    },
+
+    "attributes": {
+      "patterns": [
+        {
+          "name": "entity.other.attribute-name.fear",
+          "match": "\\b(?:linkage|callconv|align|size)\\b"
+        },
+        {
+          "name": "storage.modifier.linkage.fear",
+          "match": "\\b(?:internal|external|weak|default)\\b"
+        },
+        {
+          "name": "storage.modifier.global.fear",
+          "match": "\\b(?:writable|tls)\\b"
+        },
+        {
+          "name": "support.type.calling-convention.fear",
+          "match": "\\b(?:sysv|msabi|fast)\\b"
+        },
+        {
+          "name": "support.type.calling-convention.c.fear",
+          "match": "(?<=callconv\\s)c\\b"
+        }
+      ]
+    },
+
+    "ssa": {
+      "patterns": [
+        {
+          "name": "variable.other.ssa.fear",
+          "match": "%[A-Za-z0-9_.$+-]+"
+        }
+      ]
+    },
+
+    "symbols": {
+      "patterns": [
+        {
+          "name": "variable.other.symbol.quoted.fear",
+          "match": "@\"(?:\\\\.|[^\"\\\\])*\""
+        },
+        {
+          "name": "variable.other.symbol.fear",
+          "match": "@[A-Za-z0-9_.$]+"
+        }
+      ]
+    },
+
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.zeroinit.fear",
+          "match": "\\bzeroinit\\b"
+        },
+        {
+          "name": "constant.language.undef.fear",
+          "match": "\\bundef\\b"
+        },
+        {
+          "name": "constant.language.initializer.fear",
+          "match": "\\b(?:bytes|cstring)\\b"
+        },
+        {
+          "name": "constant.numeric.hex.fear",
+          "match": "(?<![A-Za-z0-9_])[-+]?0[xX][0-9A-Fa-f]+"
+        },
+        {
+          "name": "constant.numeric.float.fear",
+          "match": "(?<![A-Za-z0-9_])[-+]?(?:[0-9]+\\.[0-9]*|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?|(?<![A-Za-z0-9_])[-+]?[0-9]+[eE][-+]?[0-9]+"
+        },
+        {
+          "name": "constant.numeric.integer.fear",
+          "match": "(?<![A-Za-z0-9_])[-+]?[0-9]+"
+        },
+        {
+          "name": "constant.character.fear",
+          "begin": "'",
+          "end": "'",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.character.begin.fear"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.character.end.fear"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.fear",
+              "match": "\\\\(?:[nrt0\\\\']|x[0-9a-fA-F]{2})"
+            }
+          ]
+        }
+      ]
+    },
+
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.module.fear",
+          "match": "\\bmodule\\b"
+        }
+      ]
+    },
+
+    "punctuation": {
+      "patterns": [
+        {
+          "name": "punctuation.separator.comma.fear",
+          "match": ","
+        },
+        {
+          "name": "punctuation.section.arguments.begin.fear",
+          "match": "\\("
+        },
+        {
+          "name": "punctuation.section.arguments.end.fear",
+          "match": "\\)"
+        },
+        {
+          "name": "punctuation.separator.colon.fear",
+          "match": ":"
+        },
+        {
+          "name": "keyword.operator.assignment.fear",
+          "match": "="
+        }
+      ]
+    }
+  }
+}

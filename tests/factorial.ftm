@@ -1,0 +1,23 @@
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
+define @factorial(i32) -> i32 {
+bb0(%n: i32):
+  %is_zero = cmp eq %n, 0
+  condbr %is_zero, bb1, bb2
+bb1:
+  ret 1
+bb2:
+  %n_minus_one = sub i32 %n, 1
+  %recursive_result = call i32 @factorial(%n_minus_one)
+  %result = mul i32 %n, %recursive_result
+  ret %result
+}
+
+define @main() -> i32 {
+bb0:
+    %result = call i32 @factorial(5)
+    call void @putd(%result)
+    call void @putchar('\n')
+    ret 0
+}
