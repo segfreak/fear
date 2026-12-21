@@ -9,6 +9,7 @@ use cranelift::codegen::{
     isa::{CallConv, TargetIsa},
 };
 use cranelift::prelude::InstBuilder;
+use cranelift_codegen::ir::MemFlagsData;
 use cranelift_module::{DataDescription, DataId, Linkage as CLinkage};
 use target_lexicon::Triple;
 
@@ -599,7 +600,7 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
             }
         }
 
-        fx.finalize();
+        fx.finalize(self.module.target_config());
 
         let mut ctx = cranelift::codegen::Context::new();
         ctx.func = cl_func;
@@ -683,8 +684,11 @@ fn get_operand(
     }
 }
 
-fn normalize_i1(value: ClValue, fx: &mut cranelift::prelude::FunctionBuilder) -> ClValue {
-    fx.ins().band_imm(value, 1)
+fn normalize_i1(
+    value: ClValue,
+    fx: &mut cranelift::prelude::FunctionBuilder,
+) -> ClValue {
+    fx.ins().band_imm_u(value, 1)
 }
 
 // fn bool_to_b1(
@@ -798,7 +802,7 @@ fn compile_inst<M: cranelift_module::Module>(
     triple: &Triple,
     target_conf: cranelift::prelude::isa::TargetFrontendConfig,
 ) -> Result<()> {
-    use cranelift::prelude::{FloatCC, MemFlags};
+    use cranelift::prelude::{FloatCC, MemFlagsData};
 
     // log::trace!(
     //     "lowering inst: {:?}, operands: {:?}",
@@ -852,7 +856,7 @@ fn compile_inst<M: cranelift_module::Module>(
                 gv
             };
 
-            let ptr = fx.ins().global_value(pointer_type(triple)?, gv);
+            let ptr = fx.ins().symbol_value(pointer_type(triple)?, gv);
             values.insert(result, ptr);
         }
 
@@ -1035,15 +1039,6 @@ fn compile_inst<M: cranelift_module::Module>(
         }
 
         InstKind::Load { volatile } => {
-            if *volatile {
-                // return Err(CodegenError::UnsupportedOperation(
-                //     "volatile load is not supported by this lowering",
-                // ));
-                log::warn!(
-                    "volatile load is lowered as a regular load; volatile semantics are not preserved"
-                );
-            }
-
             let ptr = get_operand(def, inst.operands()[0], values, fx, triple)?;
 
             let result =
@@ -1051,26 +1046,17 @@ fn compile_inst<M: cranelift_module::Module>(
 
             let result_ty = map_type(triple, def.type_of(result))?;
 
-            let value = fx.ins().load(result_ty, MemFlags::new(), ptr, 0);
+            let value = fx.ins().load(result_ty, MemFlagsData::new().with_volatile(*volatile), ptr, 0);
 
             values.insert(result, value);
         }
 
         InstKind::Store { volatile } => {
-            if *volatile {
-                // return Err(CodegenError::UnsupportedOperation(
-                //     "volatile store is not supported by this lowering",
-                // ));
-                log::warn!(
-                    "volatile store is lowered as a regular store; volatile semantics are not preserved"
-                );
-            }
-
             let ptr = get_operand(def, inst.operands()[0], values, fx, triple)?;
 
             let value = get_operand(def, inst.operands()[1], values, fx, triple)?;
 
-            fx.ins().store(MemFlags::new(), value, ptr, 0);
+            fx.ins().store(MemFlagsData::new().with_volatile(*volatile), value, ptr, 0);
         }
 
         InstKind::PtrOffset => {
@@ -1369,7 +1355,7 @@ fn lower_cast(
             | (Type::Float32, Type::Int32)
             | (Type::Float64, Type::Int64) => {
                 fx.ins()
-                    .bitcast(cl_dst, cranelift::prelude::MemFlags::new(), src)
+                    .bitcast(cl_dst, MemFlagsData::new(), src)
             }
             _ if cl_src.bits() == cl_dst.bits() => src,
             _ => {
