@@ -140,26 +140,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let writer: Box<dyn std::io::Write> = match cli.output {
         Some(path) => Box::new(
             File::create(&path)
-                .map_err(|_| format!("failed to open/create file: {}", path.to_string_lossy()))?,
+                .map_err(|e| format!("failed to open file '{}': {e}", path.display()))?,
         ),
 
         None => {
             if config.output_type.is_text() {
                 Box::new(std::io::stdout())
             } else {
-                let default_path =
-                    PathBuf::from(&module.name).with_extension(config.output_type.extenstion());
+                let default_path = if module.name.is_empty() {
+                    cli.input.with_extension(config.output_type.extenstion())
+                } else {
+                    PathBuf::from(format!(
+                        "{}.{}",
+                        module.name,
+                        config.output_type.extenstion()
+                    ))
+                };
 
-                Box::new(File::create(&default_path).map_err(|_| {
+                Box::new(File::create(&default_path).map_err(|e| {
                     format!(
-                        "failed to open/create file: {}",
-                        default_path.to_string_lossy()
+                        "failed to open file '{}': {e}",
+                        default_path.display()
                     )
                 })?)
             }
         }
     };
-
     aot::compile_module(&module, &config, writer)?;
     Ok(())
 }
