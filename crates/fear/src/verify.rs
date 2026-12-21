@@ -66,6 +66,9 @@ pub enum VerifyError {
     #[error("type mismatch: expected {expected:?} got {got:?}")]
     TypeMismatch { expected: Type, got: Type },
 
+    #[error("invalid cast {1:?} on inst {0}: source {2:?} to destination {3:?}")]
+    InvalidCast(InstId, CastKind, Type, Type),
+
     #[error("undeclared function fn{0}")]
     UndeclaredFunction(FuncId),
 
@@ -80,6 +83,75 @@ pub enum VerifyError {
 
     #[error("undefined global !{0}")]
     UndefinedGlobal(GlobalId),
+}
+
+fn integer_width(ty: Type) -> Option<u32> {
+    match ty {
+        Type::Int1 => Some(1),
+        Type::Int8 => Some(8),
+        Type::Int16 => Some(16),
+        Type::Int32 => Some(32),
+        Type::Int64 => Some(64),
+        _ => None,
+    }
+}
+
+fn float_width(ty: Type) -> Option<u32> {
+    match ty {
+        Type::Float32 => Some(32),
+        Type::Float64 => Some(64),
+        _ => None,
+    }
+}
+
+fn valid_cast(kind: CastKind, source: Type, destination: Type) -> bool {
+    if source == destination {
+        return false;
+    }
+
+    match kind {
+        CastKind::Zext | CastKind::Sext => {
+            let (Some(source_width), Some(destination_width)) =
+                (integer_width(source), integer_width(destination))
+            else {
+                return false;
+            };
+            destination_width > source_width
+        }
+        CastKind::Trunc => {
+            let (Some(source_width), Some(destination_width)) =
+                (integer_width(source), integer_width(destination))
+            else {
+                return false;
+            };
+            destination_width < source_width
+        }
+        CastKind::Bitcast => {
+            let source_width = integer_width(source).or_else(|| float_width(source));
+            let destination_width = integer_width(destination).or_else(|| float_width(destination));
+            matches!((source_width, destination_width), (Some(s), Some(d)) if s == d)
+        }
+        CastKind::SIToFP | CastKind::UIToFP => {
+            integer_width(source).is_some() && float_width(destination).is_some()
+        }
+        CastKind::FPToSI | CastKind::FPToUI => {
+            float_width(source).is_some() && integer_width(destination).is_some()
+        }
+        CastKind::FPromote => {
+            matches!(
+                (float_width(source), float_width(destination)),
+                (Some(32), Some(64))
+            )
+        }
+        CastKind::FTrunc => {
+            matches!(
+                (float_width(source), float_width(destination)),
+                (Some(64), Some(32))
+            )
+        }
+        CastKind::IntToPtr => integer_width(source).is_some() && destination == Type::Pointer,
+        CastKind::PtrToInt => source == Type::Pointer && integer_width(destination).is_some(),
+    }
 }
 
 impl Module {
@@ -366,6 +438,26 @@ impl Module {
                     }
                 }
 
+                InstKind::Cast(kind) => {
+                    let Some(&source) = inst.operands.first() else {
+                        return Err(VerifyError::OperandCountMismatch(*id, nops));
+                    };
+                    let source_type = f.type_of(source);
+                    let destination_type = inst
+                        .result
+                        .map(|result| f.type_of(result))
+                        .unwrap_or(Type::Void);
+
+                    if !valid_cast(kind, source_type, destination_type) {
+                        return Err(VerifyError::InvalidCast(
+                            *id,
+                            kind,
+                            source_type,
+                            destination_type,
+                        ));
+                    }
+                }
+
                 InstKind::PtrOffset | InstKind::ElementPtr(_) => {
                     if inst.operands.len() != nops {
                         return Err(VerifyError::OperandCountMismatch(*id, nops));
@@ -488,5 +580,90 @@ impl Module {
         }
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn verify_cast(source: Type, destination: Type, kind: CastKind) -> Result<(), VerifyError> {
+        let mut module = Module::new("cast_verifier_test");
+        let mut definition = FunctionDef::new();
+        let entry = definition.entry();
+        let source_value = definition.add_param(source);
+        let _ = definition.make_cast(entry, kind, destination, source_value);
+        definition.make_ret(entry, None);
+
+        let function = Function::define(
+            "test",
+            FunctionSignature::new(vec![source], Type::Void),
+            Linkage::External,
+            CallingConvention::C,
+            definition,
+        );
+        let function_id = module.add_function(function);
+
+        match module.verify() {
+            Ok(()) => Ok(()),
+            Err(errors) => Err(errors[&function_id].clone()),
+        }
+    }
+
+    fn assert_invalid(source: Type, destination: Type, kind: CastKind) {
+        assert!(matches!(
+            verify_cast(source, destination, kind),
+            Err(VerifyError::InvalidCast(_, actual, _, _)) if actual == kind
+        ));
+    }
+
+    #[test]
+    fn validates_float_cast_widths() {
+        assert_invalid(Type::Float32, Type::Float32, CastKind::FTrunc);
+        assert_invalid(Type::Float32, Type::Float32, CastKind::FPromote);
+        assert!(verify_cast(Type::Float32, Type::Float64, CastKind::FPromote).is_ok());
+        assert!(verify_cast(Type::Float64, Type::Float32, CastKind::FTrunc).is_ok());
+        assert_invalid(Type::Float32, Type::Float64, CastKind::FTrunc);
+        assert_invalid(Type::Float64, Type::Float32, CastKind::FPromote);
+    }
+
+    #[test]
+    fn validates_integer_extension_and_truncation_widths() {
+        assert!(verify_cast(Type::Int8, Type::Int32, CastKind::Zext).is_ok());
+        assert!(verify_cast(Type::Int16, Type::Int64, CastKind::Sext).is_ok());
+        assert!(verify_cast(Type::Int64, Type::Int16, CastKind::Trunc).is_ok());
+
+        assert_invalid(Type::Int32, Type::Int32, CastKind::Zext);
+        assert_invalid(Type::Int64, Type::Int32, CastKind::Zext);
+        assert_invalid(Type::Int32, Type::Int32, CastKind::Sext);
+        assert_invalid(Type::Int64, Type::Int32, CastKind::Sext);
+        assert_invalid(Type::Int32, Type::Int32, CastKind::Trunc);
+        assert_invalid(Type::Int32, Type::Int64, CastKind::Trunc);
+    }
+
+    #[test]
+    fn validates_bitcast_and_numeric_conversion_categories() {
+        assert!(verify_cast(Type::Int32, Type::Float32, CastKind::Bitcast).is_ok());
+        assert!(verify_cast(Type::Float32, Type::Int32, CastKind::Bitcast).is_ok());
+        assert_invalid(Type::Int32, Type::Int32, CastKind::Bitcast);
+        assert_invalid(Type::Int32, Type::Int64, CastKind::Bitcast);
+
+        assert!(verify_cast(Type::Int32, Type::Float32, CastKind::SIToFP).is_ok());
+        assert!(verify_cast(Type::Int64, Type::Float64, CastKind::UIToFP).is_ok());
+        assert_invalid(Type::Float32, Type::Float64, CastKind::SIToFP);
+
+        assert!(verify_cast(Type::Float32, Type::Int32, CastKind::FPToSI).is_ok());
+        assert!(verify_cast(Type::Float64, Type::Int64, CastKind::FPToUI).is_ok());
+        assert_invalid(Type::Float32, Type::Float64, CastKind::FPToSI);
+        assert_invalid(Type::Int32, Type::Int64, CastKind::FPToSI);
+    }
+
+    #[test]
+    fn validates_pointer_cast_categories() {
+        assert!(verify_cast(Type::Int64, Type::Pointer, CastKind::IntToPtr).is_ok());
+        assert!(verify_cast(Type::Pointer, Type::Int64, CastKind::PtrToInt).is_ok());
+        assert_invalid(Type::Pointer, Type::Pointer, CastKind::Bitcast);
+        assert_invalid(Type::Float32, Type::Pointer, CastKind::IntToPtr);
+        assert_invalid(Type::Pointer, Type::Float32, CastKind::PtrToInt);
     }
 }
