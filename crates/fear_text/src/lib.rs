@@ -288,6 +288,9 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
         Unreachable => {
             w!(o, "unreachable");
         }
+        DebugTrap => {
+            w!(o, "debugtrap");
+        }
         _ => unreachable!("binary/unary handled above"),
     }
     o.push('\n');
@@ -1673,6 +1676,10 @@ fn parse_inst(
         }
         "unreachable" => {
             def.make_unreachable(blk);
+            ValueId::MAX
+        }
+        "debugtrap" => {
+            def.make_debugtrap(blk);
             ValueId::MAX
         }
 

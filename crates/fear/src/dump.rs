@@ -177,6 +177,10 @@ impl FunctionDef {
                 format!("funcaddr f{funcid}")
             }
             
+            InstKind::DebugTrap => {
+                format!("debugtrap")
+            }
+            
             InstKind::Unreachable => {
                 format!("unreachable")
             }

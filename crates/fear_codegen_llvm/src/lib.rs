@@ -3,6 +3,7 @@ use inkwell::{
     AddressSpace, FloatPredicate, IntPredicate,
     builder::Builder,
     context::Context,
+    intrinsics::Intrinsic,
     module::Module,
     targets::{InitializationConfig, Target, TargetMachine, TargetTriple},
     types::{AnyTypeEnum, BasicMetadataTypeEnum, BasicTypeEnum, FloatType, FunctionType, IntType},
@@ -517,7 +518,10 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let ty = def.type_of(inst.result_value().unwrap());
                 let val: BasicValueEnum = match ty {
                     Type::Float32 => {
-                        let int = self.context.i32_type().const_int(*bits & 0xffff_ffff, false);
+                        let int = self
+                            .context
+                            .i32_type()
+                            .const_int(*bits & 0xffff_ffff, false);
                         self.builder
                             .build_bit_cast(int, self.context.f32_type(), "")
                             .unwrap()
@@ -801,9 +805,18 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let result = self.builder.build_select(cond, tvalue, evalue, "").unwrap();
                 self.values.insert(inst.result_value().unwrap(), result);
             }
-            
+
             InstKind::Unreachable => {
                 self.builder.build_unreachable().unwrap();
+            }
+
+            InstKind::DebugTrap => {
+                let debugtrap =
+                    Intrinsic::find("llvm.debugtrap").expect("llvm.debugtrap intrinsic not found");
+                let debugtrap_fn = debugtrap
+                    .get_declaration(&self.module, &[])
+                    .expect("Failed to declare llvm.debugtrap");
+                self.builder.build_call(debugtrap_fn, &[], "").unwrap();
             }
         }
     }

@@ -16,13 +16,13 @@ pub struct InlinerSettings {
 impl Default for InlinerSettings {
     fn default() -> Self {
         Self {
-            max_inline_instructions: 24,
-            max_inline_blocks: 8,
-            max_caller_growth: 48,
-            max_module_growth: 256,
-            max_inline_rounds: 3,
-            loop_threshold_bonus: 16,
-            constant_argument_bonus: 6,
+            max_inline_instructions: 64,
+            max_inline_blocks: 16,
+            max_caller_growth: 128,
+            max_module_growth: 1024,
+            max_inline_rounds: 6,
+            loop_threshold_bonus: 24,
+            constant_argument_bonus: 12,
         }
     }
 }

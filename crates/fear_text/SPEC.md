@@ -457,7 +457,8 @@ void_instruction =
     | br_inst
     | condbr_inst
     | ret_inst
-    | unreachable_inst ;
+    | unreachable_inst
+    | debugtrap_inst  ;
 
 iconst_inst =
     "iconst", type, integer_literal ;
@@ -524,6 +525,9 @@ select_inst =
 
 globaddr_inst =
     "globaddr", symbol ;
+
+debugtrap_inst =
+    "debugtrap" ;
 
 call_instruction =
       direct_call_inst
@@ -2105,6 +2109,75 @@ A void function MUST NOT return a value.
 
 These constraints SHOULD be verified after parsing.
 
+## 9.19. Unreachable
+
+```fear
+unreachable
+```
+
+Marks a point in the control-flow graph that must not be reached during valid execution.
+
+The instruction has no operands and produces no SSA result. It indicates that the current basic block has no valid continuation and that reaching this point represents an invalid or impossible execution path.
+
+Typical uses include:
+
+- A branch that is logically impossible after all valid cases have been handled.
+- The end of a code path that cannot be reached according to the program's invariants.
+- A control-flow path for which no valid successor or return exists.
+
+`unreachable` is a control-flow terminator. It MUST be the final instruction in its basic block and MUST NOT have outgoing control-flow edges.
+
+Unlike `ret`, it does not return to the caller. Unlike `br` and `condbr`, it does not transfer control to another block. Unlike `debugtrap`, it does not request a debugger interruption; it expresses a control-flow fact.
+
+Executing `unreachable` is invalid. The resulting behavior is undefined unless a target execution environment or a more specific FEAR profile defines otherwise. Optimizers MAY use this instruction as an assumption that the corresponding path is not validly executable.
+
+Example:
+
+```fear
+define @classify(i32) -> i32 {
+bb0(%0: i32):
+  %1 = iconst i32 0
+  %2 = cmp eq i32 %0, %1
+  condbr %2, bb1(), bb2()
+
+bb1:
+  ret %1
+
+bb2:
+  unreachable
+}
+```
+
+A verifier SHOULD ensure that `unreachable` appears only as the final instruction of a basic block, in accordance with the general terminator rules.
+
+## 9.20. Debug Trap
+
+```fear
+debugtrap
+```
+
+Requests a debugger trap at the current point of execution.
+
+The instruction has no operands and produces no SSA result. Its purpose is to provide an explicit debugging breakpoint or trap point in the IR.
+
+The exact mechanism is target- and runtime-dependent. Depending on the execution environment, it may raise a debugger-visible trap, trigger a breakpoint exception, or invoke an equivalent debugging facility. If no debugger is attached, the behavior is determined by the target runtime.
+
+`debugtrap` is an ordinary instruction, not a control-flow terminator. It does not create or remove basic-block successors, and instructions following it remain in the same basic block. Whether execution can resume after the trap depends on the target and debugger.
+
+Example:
+
+```fear
+define @main() -> i32 {
+bb0:
+  %0 = iconst i32 42
+  debugtrap
+  %1 = add i32 %0, 1
+  ret %1
+}
+```
+
+A conforming parser MUST recognize `debugtrap` as a void instruction. A producer SHOULD emit it only when the target execution environment supports the requested debugging behavior.
+
 ---
 
 # 10. Control Flow and Terminators
@@ -3020,6 +3093,7 @@ This table summarizes the instruction spellings emitted by the current printer.
 | `cast` | Yes | Yes | No |
 | `select` | Yes | Yes | No |
 | `globaddr` | Yes | No | No |
+| `debugtrap` | No | No | No |
 | `br` | No | No | Yes |
 | `condbr` | No | No | Yes |
 | `ret` | No | No | Yes |

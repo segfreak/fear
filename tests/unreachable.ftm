@@ -13,6 +13,5 @@ bb2:
 define @main() -> i32 {
 bb0:
     %0 = call i1 @maybe_unreachable(false)
-    %1 = cast %0 zext i32
-    ret %1
+    ret 0
 }

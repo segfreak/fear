@@ -351,4 +351,8 @@ impl FunctionDef {
         let (i, _) = self.append_inst_base(block, InstKind::Unreachable, Type::Void, vec![]);
         self.set_terminator(block, i);
     }
+    
+    pub fn make_debugtrap(&mut self, block: BlockId) {
+        self.append_inst(block, InstKind::DebugTrap, Type::Void, vec![]);
+    }
 }

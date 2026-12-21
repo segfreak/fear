@@ -1,26 +1,54 @@
-
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
   "name": "FEAR IR",
   "scopeName": "source.fear",
   "patterns": [
-    { "include": "#comments" },
-    { "include": "#strings" },
-    { "include": "#function-definitions" },
-    { "include": "#function-declarations" },
-    { "include": "#global-definitions" },
-    { "include": "#basic-blocks" },
-    { "include": "#assignments" },
-    { "include": "#instructions" },
-    { "include": "#attributes" },
-    { "include": "#types" },
-    { "include": "#ssa" },
-    { "include": "#symbols" },
-    { "include": "#constants" },
-    { "include": "#keywords" },
-    { "include": "#punctuation" }
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#function-definitions"
+    },
+    {
+      "include": "#function-declarations"
+    },
+    {
+      "include": "#global-definitions"
+    },
+    {
+      "include": "#basic-blocks"
+    },
+    {
+      "include": "#assignments"
+    },
+    {
+      "include": "#instructions"
+    },
+    {
+      "include": "#attributes"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#ssa"
+    },
+    {
+      "include": "#symbols"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#punctuation"
+    }
   ],
-
   "repository": {
     "comments": {
       "patterns": [
@@ -30,7 +58,6 @@
         }
       ]
     },
-
     "strings": {
       "name": "string.quoted.double.fear",
       "begin": "\"",
@@ -52,7 +79,6 @@
         }
       ]
     },
-
     "function-definitions": {
       "patterns": [
         {
@@ -69,19 +95,26 @@
               "name": "entity.name.function.fear",
               "match": "@(?:[A-Za-z0-9_.$]+|\"(?:\\\\.|[^\"\\\\])*\")"
             },
-            { "include": "#types" },
-            { "include": "#attributes" },
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#attributes"
+            },
             {
               "name": "variable.parameter.fear",
               "match": "%[A-Za-z0-9_.$+-]+"
             },
-            { "include": "#constants" },
-            { "include": "#punctuation" }
+            {
+              "include": "#constants"
+            },
+            {
+              "include": "#punctuation"
+            }
           ]
         }
       ]
     },
-
     "function-declarations": {
       "patterns": [
         {
@@ -98,19 +131,26 @@
               "name": "entity.name.function.fear",
               "match": "@(?:[A-Za-z0-9_.$]+|\"(?:\\\\.|[^\"\\\\])*\")"
             },
-            { "include": "#types" },
-            { "include": "#attributes" },
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#attributes"
+            },
             {
               "name": "variable.parameter.fear",
               "match": "%[A-Za-z0-9_.$+-]+"
             },
-            { "include": "#constants" },
-            { "include": "#punctuation" }
+            {
+              "include": "#constants"
+            },
+            {
+              "include": "#punctuation"
+            }
           ]
         }
       ]
     },
-
     "global-definitions": {
       "patterns": [
         {
@@ -127,16 +167,25 @@
               "name": "variable.other.global.fear",
               "match": "@(?:[A-Za-z0-9_.$]+|\"(?:\\\\.|[^\"\\\\])*\")"
             },
-            { "include": "#types" },
-            { "include": "#attributes" },
-            { "include": "#constants" },
-            { "include": "#strings" },
-            { "include": "#punctuation" }
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#attributes"
+            },
+            {
+              "include": "#constants"
+            },
+            {
+              "include": "#strings"
+            },
+            {
+              "include": "#punctuation"
+            }
           ]
         }
       ]
     },
-
     "basic-blocks": {
       "patterns": [
         {
@@ -150,7 +199,6 @@
         }
       ]
     },
-
     "assignments": {
       "patterns": [
         {
@@ -167,21 +215,53 @@
         }
       ]
     },
-
     "instructions": {
       "patterns": [
-        { "include": "#call-instructions" },
-        { "include": "#constant-instructions" },
-        { "include": "#memory-instructions" },
-        { "include": "#comparison-instructions" },
-        { "include": "#cast-instructions" },
-        { "include": "#arithmetic-instructions" },
-        { "include": "#address-instructions" },
-        { "include": "#control-instructions" },
-        { "include": "#select-instructions" }
+        {
+          "include": "#call-instructions"
+        },
+        {
+          "include": "#constant-instructions"
+        },
+        {
+          "include": "#memory-instructions"
+        },
+        {
+          "include": "#comparison-instructions"
+        },
+        {
+          "include": "#cast-instructions"
+        },
+        {
+          "include": "#arithmetic-instructions"
+        },
+        {
+          "include": "#address-instructions"
+        },
+        {
+          "include": "#control-instructions"
+        },
+        {
+          "include": "#select-instructions"
+        },
+        {
+          "include": "#debug-instructions"
+        }
       ]
     },
-
+    "debug-instructions": {
+      "patterns": [
+        {
+          "name": "meta.instruction.debug.fear",
+          "match": "\\b(debugtrap)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.instruction.debug.fear"
+            }
+          }
+        }
+      ]
+    },
     "call-instructions": {
       "patterns": [
         {
@@ -202,15 +282,22 @@
               "name": "variable.other.ssa.callee.fear",
               "match": "%[A-Za-z0-9_.$+-]+"
             },
-            { "include": "#types" },
-            { "include": "#attributes" },
-            { "include": "#constants" },
-            { "include": "#punctuation" }
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#attributes"
+            },
+            {
+              "include": "#constants"
+            },
+            {
+              "include": "#punctuation"
+            }
           ]
         }
       ]
     },
-
     "constant-instructions": {
       "patterns": [
         {
@@ -223,8 +310,12 @@
           },
           "end": "(?=;|$)",
           "patterns": [
-            { "include": "#types" },
-            { "include": "#constants" }
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#constants"
+            }
           ]
         },
         {
@@ -237,13 +328,16 @@
           },
           "end": "(?=;|$)",
           "patterns": [
-            { "include": "#types" },
-            { "include": "#constants" }
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#constants"
+            }
           ]
         }
       ]
     },
-
     "memory-instructions": {
       "patterns": [
         {
@@ -256,16 +350,25 @@
           },
           "end": "(?=;|$)",
           "patterns": [
-            { "include": "#types" },
-            { "include": "#ssa" },
-            { "include": "#symbols" },
-            { "include": "#constants" },
-            { "include": "#attributes" }
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#ssa"
+            },
+            {
+              "include": "#symbols"
+            },
+            {
+              "include": "#constants"
+            },
+            {
+              "include": "#attributes"
+            }
           ]
         }
       ]
     },
-
     "comparison-instructions": {
       "patterns": [
         {
@@ -282,14 +385,19 @@
               "name": "constant.language.predicate.fear",
               "match": "\\b(?:eq|ne|slt|sle|sgt|sge|ult|ule|ugt|uge|ord|oeq|one|olt|ole|ogt|oge|uno|ueq|une)\\b"
             },
-            { "include": "#types" },
-            { "include": "#ssa" },
-            { "include": "#constants" }
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#ssa"
+            },
+            {
+              "include": "#constants"
+            }
           ]
         }
       ]
     },
-
     "cast-instructions": {
       "patterns": [
         {
@@ -302,14 +410,19 @@
           },
           "end": "(?=;|$)",
           "patterns": [
-            { "include": "#types" },
-            { "include": "#ssa" },
-            { "include": "#constants" }
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#ssa"
+            },
+            {
+              "include": "#constants"
+            }
           ]
         }
       ]
     },
-
     "arithmetic-instructions": {
       "patterns": [
         {
@@ -322,14 +435,19 @@
           },
           "end": "(?=;|$)",
           "patterns": [
-            { "include": "#types" },
-            { "include": "#ssa" },
-            { "include": "#constants" }
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#ssa"
+            },
+            {
+              "include": "#constants"
+            }
           ]
         }
       ]
     },
-
     "address-instructions": {
       "patterns": [
         {
@@ -342,15 +460,22 @@
           },
           "end": "(?=;|$)",
           "patterns": [
-            { "include": "#types" },
-            { "include": "#ssa" },
-            { "include": "#symbols" },
-            { "include": "#constants" }
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#ssa"
+            },
+            {
+              "include": "#symbols"
+            },
+            {
+              "include": "#constants"
+            }
           ]
         }
       ]
     },
-
     "control-instructions": {
       "patterns": [
         {
@@ -363,14 +488,19 @@
           },
           "end": "(?=;|$)",
           "patterns": [
-            { "include": "#types" },
-            { "include": "#ssa" },
-            { "include": "#constants" }
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#ssa"
+            },
+            {
+              "include": "#constants"
+            }
           ]
         }
       ]
     },
-
     "select-instructions": {
       "patterns": [
         {
@@ -383,14 +513,19 @@
           },
           "end": "(?=;|$)",
           "patterns": [
-            { "include": "#types" },
-            { "include": "#ssa" },
-            { "include": "#constants" }
+            {
+              "include": "#types"
+            },
+            {
+              "include": "#ssa"
+            },
+            {
+              "include": "#constants"
+            }
           ]
         }
       ]
     },
-
     "types": {
       "patterns": [
         {
@@ -399,7 +534,6 @@
         }
       ]
     },
-
     "attributes": {
       "patterns": [
         {
@@ -424,7 +558,6 @@
         }
       ]
     },
-
     "ssa": {
       "patterns": [
         {
@@ -433,7 +566,6 @@
         }
       ]
     },
-
     "symbols": {
       "patterns": [
         {
@@ -446,7 +578,6 @@
         }
       ]
     },
-
     "constants": {
       "patterns": [
         {
@@ -496,7 +627,6 @@
         }
       ]
     },
-
     "keywords": {
       "patterns": [
         {
@@ -505,7 +635,6 @@
         }
       ]
     },
-
     "punctuation": {
       "patterns": [
         {

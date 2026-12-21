@@ -214,11 +214,14 @@ pub enum InstKind {
     /// select {cond} {then_value}, {else_value}
     Select,
 
-    // globaddr {global}
+    /// globaddr {global}
     GlobalAddr(GlobalId),
 
-    // funcaddr {func}
+    /// funcaddr {func}
     FuncAddr(FuncId),
+    
+    /// debugtrap
+    DebugTrap,
 }
 
 impl InstKind {
@@ -226,7 +229,7 @@ impl InstKind {
         // call has optional result, but store doesnt have a result
         matches!(
             self,
-            Self::Call(_) | Self::CallIndirect(_, _) | Self::Store { .. }
+            Self::Call(_) | Self::CallIndirect(_, _) | Self::Store { .. } | Self::DebugTrap
         )
     }
 
@@ -236,6 +239,7 @@ impl InstKind {
         match self {
             IConst(_) | FConst(_) => 0,
             Unreachable => 0,
+            DebugTrap => 0,
             Undef => 0,
             GlobalAddr(_) => 0,
             FuncAddr(_) => 0,
@@ -281,6 +285,7 @@ impl InstKind {
             Self::GlobalAddr(_) => 0,
             Self::FuncAddr(_) => 0,
             Self::Unreachable => 0,
+            Self::DebugTrap => 0,
             Self::Undef => 0, // Purely a compiler placeholder, emits zero instructions.
             Self::IConst(_) => 0, // Almost always encoded as an immediate or zeroed via XOR.
             Self::FConst(_) => 1, // May force a constant pool load on RISC architectures.
@@ -337,11 +342,15 @@ impl InstKind {
     }
 
     pub fn has_side_effects(&self) -> bool {
-        self.is_call() || self.is_memory()
+        self.is_call() || self.is_memory() || self.is_debugtrap()
+    }
+    
+    pub fn is_debugtrap(&self) -> bool {
+        matches!(self, Self::DebugTrap)
     }
 
     pub(crate) fn may_trap(&self) -> bool {
-        matches!(self, Self::Div { .. } | Self::Rem { .. })
+        matches!(self, Self::DebugTrap | Self::Div { .. } | Self::Rem { .. })
     }
 
     pub fn is_terminator(&self) -> bool {
