@@ -5,7 +5,7 @@ use std::{fs, io};
 use clap::builder::Styles;
 use clap::builder::styling::{AnsiColor, Effects};
 use fear::Module;
-use fear::prelude::OptLevel;
+use fear::passes::Pipeline;
 use target_lexicon::Triple;
 
 pub fn styles() -> Styles {
@@ -26,8 +26,13 @@ pub fn read_module(path: &Path) -> io::Result<Module> {
     }
 }
 
-pub fn optimize_module(module: &mut Module, triple: &Triple, level: OptLevel) {
+pub fn optimize_module(
+    module: &mut Module,
+    triple: &Triple,
+    pipeline: Pipeline,
+    max_pipeline_iterations: u32,
+) {
     module.verify().expect("pre-opt verify failed");
-    module.optimize(level, triple);
+    module.optimize(pipeline, triple, max_pipeline_iterations);
     module.verify().expect("post-opt verify failed");
 }

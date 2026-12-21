@@ -33,7 +33,7 @@ impl Default for JitConfig {
     fn default() -> Self {
         Self {
             backend: Backend::new_for_jit().expect("backend new_for_jit failure"),
-            opt_level: OptLevel::Default,
+            opt_level: OptLevel::default(),
             pic: false,
         }
     }
@@ -565,7 +565,7 @@ mod tests {
     fn jit_config_default() {
         let config = JitConfig::default();
 
-        assert_eq!(config.opt_level, OptLevel::Default);
+        assert_eq!(config.opt_level, OptLevel::default());
         assert!(!config.pic);
     }
 

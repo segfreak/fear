@@ -89,7 +89,7 @@ impl Module {
             .iter_functions()
             .filter(|(_, f)| f.definition().is_some())
         {
-            if let Err(e) = self.verify_function(f) {
+            if let Err(e) = self.verify_function(id, f) {
                 errs.insert(id, e.clone());
                 log::error!("at {}::{} - {}", self.name, f.name, e);
             }
@@ -98,9 +98,18 @@ impl Module {
         if errs.is_empty() { Ok(()) } else { Err(errs) }
     }
 
-    fn verify_function(&self, fun: &Function) -> Result<(), VerifyError> {
+    fn verify_function(&self, fid: FuncId, fun: &Function) -> Result<(), VerifyError> {
         let sig = fun.signature.clone();
         let f = fun.definition().unwrap();
+
+        if f.entry_block().params().len() != sig.params.len() {
+            return Err(VerifyError::BadEntryParams(fid));
+        }
+        for (entry_param, signature_type) in f.entry_block().params().iter().zip(&sig.params) {
+            if f.type_of(*entry_param) != *signature_type {
+                return Err(VerifyError::BadEntryParams(fid));
+            }
+        }
 
         // block verify
         for (bid, block) in f.blocks() {
@@ -457,6 +466,23 @@ impl Module {
             for succ in block.succs() {
                 if !f.blocks().contains_key(succ) {
                     return Err(VerifyError::InvalidSuccessor(*bid, *succ));
+                }
+                if !f
+                    .block(*succ)
+                    .is_some_and(|target| target.preds().contains(bid))
+                {
+                    return Err(VerifyError::InvalidSuccessor(*bid, *succ));
+                }
+            }
+            for pred in block.preds() {
+                if !f.blocks().contains_key(pred) {
+                    return Err(VerifyError::InvalidSuccessor(*pred, *bid));
+                }
+                if !f
+                    .block(*pred)
+                    .is_some_and(|source| source.succs().contains(bid))
+                {
+                    return Err(VerifyError::InvalidSuccessor(*bid, *pred));
                 }
             }
         }

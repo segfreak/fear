@@ -1,6 +1,6 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, str::FromStr};
 
-use crate::*;
+use crate::{passes::inline::InlinerSettings, *};
 use target_lexicon::Triple;
 
 use super::{FuncId, Module};
@@ -11,6 +11,7 @@ pub mod vn;
 pub mod constfold;
 pub mod dce;
 pub mod dse;
+pub mod inline;
 pub(crate) mod int;
 pub mod mem2reg;
 pub mod simplify;
@@ -26,12 +27,152 @@ pub enum PassKind {
     CommonSubexpressionElimination,
     DeadStoreElimination,
     TailRecursionElimination,
+    Inlining,
     Simplify,
     GlobalValueNumbering,
     CFGSimplify,
     Mem2Reg,
     TrivialComparesFolding,
-    SCCP,
+}
+
+impl PassKind {
+    pub fn is_function_pass(&self) -> bool {
+        use PassKind::*;
+
+        matches!(
+            self,
+            ConstantFolding
+                | DeadCodeElimination
+                | StrengthReduction
+                | CommonSubexpressionElimination
+                | DeadStoreElimination
+                | TailRecursionElimination
+                | Simplify
+                | GlobalValueNumbering
+                | CFGSimplify
+                | Mem2Reg
+                | TrivialComparesFolding
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Pipeline {
+    pub passes: Vec<PassKind>,
+}
+
+impl Pipeline {
+    pub fn new(passes: impl Into<Vec<PassKind>>) -> Self {
+        Self {
+            passes: passes.into(),
+        }
+    }
+
+    pub fn from_opt_level(level: OptLevel) -> Self {
+        let passes = match level {
+            OptLevel::None => vec![],
+
+            OptLevel::Basic => vec![
+                PassKind::Mem2Reg,
+                PassKind::ConstantFolding,
+                PassKind::Simplify,
+                PassKind::TrivialComparesFolding,
+                PassKind::CommonSubexpressionElimination,
+                PassKind::DeadCodeElimination,
+                PassKind::CFGSimplify,
+            ],
+            OptLevel::Standard => vec![
+                PassKind::ConstantFolding,
+                PassKind::Simplify,
+                PassKind::StrengthReduction,
+                PassKind::Mem2Reg,
+                PassKind::GlobalValueNumbering,
+                PassKind::CFGSimplify,
+                PassKind::TrivialComparesFolding,
+                PassKind::CommonSubexpressionElimination,
+                PassKind::DeadStoreElimination,
+                PassKind::DeadCodeElimination,
+                PassKind::TailRecursionElimination,
+            ],
+            OptLevel::Aggressive => vec![
+                PassKind::Mem2Reg,
+                PassKind::Inlining,
+                PassKind::ConstantFolding,
+                PassKind::Simplify,
+                PassKind::TrivialComparesFolding,
+                PassKind::GlobalValueNumbering,
+                PassKind::CommonSubexpressionElimination,
+                PassKind::StrengthReduction,
+                PassKind::DeadStoreElimination,
+                PassKind::DeadCodeElimination,
+                PassKind::TailRecursionElimination,
+                PassKind::CFGSimplify,
+                PassKind::ConstantFolding,
+                PassKind::Simplify,
+                PassKind::GlobalValueNumbering,
+                PassKind::DeadCodeElimination,
+                PassKind::CFGSimplify,
+            ],
+        };
+
+        Self::new(passes)
+    }
+
+    pub fn from_str(input: &str) -> Result<Self, String> {
+        let trimmed = input.trim();
+        if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
+            return Ok(Self::from_opt_level(OptLevel::None));
+        }
+        if trimmed.eq_ignore_ascii_case("basic") {
+            return Ok(Self::from_opt_level(OptLevel::Basic));
+        }
+        if trimmed.eq_ignore_ascii_case("standard") {
+            return Ok(Self::from_opt_level(OptLevel::Standard));
+        }
+        if trimmed.eq_ignore_ascii_case("aggressive") {
+            return Ok(Self::from_opt_level(OptLevel::Aggressive));
+        }
+
+        let mut passes = Vec::new();
+        for (index, raw_name) in trimmed.split(',').enumerate() {
+            let name = raw_name.trim().to_ascii_lowercase().replace('_', "-");
+            if name.is_empty() {
+                return Err(format!("empty pass name at position {}", index + 1));
+            }
+            let pass = match name.as_str() {
+                "constant-folding" | "constant-fold" | "constfold" => PassKind::ConstantFolding,
+                "dead-code-elimination" | "dce" => PassKind::DeadCodeElimination,
+                "strength-reduction" | "strengthreduce" => PassKind::StrengthReduction,
+                "common-subexpression-elimination" | "cse" => {
+                    PassKind::CommonSubexpressionElimination
+                }
+                "dead-store-elimination" | "dse" => PassKind::DeadStoreElimination,
+                "tail-recursion-elimination" | "tre" => PassKind::TailRecursionElimination,
+                "inline" | "inlining" => PassKind::Inlining,
+                "simplify" => PassKind::Simplify,
+                "global-value-numbering" | "gvn" => PassKind::GlobalValueNumbering,
+                "cfg-simplify" | "cfg" => PassKind::CFGSimplify,
+                "mem2reg" => PassKind::Mem2Reg,
+                "trivial-compares-folding" | "tcf" => PassKind::TrivialComparesFolding,
+                _ => {
+                    return Err(format!(
+                        "unknown pass `{raw_name}` at position {}",
+                        index + 1
+                    ));
+                }
+            };
+            passes.push(pass);
+        }
+        Ok(Self { passes })
+    }
+}
+
+impl FromStr for Pipeline {
+    type Err = String;
+
+    fn from_str(input: &str) -> Result<Self, Self::Err> {
+        Pipeline::from_str(input)
+    }
 }
 
 #[derive(Debug, Default)]
@@ -40,131 +181,293 @@ pub struct PassResult {
     pub passes: Vec<PassKind>,
 }
 
-pub struct PassManager;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct OptConfig {
-    // optimization level
-    pub level: OptLevel,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PassManager {
+    pipeline: Pipeline,
 }
 
 impl PassManager {
-    pub fn run_function(cfg: OptConfig, triple: &Triple, m: &mut Module, f: FuncId) -> PassResult {
-        log::trace!("running optimizer via: {:?}", cfg);
+    pub fn from_pipeline(pipeline: Pipeline) -> Self {
+        Self { pipeline }
+    }
+
+    pub fn from_opt_level(level: OptLevel) -> Self {
+        Self::from_pipeline(Pipeline::from_opt_level(level))
+    }
+
+    pub fn pipeline(&self) -> &Pipeline {
+        &self.pipeline
+    }
+
+    pub fn run_function(
+        &self,
+        triple: &Triple,
+        module: &mut Module,
+        function: FuncId,
+        max_pipeline_iterations: u32,
+    ) -> PassResult {
         let mut result = PassResult::default();
-
-        macro_rules! fnhash {
-            () => {
-                m.function_mut(f).unwrap().definition().unwrap().as_hash()
-            };
-        }
-
-        let before_hash = fnhash!();
-
-        loop {
-            let mut run = Vec::new();
-            let before_hash = fnhash!();
-
-            macro_rules! run_pass {
-                ($pass:expr, $kind:expr) => {
-                    if $pass(m, f, triple) {
-                        log::trace!("performed pass: {:?}", $kind);
-                        run.push($kind);
-                        m.function_mut(f)
-                            .unwrap()
-                            .definition_mut()
-                            .unwrap()
-                            .reconstruct();
-                    }
-                };
+        for _ in 0..max_pipeline_iterations {
+            let mut changed = false;
+            for &pass in &self.pipeline.passes {
+                if pass == PassKind::Inlining {
+                    continue;
+                }
+                if run_function_pass(pass, module, function, triple) {
+                    module
+                        .function_mut(function)
+                        .and_then(Function::definition_mut)
+                        .expect("function pass target must have a body")
+                        .reconstruct();
+                    result.changed = true;
+                    changed = true;
+                    result.passes.push(pass);
+                }
             }
-
-            if cfg.level >= OptLevel::Default {
-                run_pass!(constfold::constfold, PassKind::ConstantFolding);
-                run_pass!(simplify::simplify, PassKind::Simplify);
-                run_pass!(
-                    strength_reduction::strength_reduction,
-                    PassKind::StrengthReduction
-                );
-                run_pass!(vn::gvn::gvn, PassKind::GlobalValueNumbering);
-                run_pass!(vn::cse::cse, PassKind::CommonSubexpressionElimination);
-                run_pass!(cfg::cfg, PassKind::CFGSimplify);
-                run_pass!(tcf::tcf, PassKind::TrivialComparesFolding);
-                run_pass!(dse::dse, PassKind::DeadStoreElimination);
-                run_pass!(dce::dce, PassKind::DeadCodeElimination);
-                run_pass!(tre::tre, PassKind::TailRecursionElimination);
-                run_pass!(mem2reg::mem2reg, PassKind::Mem2Reg);
-            }
-
-            let changed = fnhash!() != before_hash;
-            if changed {
-                log::debug!("performed {:?} passes", run);
-            }
-
             if !changed {
                 break;
             }
-
-            result.passes.extend(run);
         }
-
-        result.changed = fnhash!() != before_hash;
-
         result
     }
 
-    pub fn run_module(
-        cfg: OptConfig,
+    pub fn run(
+        &self,
         triple: &Triple,
-        m: &mut Module,
+        module: &mut Module,
+        max_pipeline_iterations: u32,
+        inliner_settings: Option<InlinerSettings>,
     ) -> HashMap<FuncId, PassResult> {
-        let mut tmp = HashMap::new();
-
-        let func_ids: Vec<FuncId> = m
+        let mut function_ids: Vec<_> = module
             .iter_functions()
-            .filter_map(|(id, f)| {
-                if f.definition().is_some() {
-                    Some(id)
-                } else {
-                    None
-                }
-            })
+            .filter_map(|(id, function)| function.is_definition().then_some(id))
+            .collect();
+        function_ids.sort_unstable();
+        let mut results: HashMap<_, _> = function_ids
+            .iter()
+            .copied()
+            .map(|id| (id, PassResult::default()))
             .collect();
 
-        for func_id in func_ids {
-            let pass_result = PassManager::run_function(cfg, triple, m, func_id);
+        for iteration in 0..max_pipeline_iterations {
+            let mut changed_this_iteration = false;
+            for &pass in &self.pipeline.passes {
+                if pass == PassKind::Inlining {
+                    let inlined = inline::inline_module(
+                        &inliner_settings.unwrap_or_default(),
+                        module,
+                        triple,
+                    );
+                    if !inlined.is_empty() {
+                        changed_this_iteration = true;
+                        for function in inlined {
+                            let result = results.entry(function).or_default();
+                            result.changed = true;
+                            result.passes.push(PassKind::Inlining);
+                        }
+                    }
+                    continue;
+                }
 
-            let func_name = &m.functions[&func_id].name;
+                for &function in &function_ids {
+                    if !run_function_pass(pass, module, function, triple) {
+                        continue;
+                    }
+                    module
+                        .function_mut(function)
+                        .and_then(Function::definition_mut)
+                        .expect("function pass target must have a body")
+                        .reconstruct();
+                    changed_this_iteration = true;
+                    let result = results.get_mut(&function).unwrap();
+                    result.changed = true;
+                    result.passes.push(pass);
+                }
+            }
 
-            log::debug!(
-                "{} passes for {}: {:?}",
-                pass_result.passes.len(),
-                func_name,
-                pass_result.passes
+            log::trace!(
+                "pipeline iteration {} changed module: {}",
+                iteration,
+                changed_this_iteration
             );
-
-            // if pass_result.changed {
-            //     log::trace!("after passes:\n{}", m.dump_function(func_id));
-            // }
-
-            tmp.insert(func_id, pass_result);
+            if !changed_this_iteration {
+                break;
+            }
         }
 
-        tmp
+        for (&function, result) in &results {
+            let name = &module.functions[&function].name;
+            log::debug!(
+                "{} passes for {}: {:?}",
+                result.passes.len(),
+                name,
+                result.passes
+            );
+        }
+        results
+    }
+}
+
+impl Default for PassManager {
+    fn default() -> Self {
+        Self::from_opt_level(OptLevel::Standard)
+    }
+}
+
+fn run_function_pass(
+    pass: PassKind,
+    module: &mut Module,
+    function: FuncId,
+    triple: &Triple,
+) -> bool {
+    if !pass.is_function_pass() {
+        return false;
+    }
+
+    match pass {
+        PassKind::ConstantFolding => constfold::constfold(module, function, triple),
+        PassKind::DeadCodeElimination => dce::dce(module, function, triple),
+        PassKind::StrengthReduction => {
+            strength_reduction::strength_reduction(module, function, triple)
+        }
+        PassKind::CommonSubexpressionElimination => vn::cse::cse(module, function, triple),
+        PassKind::DeadStoreElimination => dse::dse(module, function, triple),
+        PassKind::TailRecursionElimination => tre::tre(module, function, triple),
+        PassKind::Simplify => simplify::simplify(module, function, triple),
+        PassKind::GlobalValueNumbering => vn::gvn::gvn(module, function, triple),
+        PassKind::CFGSimplify => cfg::cfg(module, function, triple),
+        PassKind::Mem2Reg => mem2reg::mem2reg(module, function, triple),
+        PassKind::TrivialComparesFolding => tcf::tcf(module, function, triple),
+        _ => unreachable!(),
     }
 }
 
 impl Module {
-    pub fn optimize_with_options(
+    pub fn optimize(
         &mut self,
-        cfg: OptConfig,
+        pipeline: Pipeline,
         triple: &Triple,
+        max_pipeline_iterations: u32,
     ) -> HashMap<FuncId, PassResult> {
-        PassManager::run_module(cfg, triple, self)
+        let manager = PassManager::from_pipeline(pipeline);
+        manager.run(triple, self, max_pipeline_iterations, None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prelude::*;
+
+    #[test]
+    fn parses_ordered_pass_names_and_aliases() {
+        let pipeline = Pipeline::from_str("inline, constfold, gvn, dead-code-elimination").unwrap();
+        assert_eq!(
+            pipeline.passes,
+            vec![
+                PassKind::Inlining,
+                PassKind::ConstantFolding,
+                PassKind::GlobalValueNumbering,
+                PassKind::DeadCodeElimination,
+            ]
+        );
+        assert_eq!(
+            "cfg-simplify,mem2reg".parse::<Pipeline>().unwrap().passes,
+            vec![PassKind::CFGSimplify, PassKind::Mem2Reg]
+        );
     }
 
-    pub fn optimize(&mut self, level: OptLevel, triple: &Triple) -> HashMap<FuncId, PassResult> {
-        let cfg = OptConfig { level };
-        self.optimize_with_options(cfg, triple)
+    #[test]
+    fn accepts_empty_and_named_optimization_level_pipelines() {
+        assert!(Pipeline::from_str("").unwrap().passes.is_empty());
+        assert!(Pipeline::from_str("none").unwrap().passes.is_empty());
+        assert_eq!(
+            Pipeline::from_str("basic").unwrap(),
+            Pipeline::from_opt_level(OptLevel::Basic)
+        );
+        assert_eq!(
+            PassManager::from_opt_level(OptLevel::Aggressive).pipeline(),
+            &Pipeline::from_opt_level(OptLevel::Aggressive)
+        );
+    }
+
+    #[test]
+    fn rejects_empty_entries_and_unknown_passes() {
+        assert!(Pipeline::from_str("simplify,,gvn").is_err());
+        assert!(Pipeline::from_str("simplify,imaginary-pass").is_err());
+    }
+
+    #[test]
+    fn manager_executes_custom_module_pipeline_and_reports_inlining() {
+        let mut module = Module::new("pipeline_test");
+        let mut callee_def = FunctionDef::new();
+        let callee_entry = callee_def.entry();
+        let argument = callee_def.add_param(Type::Int32);
+        let result = callee_def.make_int_add(callee_entry, Type::Int32, argument, argument);
+        callee_def.make_ret(callee_entry, Some(result));
+        let callee = module.add_function(Function::define(
+            "twice",
+            FunctionSignature::new(vec![Type::Int32], Type::Int32),
+            Linkage::Internal,
+            CallingConvention::C,
+            callee_def,
+        ));
+
+        let mut caller_def = FunctionDef::new();
+        let caller_entry = caller_def.entry();
+        let argument = caller_def.add_param(Type::Int32);
+        let result = caller_def.make_call(caller_entry, Type::Int32, callee, &[argument]);
+        caller_def.make_ret(caller_entry, Some(result));
+        let caller = module.add_function(Function::define(
+            "caller",
+            FunctionSignature::new(vec![Type::Int32], Type::Int32),
+            Linkage::Internal,
+            CallingConvention::C,
+            caller_def,
+        ));
+
+        let manager = PassManager::from_pipeline(Pipeline::new(vec![PassKind::Inlining]));
+        let results = manager.run(&Triple::host(), &mut module, 32, None);
+
+        assert!(results[&caller].changed);
+        assert!(results[&caller].passes.contains(&PassKind::Inlining));
+        assert!(
+            module
+                .function(caller)
+                .unwrap()
+                .definition()
+                .unwrap()
+                .call_sites()
+                .is_empty()
+        );
+        module.verify().unwrap();
+    }
+
+    #[test]
+    fn manager_executes_custom_function_pipeline() {
+        let mut module = Module::new("function_pipeline_test");
+        let mut definition = FunctionDef::new();
+        let entry = definition.entry();
+        let lhs = definition.make_int_const(entry, Type::Int32, 2);
+        let rhs = definition.make_int_const(entry, Type::Int32, 3);
+        let result = definition.make_int_add(entry, Type::Int32, lhs, rhs);
+        definition.make_ret(entry, Some(result));
+        let function = module.add_function(Function::define(
+            "add_constants",
+            FunctionSignature::new(vec![], Type::Int32),
+            Linkage::Internal,
+            CallingConvention::C,
+            definition,
+        ));
+        let manager = PassManager::from_pipeline(Pipeline::new(vec![PassKind::ConstantFolding]));
+
+        let result = manager.run_function(&Triple::host(), &mut module, function, 32);
+
+        assert!(result.changed);
+        assert_eq!(result.passes, vec![PassKind::ConstantFolding]);
+        let definition = module.function(function).unwrap().definition().unwrap();
+        let returned = definition.block(definition.entry()).unwrap().term.unwrap();
+        let return_value = definition.inst(returned).unwrap().operands[0];
+        assert_eq!(definition.int_const(return_value), Some(5));
     }
 }

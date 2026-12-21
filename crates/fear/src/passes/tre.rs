@@ -101,54 +101,87 @@ pub fn tre(module: &mut Module, fid: FuncId, _triple: &Triple) -> bool {
     def.block_mut(loop_header).unwrap().term = entry_term;
     def.block_mut(entry_block).unwrap().term = None;
 
-    let entry_succs = def.entry_block().succs.clone();
-    def.block_mut(loop_header).unwrap().succs = entry_succs.clone();
-    def.block_mut(entry_block).unwrap().succs = vec![loop_header];
-
-    for succ in &entry_succs {
-        let preds = &mut def.block_mut(*succ).unwrap().preds;
-        for p in preds.iter_mut() {
-            if *p == entry_block {
-                *p = loop_header;
-            }
-        }
-    }
-
-    def.block_mut(loop_header).unwrap().preds = vec![entry_block];
-
     let entry_param_ids = def.entry_block().params.clone();
     def.make_jump(entry_block, loop_header, entry_param_ids);
 
-    for (call_id, term_id, bid) in candidates {
+    for (call_id, term_id, original_block) in candidates {
+        let block = if original_block == entry_block {
+            loop_header
+        } else {
+            original_block
+        };
         let call_args = def.inst(call_id).unwrap().operands.clone();
-
-        def.remove_inst(call_id);
 
         let new_term = Inst {
             kind: InstKind::Jump(loop_header),
             operands: call_args,
-            parent: bid,
+            parent: block,
             result: None,
         };
 
-        def.replace_inst(term_id, new_term);
-
-        {
-            let block = def.block_mut(bid).unwrap();
-            block.term = Some(term_id);
-
-            if !block.succs.contains(&loop_header) {
-                block.succs.push(loop_header);
-            }
-        }
-
-        {
-            let header = def.block_mut(loop_header).unwrap();
-            if !header.preds.contains(&bid) {
-                header.preds.push(bid);
-            }
-        }
+        assert!(def.replace_inst(term_id, new_term));
+        def.remove_inst(call_id);
     }
 
+    def.recompute_control_flow();
+
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removes_self_tail_call_and_keeps_cfg_valid() {
+        let mut module = Module::new("tail_call_test");
+        let function = module.declare_function(
+            "count",
+            FunctionSignature::new(vec![Type::Int32], Type::Int32),
+            Linkage::Internal,
+            CallingConvention::C,
+        );
+        let mut definition = FunctionDef::new();
+        let entry = definition.entry();
+        let argument = definition.add_param(Type::Int32);
+        let recursive_result = definition.make_call(entry, Type::Int32, function, &[argument]);
+        definition.make_ret(entry, Some(recursive_result));
+        module.set_definition(function, definition).unwrap();
+
+        assert!(tre(&mut module, function, &Triple::host()));
+        let definition = module.function(function).unwrap().definition().unwrap();
+        assert!(definition.call_sites().is_empty());
+        module.verify().unwrap();
+    }
+
+    #[test]
+    fn removes_branch_tail_call_from_non_entry_block() {
+        let mut module = Module::new("branch_tail_call_test");
+        let function = module.declare_function(
+            "count",
+            FunctionSignature::new(vec![Type::Int32], Type::Int32),
+            Linkage::Internal,
+            CallingConvention::C,
+        );
+        let mut definition = FunctionDef::new();
+        let entry = definition.entry();
+        let argument = definition.add_param(Type::Int32);
+        let zero = definition.make_int_const(entry, Type::Int32, 0);
+        let base_case = definition.create_block();
+        let recursive_case = definition.create_block();
+        let is_zero = definition.make_int_cmp(entry, IntCmp::Eq, argument, zero);
+        definition.make_jumpif(entry, is_zero, base_case, vec![], recursive_case, vec![]);
+        definition.make_ret(base_case, Some(zero));
+        let one = definition.make_int_const(recursive_case, Type::Int32, 1);
+        let next_argument = definition.make_int_sub(recursive_case, Type::Int32, argument, one);
+        let recursive_result =
+            definition.make_call(recursive_case, Type::Int32, function, &[next_argument]);
+        definition.make_ret(recursive_case, Some(recursive_result));
+        module.set_definition(function, definition).unwrap();
+
+        assert!(tre(&mut module, function, &Triple::host()));
+        let definition = module.function(function).unwrap().definition().unwrap();
+        assert!(definition.call_sites().is_empty());
+        module.verify().unwrap();
+    }
 }

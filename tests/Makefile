@@ -11,9 +11,9 @@ OBJDUMP			?= objdump
 CARGO_PROFILE	?=
 CARGO_TARGET_DIR ?= target
 FEARC 			?= cargo run --quiet --bin fearc --
-FEARC_FLAGS 	?= --pic --opt none --backend-opt full --host-cpu -b $(BACKEND)
-FEAROPT 		?= cargo run --quiet --bin fear-opt --
-FEAROPT_FLAGS 	?= --opt default
+FEARC_FLAGS 	?= --pic --opt none --backend-opt aggressive --host-cpu -b $(BACKEND)
+FEAROPT 		?= RUST_LOG=fear=debug cargo run --quiet --bin fear-opt --
+FEAROPT_FLAGS 	?= --opt aggressive
 FEARDUMP 		?= cargo run --quiet --bin fear-dump --
 FEARDIS 		?= cargo run --quiet --bin fear-dis --
 FEARJIT 		?= cargo run --quiet --bin fear-jit --

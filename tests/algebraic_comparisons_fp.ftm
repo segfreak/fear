@@ -109,7 +109,7 @@ bb0(%x: i32, %y: i32):
   ret %r
 }
 
-define @select_same(i32, i32) -> i32 {
+define @select_same(i1, i32) -> i32 {
 bb0(%condition: i1, %x: i32):
   %r = select i32 %condition, %x, %x
   ret %r
@@ -188,7 +188,8 @@ bb0:
   call void @emit(%v10)
   %v11 = call i32 @select_true(%forty_two, %seventeen)
   call void @emit(%v11)
-  %v12 = call i32 @select_same(0, %x)
+  %false_select = iconst i1 0
+  %v12 = call i32 @select_same(%false_select, %x)
   call void @emit(%v12)
   %nan = cast i64 0x7ff8000000000000 bitcast f64
   %infinity = cast i64 0x7ff0000000000000 bitcast f64

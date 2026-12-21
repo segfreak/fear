@@ -1,0 +1,54 @@
+module "inlining"
+
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
+define @add_one(i32) -> i32 {
+bb0(%x: i32):
+  %r = add i32 %x, 1
+  ret %r
+}
+
+define @constant_answer() -> i32 {
+bb0:
+  ret 42
+}
+
+define @choose(i1, i32, i32) -> i32 {
+bb0(%condition: i1, %then_value: i32, %else_value: i32):
+  condbr %condition, bb1, bb2
+bb1:
+  %then_result = add i32 %then_value, 1
+  ret %then_result
+bb2:
+  %else_result = sub i32 %else_value, 1
+  ret %else_result
+}
+
+define @print_line(i32) -> void {
+bb0(%value: i32):
+  call void @putd(%value)
+  call void @putchar(i32 10)
+  ret
+}
+
+define @recursive_not_tail(i32) -> i32 {
+bb0(%value: i32):
+  %recursive_result = call i32 @recursive_not_tail(%value)
+  %result = add i32 %recursive_result, 1
+  ret %result
+}
+
+define @main() -> i32 {
+bb0:
+  %leaf = call i32 @add_one(4)
+  call void @print_line(%leaf)
+  %answer = call i32 @constant_answer()
+  call void @print_line(%answer)
+  %then_result = call i32 @choose(true, 10, 20)
+  call void @print_line(%then_result)
+  %else_result = call i32 @choose(false, 10, 20)
+  call void @print_line(%else_result)
+  call void @print_line(77)
+  ret 0
+}

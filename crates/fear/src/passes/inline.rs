@@ -723,7 +723,9 @@ mod tests {
         definition.make_ret(entry, Some(result));
         module.set_definition(recursive, definition).unwrap();
 
-        assert!(inline_module(&InlinerSettings::default(), &mut module, &Triple::host()).is_empty());
+        assert!(
+            inline_module(&InlinerSettings::default(), &mut module, &Triple::host()).is_empty()
+        );
         assert_eq!(
             module
                 .function(recursive)
@@ -801,7 +803,10 @@ mod tests {
             )
             .is_some()
         );
-        assert!(inline_module(&InlinerSettings::default(), &mut module, &Triple::host()).contains(&caller));
+        assert!(
+            inline_module(&InlinerSettings::default(), &mut module, &Triple::host())
+                .contains(&caller)
+        );
         module.verify().unwrap();
         let caller_definition = module.function(caller).unwrap().definition().unwrap();
         assert!(caller_definition.call_sites().is_empty());
@@ -873,7 +878,9 @@ mod tests {
             caller_definition,
         ));
 
-        assert!(inline_module(&InlinerSettings::default(), &mut module, &Triple::host()).is_empty());
+        assert!(
+            inline_module(&InlinerSettings::default(), &mut module, &Triple::host()).is_empty()
+        );
         let definition = module.function(caller).unwrap().definition().unwrap();
         assert_eq!(definition.call_sites().len(), 3);
     }

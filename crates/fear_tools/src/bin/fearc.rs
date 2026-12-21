@@ -1,4 +1,5 @@
 use clap::*;
+use fear::passes::Pipeline;
 use fear::prelude::*;
 use fear_compiler_api::aot::OutputType;
 use fear_compiler_api::{Backend, aot};
@@ -63,9 +64,33 @@ struct Cli {
     /// Optimization level.
     ///
     /// Controls the intensity of IR and backend optimization passes applied
-    /// before code generation.
-    #[arg(long = "opt", value_enum, value_name = "LEVEL", default_value_t = OptLevel::None)]
+    /// prior to JIT compilation.
+    #[arg(
+        long = "opt",
+        value_enum,
+        value_name = "LEVEL",
+        default_value_t = OptLevel::None
+    )]
     opt_level: OptLevel,
+
+    /// Custom optimization pipeline.
+    ///
+    /// Accepts a comma-separated list of optimization passes.
+    /// Cannot be used together with `--opt`.
+    #[arg(long = "pipeline", value_name = "PASSES", conflicts_with = "opt_level")]
+    pipeline: Option<Pipeline>,
+
+    /// Maximum number of optimization pipeline iterations.
+    ///
+    /// The pipeline is repeatedly executed until no pass makes changes
+    /// or this iteration limit is reached.
+    #[arg(
+        long = "max-pipeline-iterations",
+        value_name = "COUNT",
+        default_value_t = 8,
+        value_parser = clap::value_parser!(u32).range(1..)
+    )]
+    max_pipeline_iterations: u32,
 
     /// Foreign backend optimization level.
     ///
@@ -96,10 +121,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let output_type = cli.output_type.unwrap_or(OutputType::Object);
     let triple = cli.triple.unwrap_or_else(Triple::host);
-    let level = cli.opt_level;
 
     let mut module = read_module(&cli.input)?;
-    optimize_module(&mut module, &triple, level);
+
+    let pipeline = cli
+        .pipeline
+        .unwrap_or(Pipeline::from_opt_level(cli.opt_level));
+    optimize_module(&mut module, &triple, pipeline, cli.max_pipeline_iterations);
 
     let config = aot::CompilerConfig::new(
         output_type,

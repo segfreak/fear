@@ -129,6 +129,7 @@ impl Type {
     Debug,
     Clone,
     Copy,
+    Default,
     PartialEq,
     Eq,
     PartialOrd,
@@ -138,9 +139,11 @@ impl Type {
     serde::Deserialize,
 )]
 pub enum OptLevel {
+    #[default]
     None,
-    Default,
-    Full,
+    Basic,
+    Standard,
+    Aggressive,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]

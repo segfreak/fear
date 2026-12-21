@@ -43,8 +43,8 @@ impl ToCraneliftOptLevel for OptLevel {
     fn to_cranelift(self) -> cranelift::codegen::settings::OptLevel {
         match self {
             OptLevel::None => cranelift::codegen::settings::OptLevel::None,
-            OptLevel::Default => cranelift::codegen::settings::OptLevel::Speed,
-            OptLevel::Full => cranelift::codegen::settings::OptLevel::SpeedAndSize,
+            OptLevel::Basic | OptLevel::Standard => cranelift::codegen::settings::OptLevel::Speed,
+            OptLevel::Aggressive => cranelift::codegen::settings::OptLevel::SpeedAndSize,
         }
     }
 }

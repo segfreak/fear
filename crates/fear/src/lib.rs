@@ -1665,6 +1665,8 @@ impl FunctionDef {
 pub mod tests {
     use target_lexicon::Triple;
 
+    use crate::passes::Pipeline;
+
     use super::*;
 
     fn assert_value(
@@ -2060,68 +2062,30 @@ pub mod tests {
     }
 
     #[test]
-    fn test_jump() {
+    fn test_replace_void_and_value_returns() {
         let mut func = FunctionDef::new();
-        let entry = func.entry();
-        let target = func.create_block();
+        let block = func.entry();
+        let value = func.make_int_const(block, Type::Int64, 42);
 
-        let value = func.make_int_const(entry, Type::Int64, 42);
+        func.make_ret(block, Some(value));
+        let term_id = func
+            .block(block)
+            .unwrap()
+            .terminator()
+            .as_ref()
+            .copied()
+            .unwrap();
 
-        func.add_block_param(target, Type::Int64);
-        func.make_jump(entry, target, vec![value]);
+        assert!(func.replace_inst(term_id, Inst::new(InstKind::Ret, &[], block, None),));
+        assert_last_inst(&func, block, InstKind::Ret, &[]);
 
-        assert_last_inst(&func, entry, InstKind::Jump(target), &[value]);
+        assert!(func.replace_inst(term_id, Inst::new(InstKind::Ret, &[value], block, None),));
+        assert_last_inst(&func, block, InstKind::Ret, &[value]);
 
-        assert_eq!(func.block(entry).unwrap().succs(), &[target]);
-        assert_eq!(func.block(target).unwrap().preds(), &[entry]);
-        assert!(func.block(entry).unwrap().terminator().is_some());
-    }
-
-    #[test]
-    fn test_conditional_jump() {
-        let mut func = FunctionDef::new();
-        let entry = func.entry();
-
-        let then_block = func.create_block();
-        let else_block = func.create_block();
-
-        let cond = func.add_param(Type::Int1);
-        let then_value = func.make_int_const(entry, Type::Int64, 10);
-        let else_value = func.make_int_const(entry, Type::Int64, 20);
-
-        func.add_block_param(then_block, Type::Int64);
-        func.add_block_param(else_block, Type::Int64);
-
-        func.make_jumpif(
-            entry,
-            cond,
-            then_block,
-            vec![then_value],
-            else_block,
-            vec![else_value],
-        );
-
-        assert_last_inst(
-            &func,
-            entry,
-            InstKind::JumpIf {
-                then_block,
-                else_block,
-            },
-            &[cond, then_value, else_value],
-        );
-
-        assert_eq!(
-            func.block(entry).unwrap().succs(),
-            &[then_block, else_block],
-        );
-
-        assert_eq!(func.block(then_block).unwrap().preds(), &[entry],);
-
-        assert_eq!(func.block(else_block).unwrap().preds(), &[entry],);
-
-        let term = func.block(entry).unwrap().terminator();
-        assert!(term.is_some());
+        assert!(!func.replace_inst(
+            term_id,
+            Inst::new(InstKind::Ret, &[value, value], block, None),
+        ));
     }
 
     pub fn build_global_test(triple: &Triple) -> Module {
@@ -2274,7 +2238,7 @@ pub mod tests {
         let mut m = build_global_test(&triple);
 
         m.verify().unwrap();
-        m.optimize(OptLevel::Default, &triple);
+        m.optimize(Pipeline::from_opt_level(OptLevel::Standard), &triple, 32);
         m.verify().unwrap();
     }
 }

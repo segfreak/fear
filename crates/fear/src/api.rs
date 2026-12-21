@@ -540,6 +540,17 @@ impl FunctionDef {
                 1 + then_bb.params.len() + else_bb.params.len()
             }
 
+            InstKind::Ret => {
+                if to.operands.len() > 1 {
+                    log::warn!(
+                        "cannot replace instruction {id}: Ret expects zero or one operands, got {}",
+                        to.operands.len()
+                    );
+                    return false;
+                }
+                usize::MAX
+            }
+
             _ => to.kind.operand_count(),
         };
 

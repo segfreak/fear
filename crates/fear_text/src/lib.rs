@@ -1163,7 +1163,12 @@ impl Ctx<'_> {
 
         if ty.is_integer() {
             let v = c.int_or_char_literal_impl::<i128>(&w, "integer")?;
-            return Ok(def.make_int_const(blk, ty, v as i64));
+            let v = match v {
+                v if ((i64::MIN as i128)..=(i64::MAX as i128)).contains(&v) => v as i64,
+                v if v >= 0 && v <= u64::MAX as i128 => v as u64 as i64,
+                _ => return c.err("integer constant does not fit in i64 storage"),
+            };
+            return Ok(def.make_int_const(blk, ty, v));
         }
 
         match ty {
@@ -1458,7 +1463,12 @@ fn parse_inst(
         "iconst" => {
             let ty: Type = c.val("type")?;
             let v: i128 = c.int_or_char_literal("integer")?;
-            def.make_int_const(blk, ty, v as i64)
+            let v = match v {
+                v if ((i64::MIN as i128)..=(i64::MAX as i128)).contains(&v) => v as i64,
+                v if v >= 0 && v <= u64::MAX as i128 => v as u64 as i64,
+                _ => return c.err("integer constant does not fit in i64 storage"),
+            };
+            def.make_int_const(blk, ty, v)
         }
         "fconst" => {
             let ty: Type = c.val("type")?;
@@ -1761,5 +1771,18 @@ bb0:
         // println!("{}", print_module(&m));
         println!("{}", m.dump());
         m.verify().unwrap();
+    }
+
+    #[test]
+    fn rejects_integer_constant_outside_i64_storage() {
+        let src = r#"
+module "t"
+define @test() -> i32 {
+bb0:
+  %x = iconst i32 170141183460469231731687303715884105728
+  ret %x
+}
+"#;
+        assert!(parse_module(src).is_err());
     }
 }

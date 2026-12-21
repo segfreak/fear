@@ -78,7 +78,7 @@ impl Default for CompilerConfig {
             backend: Backend::new_for_aot(OutputType::Object).unwrap_or(Backend::Dummy),
             output_type: OutputType::Object,
             triple: Triple::host(),
-            opt_level: OptLevel::Default,
+            opt_level: OptLevel::default(),
             pic: true,
             host_cpu: false,
         }
