@@ -285,6 +285,9 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
                 w!(o, "ret {}", vlist(ops));
             }
         }
+        Unreachable => {
+            w!(o, "unreachable");
+        }
         _ => unreachable!("binary/unary handled above"),
     }
     o.push('\n');
@@ -1666,6 +1669,10 @@ fn parse_inst(
                 Some(ctx.value_of(def, blk, c, ctx.retype)?)
             };
             def.make_ret(blk, v);
+            ValueId::MAX
+        }
+        "unreachable" => {
+            def.make_unreachable(blk);
             ValueId::MAX
         }
 

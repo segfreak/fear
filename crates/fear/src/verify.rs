@@ -545,6 +545,7 @@ impl Module {
                     }
 
                     InstKind::Ret => {}
+                    InstKind::Unreachable => {}
 
                     _ => {
                         if inst.kind.is_terminator() {

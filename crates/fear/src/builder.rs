@@ -346,4 +346,9 @@ impl FunctionDef {
         );
         self.set_terminator(block, i);
     }
+
+    pub fn make_unreachable(&mut self, block: BlockId) {
+        let (i, _) = self.append_inst_base(block, InstKind::Unreachable, Type::Void, vec![]);
+        self.set_terminator(block, i);
+    }
 }

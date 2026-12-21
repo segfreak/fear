@@ -801,6 +801,10 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 let result = self.builder.build_select(cond, tvalue, evalue, "").unwrap();
                 self.values.insert(inst.result_value().unwrap(), result);
             }
+            
+            InstKind::Unreachable => {
+                self.builder.build_unreachable().unwrap();
+            }
         }
     }
 

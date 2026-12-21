@@ -70,7 +70,7 @@ A textual IR file represents exactly one module.
 
 The top-level structure is:
 
-```text
+```fear
 module "module_name"
 
 <module items>
@@ -89,7 +89,7 @@ A module MAY contain forward references to functions and globals, provided that 
 
 ## 2.1. Example
 
-```text
+```fear
 module "example"
 
 global @counter internal writable align 4 size 4 = bytes [00 00 00 00]
@@ -146,7 +146,7 @@ A semicolon (`;`) starts a comment.
 
 A comment extends from the semicolon to the end of the current line.
 
-```text
+```fear
 ; This is a comment.
 
 define @main() -> i32 {
@@ -164,7 +164,7 @@ Comments are ignored by the parser and are not preserved by the printer.
 
 The following characters are structural punctuation:
 
-```text
+```fear
 ( ) , : = { }
 ```
 
@@ -186,7 +186,7 @@ The sequence `->` is a single word token and represents the function return type
 
 A word token consists of one or more characters from the following set:
 
-```text
+```fear
 A-Z
 a-z
 0-9
@@ -202,7 +202,7 @@ $
 
 Examples:
 
-```text
+```fear
 module
 define
 i32
@@ -228,13 +228,13 @@ Two forms are supported.
 
 An unquoted symbol consists of `@` followed by a non-empty sequence of ASCII alphanumeric characters or the following characters:
 
-```text
+```fear
 _ . $
 ```
 
 Examples:
 
-```text
+```fear
 @main
 @printf
 @global
@@ -246,7 +246,7 @@ Examples:
 
 A quoted symbol consists of `@` followed by a string literal.
 
-```text
+```fear
 @"symbol with spaces"
 @"operator+"
 @"some-global"
@@ -260,7 +260,7 @@ The symbol's semantic name does not include the leading `@` or the quotation mar
 
 A string literal is enclosed in double quotes.
 
-```text
+```fear
 "hello"
 "hello world"
 "line\nbreak"
@@ -281,7 +281,7 @@ The following escape sequences are supported:
 
 Examples:
 
-```text
+```fear
 "hello\nworld"
 "quote: \""
 "path: C:\\temp"
@@ -298,7 +298,7 @@ A string literal is a sequence of characters, not necessarily a null-terminated 
 
 Character literals are enclosed in single quotes.
 
-```text
+```fear
 'A'
 '0'
 '\n'
@@ -456,7 +456,8 @@ void_instruction =
       store_inst
     | br_inst
     | condbr_inst
-    | ret_inst ;
+    | ret_inst
+    | unreachable_inst ;
 
 iconst_inst =
     "iconst", type, integer_literal ;
@@ -542,6 +543,9 @@ condbr_inst =
 
 ret_inst =
     "ret", [ operand ] ;
+    
+unreachable_inst =
+    "unreachable" ;
 
 branch_target =
     block_identifier,
@@ -703,13 +707,13 @@ The module header identifies the module.
 
 Syntax:
 
-```text
+```fear
 module "name"
 ```
 
 Example:
 
-```text
+```fear
 module "math"
 ```
 
@@ -729,13 +733,13 @@ Global objects are declared at module scope.
 
 Syntax:
 
-```text
+```fear
 global @name linkage [attributes] [= initializer]
 ```
 
 Example:
 
-```text
+```fear
 global @counter internal writable align 4 size 4 = bytes [00 00 00 00]
 ```
 
@@ -762,7 +766,7 @@ The default linkage variant is determined by the Rust `Default` implementation f
 
 Marks the global as writable.
 
-```text
+```fear
 global @counter internal writable
 ```
 
@@ -772,7 +776,7 @@ When omitted, the parser initializes the writable flag to `false`.
 
 Marks the global as thread-local storage.
 
-```text
+```fear
 global @thread_counter internal tls
 ```
 
@@ -782,7 +786,7 @@ When omitted, the parser initializes the TLS flag to `false`.
 
 Specifies the global alignment.
 
-```text
+```fear
 global @data internal align 16
 ```
 
@@ -796,7 +800,7 @@ Alignment validity beyond integer parsing is a semantic property of the IR and S
 
 Specifies the global object size.
 
-```text
+```fear
 global @buffer internal size 128
 ```
 
@@ -810,7 +814,7 @@ The relationship between declared size, initializer size and alignment is govern
 
 ### Zero initializer
 
-```text
+```fear
 global @data internal align 4 size 4 = zeroinit
 ```
 
@@ -820,13 +824,13 @@ The initializer represents a sequence of zero bytes whose length is determined b
 
 Examples:
 
-```text
+```fear
 = zeroinit
 ```
 
 ### Byte initializer
 
-```text
+```fear
 global @data internal align 4 size 4 = bytes [DE AD BE EF]
 ```
 
@@ -836,7 +840,7 @@ Each byte consists of exactly two hexadecimal digits.
 
 Examples:
 
-```text
+```fear
 = bytes [00]
 = bytes [00 01 02 03]
 = bytes [DE AD BE EF]
@@ -850,7 +854,7 @@ The global's size and alignment remain separate properties.
 
 ### C-string initializer
 
-```text
+```fear
 global @message internal size 6 = cstring "hello"
 ```
 
@@ -862,7 +866,7 @@ A `cstring` initializer is not interchangeable with an arbitrary byte initialize
 
 ## 6.4. Global Examples
 
-```text
+```fear
 global @counter internal writable align 4 size 4 = bytes [00 00 00 00]
 
 global @constant internal align 8 size 8 = bytes [2A 00 00 00 00 00 00 00]
@@ -898,13 +902,13 @@ A function is represented by either a declaration or a definition.
 
 Syntax:
 
-```text
+```fear
 declare @name(parameter_types) -> return_type
 ```
 
 Example:
 
-```text
+```fear
 declare @puts(ptr) -> i32
 declare @abort() -> void
 declare @memcpy(ptr, ptr, i64) -> ptr
@@ -918,7 +922,7 @@ It defines the function's signature and attributes.
 
 Syntax:
 
-```text
+```fear
 define @name(parameter_types) -> return_type {
     ...
 }
@@ -926,7 +930,7 @@ define @name(parameter_types) -> return_type {
 
 Example:
 
-```text
+```fear
 define @add(i32, i32) -> i32 {
 bb0(%0: i32, %1: i32):
   %2 = add i32 %0, %1
@@ -938,7 +942,7 @@ The function body consists of basic blocks.
 
 ## 7.3. Function Attributes
 
-```text
+```fear
 define @main() -> i32 linkage(internal) callconv(C) {
 bb0:
   %0 = iconst i32 0
@@ -978,7 +982,7 @@ A function signature contains:
 
 The parameter list may be empty.
 
-```text
+```fear
 define @empty() -> void {
 bb0:
   ret
@@ -997,7 +1001,7 @@ Function arguments are represented by entry block parameters.
 
 Example:
 
-```text
+```fear
 define @sum(i32, i32) -> i32 {
 bb0(%0: i32, %1: i32):
   %2 = add i32 %0, %1
@@ -1023,7 +1027,7 @@ Each basic block is identified by a `bb`-prefixed identifier.
 
 Syntax:
 
-```text
+```fear
 %0
 %1
 %42
@@ -1046,7 +1050,7 @@ A value identifier MUST uniquely identify one SSA definition within its function
 
 Syntax:
 
-```text
+```fear
 bb0:
 bb1:
 bb42:
@@ -1064,7 +1068,7 @@ Block parameters define SSA values at the beginning of a block.
 
 Syntax:
 
-```text
+```fear
 bb1(%2: i32, %3: ptr):
 ```
 
@@ -1078,7 +1082,7 @@ Multiple parameters are comma-separated.
 
 Example:
 
-```text
+```fear
 bb0:
   %0 = iconst i32 42
   br bb1(%0)
@@ -1116,13 +1120,13 @@ Instructions are written one per line.
 
 An instruction that produces an SSA result uses the following form:
 
-```text
+```fear
 %result = opcode ...
 ```
 
 An instruction without a result uses:
 
-```text
+```fear
 opcode ...
 ```
 
@@ -1140,13 +1144,13 @@ Integer constants are represented using an integer type followed by an integer l
 
 Explicit constant instruction syntax:
 
-```text
+```fear
 %result = iconst TYPE INTEGER_LITERAL
 ```
 
 Examples:
 
-```text
+```fear
 %0 = iconst i32 42
 %1 = iconst i32 -42
 %2 = iconst i32 0x2A
@@ -1158,7 +1162,7 @@ The operand supports three representations:
 
 **Decimal integer literal**
 
-```text
+```fear
 %0 = iconst i32 42
 %1 = iconst i64 -100
 %2 = iconst i8 127
@@ -1168,7 +1172,7 @@ Decimal literals represent signed integer numeric values.
 
 **Hexadecimal integer literal**
 
-```text
+```fear
 %0 = iconst i32 0xFF
 %1 = iconst i64 0x1000
 %2 = iconst i32 -0x10
@@ -1178,7 +1182,7 @@ Hexadecimal literals represent integer numeric values. Hexadecimal digits are ca
 
 **Character literal**
 
-```text
+```fear
 %0 = iconst i8 'A'
 %1 = iconst i8 '0'
 %2 = iconst i8 '\n'
@@ -1195,13 +1199,13 @@ Floating-point constants are represented using a floating-point type followed by
 
 Explicit constant instruction syntax:
 
-```text
+```fear
 %result = fconst TYPE FLOAT_LITERAL
 ```
 
 Examples:
 
-```text
+```fear
 %0 = fconst f64 42.0
 %1 = fconst f64 42
 ```
@@ -1210,7 +1214,7 @@ The operand supports three representations:
 
 **Decimal floating-point literal**
 
-```text
+```fear
 %0 = fconst f32 42.0
 %1 = fconst f64 -3.141592653589793
 %2 = fconst f64 1.0e10
@@ -1220,7 +1224,7 @@ Decimal literals represent floating-point numeric values and are converted to th
 
 **Integer literal**
 
-```text
+```fear
 %0 = fconst f32 42
 %1 = fconst f64 -100
 %2 = fconst f64 0
@@ -1234,7 +1238,7 @@ FEAR Textual IR supports inline constants as operands of instructions.
 
 An inline constant is represented by a type token followed by a literal:
 
-```text
+```fear
 TYPE CONSTANT
 ```
 
@@ -1242,7 +1246,7 @@ An instruction operand MAY be either an SSA value reference or an inline constan
 
 Valid operand forms include:
 
-```text
+```fear
 %0
 i32 42
 i64 0x1000
@@ -1252,7 +1256,7 @@ f32 3.14
 
 Examples of instructions using inline constants:
 
-```text
+```fear
 %0 = add i64 10, 20
 %1 = mul i64 %0, 4
 %2 = fadd f32 1.5, 2.5
@@ -1289,7 +1293,7 @@ Inline constants do not introduce SSA definitions and do not require a separate 
 
 For example:
 
-```text
+```fear
 %0 = iconst i32 42
 %1 = add i32 %0, i32 10
 ```
@@ -1298,14 +1302,14 @@ The first instruction explicitly creates an SSA value. The second instruction us
 
 The following forms are semantically equivalent when they represent the same constant:
 
-```text
+```fear
 %0 = iconst i32 42
 %1 = add i32 %0, %0
 ```
 
 and:
 
-```text
+```fear
 %0 = add i32 42, 42
 ```
 
@@ -1315,13 +1319,13 @@ The printer MAY use inline constants where supported by the corresponding instru
 
 ## 9.2. Undefined Values
 
-```text
+```fear
 %0 = undef i32
 ```
 
 General syntax:
 
-```text
+```fear
 %result = undef TYPE
 ```
 
@@ -1335,7 +1339,7 @@ An undefined value MUST NOT be treated as an ordinary integer or floating-point 
 
 Binary instructions use:
 
-```text
+```fear
 %result = opcode TYPE %lhs, %rhs
 ```
 
@@ -1364,7 +1368,7 @@ Supported opcodes:
 
 Examples:
 
-```text
+```fear
 %0 = add i32 %1, %2
 %3 = sub i64 %4, %5
 %6 = mul i32 %7, %8
@@ -1389,7 +1393,7 @@ The precise overflow, division-by-zero, shift and floating-point semantics are d
 
 Unary instructions use:
 
-```text
+```fear
 %result = opcode TYPE %operand
 ```
 
@@ -1403,7 +1407,7 @@ Supported opcodes:
 
 Examples:
 
-```text
+```fear
 %0 = neg i32 %1
 %2 = fneg f64 %3
 %4 = not i32 %5
@@ -1411,7 +1415,7 @@ Examples:
 
 ### 9.5. Integer Comparison
 
-```text
+```fear
 %result = cmp CONDITION %lhs, %rhs
 ```
 
@@ -1446,7 +1450,7 @@ The result is `1` if the comparison evaluates to true, or `0` otherwise.
 
 **Examples:**
 
-```text
+```fear
 %0 = cmp eq %1, %2
 %1 = cmp slt %2, %3
 %2 = cmp uge %3, %4
@@ -1456,7 +1460,7 @@ The condition MUST be one of the supported textual values listed above. Any othe
 
 ### 9.6. Floating-Point Comparison
 
-```text
+```fear
 %result = fcmp CONDITION %lhs, %rhs
 ```
 
@@ -1499,7 +1503,7 @@ Positive zero (`+0.0`) and negative zero (`-0.0`) compare as equal.
 
 **Examples:**
 
-```text
+```fear
 %0 = fcmp olt %1, %2
 %1 = fcmp oeq %2, %3
 %2 = fcmp uno %3, %4
@@ -1511,7 +1515,7 @@ The condition MUST be one of the supported textual values listed above. Any othe
 
 ### `alloca`
 
-```text
+```fear
 %result = alloca TYPE
 ```
 
@@ -1519,7 +1523,7 @@ Allocates storage for an object of the specified type.
 
 Example:
 
-```text
+```fear
 %0 = alloca i32
 ```
 
@@ -1527,7 +1531,7 @@ The result is the pointer-like value representing the allocated storage.
 
 ### `nalloca`
 
-```text
+```fear
 %result = nalloca TYPE, COUNT
 ```
 
@@ -1535,7 +1539,7 @@ Allocates storage for a variable number of elements of the specified type.
 
 Example:
 
-```text
+```fear
 %0 = nalloca i32, 16
 ```
 
@@ -1547,7 +1551,7 @@ The allocation lifetime and failure semantics are defined by the underlying IR a
 
 ### Load
 
-```text
+```fear
 %result = load TYPE %pointer
 ```
 
@@ -1555,13 +1559,13 @@ Loads a value of the specified type from memory.
 
 Example:
 
-```text
+```fear
 %0 = load i32 %1
 ```
 
 ### Volatile load
 
-```text
+```fear
 %result = load.volatile TYPE %pointer
 ```
 
@@ -1569,13 +1573,13 @@ Performs a volatile load.
 
 Example:
 
-```text
+```fear
 %0 = load.volatile i32 %1
 ```
 
 ### Store
 
-```text
+```fear
 store %pointer, %value
 ```
 
@@ -1583,13 +1587,13 @@ Stores a value to memory.
 
 Example:
 
-```text
+```fear
 store %0, %1
 ```
 
 ### Volatile store
 
-```text
+```fear
 store.volatile %pointer, %value
 ```
 
@@ -1597,7 +1601,7 @@ Performs a volatile store.
 
 Example:
 
-```text
+```fear
 store.volatile %0, %1
 ```
 
@@ -1607,7 +1611,7 @@ The memory model and volatile semantics are properties of the IR, not the textua
 
 ## 9.9. Pointer Offset
 
-```text
+```fear
 %result = ptroffset %base, %offset
 ```
 
@@ -1615,7 +1619,7 @@ Computes a pointer offset from a base pointer and an offset operand.
 
 Example:
 
-```text
+```fear
 %0 = ptroffset %1, %2
 ```
 
@@ -1623,7 +1627,7 @@ The interpretation of the offset, including its unit and signedness, is defined 
 
 ## 9.10. Element Address Calculation
 
-```text
+```fear
 %result = elementptr TYPE %base, %offset
 ```
 
@@ -1631,7 +1635,7 @@ Computes an element address relative to a base pointer.
 
 Example:
 
-```text
+```fear
 %0 = elementptr i32 %1, %2
 ```
 
@@ -1641,31 +1645,31 @@ The exact scaling and pointer semantics are defined by the FEAR IR.
 
 ## 9.11. Function Calls
 
-```text
+```fear
 %result = call TYPE @function(%arg0, %arg1, ...)
 ```
 
 General syntax:
 
-```text
+```fear
 call RETURN_TYPE @FUNCTION(ARGUMENTS)
 ```
 
 Example:
 
-```text
+```fear
 %0 = call i32 @add(%1, %2)
 ```
 
 A call returning `void` has no result assignment:
 
-```text
+```fear
 call void @puts(%0)
 ```
 
 An empty argument list is valid:
 
-```text
+```fear
 %0 = call i32 @get_value()
 ```
 
@@ -1681,13 +1685,13 @@ An indirect call invokes a function through an SSA value containing its address 
 
 Syntax:
 
-```text
+```fear
 %result = indcall [CALLING_CONVENTION] %callee RETURN_TYPE (TYPED_ARGUMENTS)
 ```
 
 General syntax:
 
-```text
+```fear
 indcall [CALLING_CONVENTION] %CALLEE RETURN_TYPE (TYPED_ARGUMENTS)
 ```
 
@@ -1708,7 +1712,7 @@ The calling convention MUST be a valid value accepted by the FEAR calling conven
 
 Examples:
 
-```text
+```fear
 %0 = indcall %fn i32 ()
 
 %1 = indcall %fn i64 (i32 %a, i64 %b)
@@ -1720,13 +1724,13 @@ Examples:
 
 An indirect call returning `void` MUST NOT have a result assignment:
 
-```text
+```fear
 indcall %fn void (ptr %message)
 ```
 
 A non-default calling convention MUST be specified explicitly:
 
-```text
+```fear
 %0 = indcall fast %fn i32 (i32 %arg)
 ```
 
@@ -1738,7 +1742,7 @@ The textual signature describes the call site's expected function type; it does 
 
 ### 9.12. Type Cast
 
-```text
+```fear
 %result = cast %value KIND TYPE
 ```
 
@@ -1776,7 +1780,7 @@ The following cast kinds are supported:
 
 Extends an integer to a wider integer type by filling the newly introduced high-order bits with zeros.
 
-```text
+```fear
 %0 = cast %1 zext i64
 ```
 
@@ -1786,7 +1790,7 @@ The source integer type MUST be narrower than the destination type.
 
 Extends an integer to a wider integer type by replicating its sign bit into the newly introduced high-order bits.
 
-```text
+```fear
 %0 = cast %1 sext i64
 ```
 
@@ -1796,7 +1800,7 @@ The source integer type MUST be narrower than the destination type.
 
 Converts an integer to a narrower integer type by discarding its high-order bits.
 
-```text
+```fear
 %0 = cast %1 trunc i8
 ```
 
@@ -1810,7 +1814,7 @@ The resulting value consists of the lowest-order bits of the source integer.
 
 Reinterprets the bit representation of a value as another supported type without changing its underlying bits.
 
-```text
+```fear
 %0 = cast %1 bitcast f32
 ```
 
@@ -1826,7 +1830,7 @@ The set of types supported by `bitcast` is defined by the FEAR IR type system.
 
 Converts a signed integer to a floating-point value.
 
-```text
+```fear
 %0 = cast %1 sitofp f64
 ```
 
@@ -1838,7 +1842,7 @@ If the source value cannot be represented exactly, the result is rounded accordi
 
 Converts an unsigned integer to a floating-point value.
 
-```text
+```fear
 %0 = cast %1 uitofp f64
 ```
 
@@ -1852,7 +1856,7 @@ If the source value cannot be represented exactly, the result is rounded accordi
 
 Converts a floating-point value to a signed integer.
 
-```text
+```fear
 %0 = cast %1 fptosi i32
 ```
 
@@ -1864,7 +1868,7 @@ The source MUST have a floating-point type and the destination MUST have an inte
 
 Converts a floating-point value to an unsigned integer.
 
-```text
+```fear
 %0 = cast %1 fptoui i32
 ```
 
@@ -1878,7 +1882,7 @@ The source MUST have a floating-point type and the destination MUST have an inte
 
 Converts a floating-point value to a wider floating-point type.
 
-```text
+```fear
 %0 = cast %1 fpromote f64
 ```
 
@@ -1890,7 +1894,7 @@ The conversion preserves the numerical value whenever it is exactly representabl
 
 Converts a floating-point value to a narrower floating-point type.
 
-```text
+```fear
 %0 = cast %1 ftrunc f32
 ```
 
@@ -1904,7 +1908,7 @@ If the value cannot be represented exactly, the result is rounded according to t
 
 Converts an integer value to a pointer value.
 
-```text
+```fear
 %0 = cast %1 inttoptr ptr
 ```
 
@@ -1916,7 +1920,7 @@ The resulting pointer representation and validity are defined by the target data
 
 Converts a pointer value to an integer value.
 
-```text
+```fear
 %0 = cast %1 ptrtoint i64
 ```
 
@@ -1926,7 +1930,7 @@ The resulting integer representation is defined by the target data model.
 
 ## 9.13. Select
 
-```text
+```fear
 %result = select TYPE %condition, %true_value, %false_value
 ```
 
@@ -1945,7 +1949,7 @@ The `TYPE` operand specifies the type of the selected values and the result. It 
 
 Example:
 
-```text
+```fear
 %0 = select i32 %condition, %a, %b
 ```
 
@@ -1953,7 +1957,7 @@ In this example, `%condition` has type `i1`, while `%a`, `%b`, and `%0` have typ
 
 ## 9.14. Global Address
 
-```text
+```fear
 %result = globaddr @global
 ```
 
@@ -1961,7 +1965,7 @@ Produces an address referring to a module-level global symbol.
 
 Example:
 
-```text
+```fear
 %0 = globaddr @counter
 ```
 
@@ -1969,7 +1973,7 @@ The referenced global MUST be resolvable in the module or otherwise supported by
 
 ## 9.15. Function Address
 
-```text
+```fear
 %result = funcaddr @function
 ```
 
@@ -1977,7 +1981,7 @@ Produces a pointer referring to a module-level function symbol.
 
 Example:
 
-```text
+```fear
 %0 = funcaddr @add
 ```
 
@@ -1989,7 +1993,7 @@ The instruction does not invoke the function. It only produces its address, whic
 
 Example:
 
-```text
+```fear
 declare @add(i32, i32) -> i32
 
 define @main() -> i32 {
@@ -2012,7 +2016,7 @@ The referenced function's signature is not encoded in the resulting pointer type
 
 ## 9.16. Unconditional Branch
 
-```text
+```fear
 br bbTARGET(%arg0, %arg1, ...)
 ```
 
@@ -2020,7 +2024,7 @@ Transfers control to the specified basic block.
 
 Example:
 
-```text
+```fear
 br bb1(%0, %1)
 ```
 
@@ -2028,7 +2032,7 @@ The arguments are passed to the target block's parameters.
 
 An empty parameter list is written as:
 
-```text
+```fear
 br bb1()
 ```
 
@@ -2038,13 +2042,13 @@ The number and types of branch arguments SHOULD match the target block parameter
 
 ## 9.17. Conditional Branch
 
-```text
+```fear
 condbr %condition, bbTHEN(%then_args...), bbELSE(%else_args...)
 ```
 
 Example:
 
-```text
+```fear
 condbr %0, bb1(), bb2()
 ```
 
@@ -2058,7 +2062,7 @@ Each target has an independent argument list.
 
 Example with block parameters:
 
-```text
+```fear
 define @choose(i1, i32, i32) -> i32 {
 bb0(%0: i1, %1: i32, %2: i32):
   condbr %0, bb1(%1), bb2(%2)
@@ -2075,7 +2079,7 @@ bb2(%4: i32):
 
 ### Return without a value
 
-```text
+```fear
 ret
 ```
 
@@ -2083,13 +2087,13 @@ Used by functions returning `void`.
 
 ### Return with a value
 
-```text
+```fear
 ret %value
 ```
 
 Example:
 
-```text
+```fear
 ret %0
 ```
 
@@ -2114,6 +2118,7 @@ The following instructions are terminators:
 - `br`
 - `condbr`
 - `ret`
+- `unreachable`
 
 A terminator MUST be the final instruction of a basic block.
 
@@ -2143,7 +2148,7 @@ Types are represented by textual type tokens.
 
 Examples of supported type spellings include:
 
-```text
+```fear
 void
 i1
 i8
@@ -2180,7 +2185,7 @@ It is used to describe functions that do not return a value.
 
 Example:
 
-```text
+```fear
 define @print(i32) -> void {
 bb0(%0: i32):
   ret
@@ -2199,7 +2204,7 @@ An integer type is identified by its bit width.
 
 Examples:
 
-```text
+```fear
 i1
 i8
 i16
@@ -2239,7 +2244,7 @@ Floating-point types represent values encoded using floating-point representatio
 
 Examples:
 
-```text
+```fear
 f32
 f64
 ```
@@ -2310,7 +2315,7 @@ Textual spelling alone MUST NOT be used as a substitute for semantic type identi
 
 For example:
 
-```text
+```fear
 i32
 f32
 ```
@@ -2430,7 +2435,7 @@ Integer constants support decimal, hexadecimal and character literal representat
 
 **Decimal notation:**
 
-```text
+```fear
 0
 1
 42
@@ -2440,7 +2445,7 @@ Integer constants support decimal, hexadecimal and character literal representat
 
 **Hexadecimal notation:**
 
-```text
+```fear
 0x0
 0xFF
 0x1000
@@ -2451,7 +2456,7 @@ Hexadecimal digits are case-insensitive.
 
 **Character notation:**
 
-```text
+```fear
 'A'
 '0'
 '\n'
@@ -2477,7 +2482,7 @@ Floating-point constants support two literal representations.
 
 **Decimal floating-point notation:**
 
-```text
+```fear
 42.0
 -3.14
 1.0e10
@@ -2487,7 +2492,7 @@ Decimal literals represent numeric floating-point values.
 
 **Integer notation:**
 
-```text
+```fear
 42
 -100
 0
@@ -2556,7 +2561,7 @@ The current parser recognizes block headers using the `bb` prefix and a trailing
 
 For example:
 
-```text
+```fear
 bb0:
 bb1(%0: i32):
 ```
@@ -2567,13 +2572,13 @@ Block identifiers SHOULD use the canonical `bb` followed by an integer form.
 
 A result-producing instruction is canonically written with an assignment:
 
-```text
+```fear
 %0 = add i32 %1, %2
 ```
 
 An instruction without a result is written without an assignment:
 
-```text
+```fear
 ret %0
 ```
 
@@ -2585,7 +2590,7 @@ Such input is not canonical and SHOULD NOT be emitted by producers.
 
 A function body ends when the parser encounters a line containing exactly the closing brace token:
 
-```text
+```fear
 }
 ```
 
@@ -2665,7 +2670,7 @@ Instructions are indented by two spaces relative to the block header.
 
 Example:
 
-```text
+```fear
 define @main() -> i32 {
 bb0:
   %0 = iconst i32 0
@@ -2679,7 +2684,7 @@ bb0:
 
 Instructions that produce a result MUST be printed using the following format:
 
-```text
+```fear
 %N = instruction ...
 ```
 
@@ -2691,7 +2696,7 @@ The result identifier MUST be followed by a single `=` separator and the instruc
 
 Examples:
 
-```text
+```fear
 %0 = iconst i32 42
 %1 = add %0, %0
 %2 = cmp eq %0, %1
@@ -2702,7 +2707,7 @@ Instructions that do not produce a result MUST be printed without a result assig
 
 Example:
 
-```text
+```fear
 store %value, %ptr
 br bb1
 ret
@@ -2732,7 +2737,7 @@ Otherwise, it emits a quoted symbol.
 
 Examples:
 
-```text
+```fear
 @main
 @.str0
 @"name with spaces"
@@ -2768,7 +2773,7 @@ Let:
 
 The desired round-trip property is:
 
-```text
+```fear
 Q(P(M)) ≈ M
 ```
 
@@ -2778,7 +2783,7 @@ For example, block ordering or omitted default attributes may differ from the or
 
 A second desirable property is canonicalization:
 
-```text
+```fear
 P(Q(P(M))) = P(M)
 ```
 
@@ -2808,7 +2813,7 @@ Until these conditions are addressed, the current format should be considered a 
 
 ## 16.1. Minimal Function
 
-```text
+```fear
 module "minimal"
 
 define @main() -> i32 {
@@ -2820,7 +2825,7 @@ bb0:
 
 ## 16.2. Arithmetic
 
-```text
+```fear
 module "arithmetic"
 
 define @add(i32, i32) -> i32 {
@@ -2838,7 +2843,7 @@ bb0(%0: i32, %1: i32):
 
 ## 16.3. Conditional Control Flow
 
-```text
+```fear
 module "conditional"
 
 define @max(i32, i32) -> i32 {
@@ -2856,7 +2861,7 @@ bb2(%4: i32):
 
 ## 16.4. Loop
 
-```text
+```fear
 module "loop"
 
 define @sum(i32) -> i32 {
@@ -2882,7 +2887,7 @@ bb3(%13: i32):
 
 ## 16.5. Memory Operations
 
-```text
+```fear
 module "memory"
 
 define @load_value(ptr) -> i32 {
@@ -2900,7 +2905,7 @@ bb0(%0: ptr, %1: i32):
 
 ## 16.6. Global Variables
 
-```text
+```fear
 module "globals"
 
 global @counter internal writable align 4 size 4 = bytes [00 00 00 00]
@@ -2924,7 +2929,7 @@ bb0(%0: i32):
 
 ## 16.7. External Functions
 
-```text
+```fear
 module "external"
 
 declare @puts(ptr) -> i32
@@ -2942,7 +2947,7 @@ global @message internal align 1 size 6 = cstring "hello"
 
 ## 16.8. Floating-Point Operations
 
-```text
+```fear
 module "floating"
 
 define @calculate(f64, f64) -> f64 {
@@ -2955,7 +2960,7 @@ bb0(%0: f64, %1: f64):
 
 ## 16.9. Function Attributes
 
-```text
+```fear
 module "attributes"
 
 declare @external_function(i32) -> i32 linkage(external) callconv(C)
@@ -3018,6 +3023,8 @@ This table summarizes the instruction spellings emitted by the current printer.
 | `br` | No | No | Yes |
 | `condbr` | No | No | Yes |
 | `ret` | No | No | Yes |
+| `unreachable` | No | No | Yes |
+
 
 The `Result` column describes the canonical representation. A call returning `void` has no result.
 

@@ -20,6 +20,6 @@ fear_compiler_api = { path = "crates/fear_compiler_api" }
 clap = { version = "4.6.8", features = ["derive"] }
 enum-display = "0.2.1"
 log = "0.4.35"
-serde = { version = "1.0.229", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
 target-lexicon = { version = "0.13.5" }

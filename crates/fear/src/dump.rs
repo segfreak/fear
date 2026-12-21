@@ -176,6 +176,10 @@ impl FunctionDef {
             InstKind::FuncAddr(funcid) => {
                 format!("funcaddr f{funcid}")
             }
+            
+            InstKind::Unreachable => {
+                format!("unreachable")
+            }
         }
     }
 

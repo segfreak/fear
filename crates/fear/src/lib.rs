@@ -206,6 +206,8 @@ pub enum InstKind {
     },
     /// ret {value}
     Ret,
+    /// unreachable
+    Unreachable,
 
     Undef,
 
@@ -233,6 +235,7 @@ impl InstKind {
 
         match self {
             IConst(_) | FConst(_) => 0,
+            Unreachable => 0,
             Undef => 0,
             GlobalAddr(_) => 0,
             FuncAddr(_) => 0,
@@ -277,7 +280,7 @@ impl InstKind {
         match self {
             Self::GlobalAddr(_) => 0,
             Self::FuncAddr(_) => 0,
-
+            Self::Unreachable => 0,
             Self::Undef => 0, // Purely a compiler placeholder, emits zero instructions.
             Self::IConst(_) => 0, // Almost always encoded as an immediate or zeroed via XOR.
             Self::FConst(_) => 1, // May force a constant pool load on RISC architectures.
@@ -342,7 +345,7 @@ impl InstKind {
     }
 
     pub fn is_terminator(&self) -> bool {
-        matches!(self, Self::Ret | Self::Jump(_) | Self::JumpIf { .. })
+        matches!(self, Self::Ret | Self::Jump(_) | Self::JumpIf { .. } | Self::Unreachable)
     }
 }
 
@@ -617,6 +620,7 @@ impl FunctionDef {
                         edges_to_add.push(*else_block);
                     }
                     InstKind::Ret => {}
+                    InstKind::Unreachable => {}
                     _ => unreachable!(),
                 };
                 b.term = Some(inst_id);

@@ -94,7 +94,7 @@ pub(super) fn value_available_at_with_dom(
 
 /// Debug-only structural check. `preds`/`succs` intentionally retain one entry
 /// per edge, so parallel Then/Else edges are represented twice.
-pub(super) fn debug_assert_cfg(func: &FunctionDef) {
+pub(super) fn debug_assert_cfg(#[allow(unused)] func: &FunctionDef) {
     #[cfg(debug_assertions)]
     {
         let edges = func.edges();

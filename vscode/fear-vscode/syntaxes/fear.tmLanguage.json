@@ -355,7 +355,7 @@
       "patterns": [
         {
           "name": "meta.instruction.control.fear",
-          "begin": "\\b(br|condbr|ret)\\b",
+          "begin": "\\b(br|condbr|ret|unreachable)\\b",
           "beginCaptures": {
             "1": {
               "name": "keyword.control.terminator.fear"

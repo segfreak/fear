@@ -9,7 +9,7 @@ use cranelift::codegen::{
     isa::{CallConv, TargetIsa},
 };
 use cranelift::prelude::InstBuilder;
-use cranelift_codegen::ir::MemFlagsData;
+use cranelift_codegen::ir::{MemFlagsData, TrapCode};
 use cranelift_module::{DataDescription, DataId, Linkage as CLinkage};
 use target_lexicon::Triple;
 
@@ -684,10 +684,7 @@ fn get_operand(
     }
 }
 
-fn normalize_i1(
-    value: ClValue,
-    fx: &mut cranelift::prelude::FunctionBuilder,
-) -> ClValue {
+fn normalize_i1(value: ClValue, fx: &mut cranelift::prelude::FunctionBuilder) -> ClValue {
     fx.ins().band_imm_u(value, 1)
 }
 
@@ -1046,7 +1043,12 @@ fn compile_inst<M: cranelift_module::Module>(
 
             let result_ty = map_type(triple, def.type_of(result))?;
 
-            let value = fx.ins().load(result_ty, MemFlagsData::new().with_volatile(*volatile), ptr, 0);
+            let value = fx.ins().load(
+                result_ty,
+                MemFlagsData::new().with_volatile(*volatile),
+                ptr,
+                0,
+            );
 
             values.insert(result, value);
         }
@@ -1056,7 +1058,8 @@ fn compile_inst<M: cranelift_module::Module>(
 
             let value = get_operand(def, inst.operands()[1], values, fx, triple)?;
 
-            fx.ins().store(MemFlagsData::new().with_volatile(*volatile), value, ptr, 0);
+            fx.ins()
+                .store(MemFlagsData::new().with_volatile(*volatile), value, ptr, 0);
         }
 
         InstKind::PtrOffset => {
@@ -1328,6 +1331,10 @@ fn compile_inst<M: cranelift_module::Module>(
                 },
             );
         }
+
+        InstKind::Unreachable => {
+            fx.ins().trap(TrapCode::user(1).unwrap());
+        }
     }
 
     Ok(())
@@ -1353,10 +1360,7 @@ fn lower_cast(
             (Type::Int32, Type::Float32)
             | (Type::Int64, Type::Float64)
             | (Type::Float32, Type::Int32)
-            | (Type::Float64, Type::Int64) => {
-                fx.ins()
-                    .bitcast(cl_dst, MemFlagsData::new(), src)
-            }
+            | (Type::Float64, Type::Int64) => fx.ins().bitcast(cl_dst, MemFlagsData::new(), src),
             _ if cl_src.bits() == cl_dst.bits() => src,
             _ => {
                 return Err(CodegenError::InvalidIr(format!(
