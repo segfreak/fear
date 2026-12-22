@@ -1,10 +1,13 @@
+
 use clap::ValueEnum;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
+use zstd_codec::{Encoder, Level, Reader, Writer};
 
 pub const MAGIC: &[u8; 4] = b"FEAR";
 const FORMAT_VERSION: u16 = 3;
+const MAX_ZSTD_WINDOW: usize = 1 << 27;
 
 pub const fn format_version() -> u16 {
     FORMAT_VERSION
@@ -35,32 +38,39 @@ impl TryFrom<u8> for Compression {
 
 pub fn write<T: serde::Serialize, W: Write>(
     value: &T,
-    writer: W,
+    mut writer: W,
     compression: Compression,
 ) -> io::Result<()> {
-    let mut writer = writer;
-
     writer.write_all(MAGIC)?;
     writer.write_all(&FORMAT_VERSION.to_le_bytes())?;
     writer.write_all(&[compression as u8])?;
 
     match compression {
         Compression::Zstd => {
-            let mut encoder = zstd::Encoder::new(writer, 19)?;
-            bincode::serialize_into(&mut encoder, value).map_err(io::Error::other)?;
-            let mut writer = encoder.finish()?;
+            let encoder = Encoder::new(Level::Max);
+            let mut encoder = Writer::with_state(&mut writer, None, encoder);
+
+            bincode::serialize_into(&mut encoder, value)
+                .map_err(io::Error::other)?;
+
+            let (writer, _) = encoder.finish()?;
             writer.flush()?;
         }
         Compression::None => {
-            bincode::serialize_into(&mut writer, value).map_err(io::Error::other)?;
+            bincode::serialize_into(&mut writer, value)
+                .map_err(io::Error::other)?;
+
+            writer.flush()?;
         }
     }
 
     Ok(())
 }
 
-pub fn read<T: serde::de::DeserializeOwned, R: Read>(reader: R) -> io::Result<T> {
-    let mut reader = std::io::BufReader::new(reader);
+pub fn read<T: serde::de::DeserializeOwned, R: Read>(
+    reader: R,
+) -> io::Result<T> {
+    let mut reader = BufReader::new(reader);
 
     let mut magic = [0u8; 4];
     reader.read_exact(&mut magic)?;
@@ -87,16 +97,17 @@ pub fn read<T: serde::de::DeserializeOwned, R: Read>(reader: R) -> io::Result<T>
     let mut compression = [0u8; 1];
     reader.read_exact(&mut compression)?;
 
-    match compression[0] {
-        0 => bincode::deserialize_from(&mut reader).map_err(io::Error::other),
-        1 => {
-            let mut decoder = zstd::Decoder::with_buffer(reader)?;
-            bincode::deserialize_from(&mut decoder).map_err(io::Error::other)
+    match Compression::try_from(compression[0])? {
+        Compression::None => {
+            bincode::deserialize_from(&mut reader)
+                .map_err(io::Error::other)
         }
-        _ => Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "unsupported compression algorithm",
-        )),
+        Compression::Zstd => {
+            let mut decoder = Reader::new(&mut reader, MAX_ZSTD_WINDOW as u64);
+
+            bincode::deserialize_from(&mut decoder)
+                .map_err(io::Error::other)
+        }
     }
 }
 
@@ -107,11 +118,15 @@ pub fn write_to_file<T: serde::Serialize>(
 ) -> io::Result<()> {
     let file = File::create(path)?;
     let writer = BufWriter::new(file);
+
     write(value, writer, compression)
 }
 
-pub fn load_from_file<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<T> {
+pub fn load_from_file<T: serde::de::DeserializeOwned>(
+    path: &Path,
+) -> io::Result<T> {
     let file = File::open(path)?;
     let reader = BufReader::new(file);
+
     read(reader)
 }

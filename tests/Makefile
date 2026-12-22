@@ -180,7 +180,7 @@ $(UNOPT_JIT_TARGETS): jit-test-unopt-%: % $(SUPPORT_SO)
 	fi
 
 $(SUPPORT_OBJ): support.c
-	@printf '  %-12s %-32s -> $s\n' 'CC' '$<' '$@'
+	@printf '  %-12s %-32s -> %s\n' 'CC' '$<' '$@'
 	@$(CC) $(CFLAGS) -c $< -o $@
 
 $(SUPPORT_SO): $(SUPPORT_OBJ)

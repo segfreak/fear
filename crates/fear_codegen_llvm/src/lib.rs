@@ -648,10 +648,8 @@ impl<'ctx> LlvmCodegen<'ctx> {
                     )
                     .expect("failed to declare llvm.ctpop");
 
-                let bzero = self.context.bool_type().const_zero();
-
                 self.un_int(def, inst, |b, v| {
-                    let call_site = b.build_call(func, &[v.into(), bzero.into()], "").unwrap();
+                    let call_site = b.build_call(func, &[v.into()], "").unwrap();
                     call_site
                         .try_as_basic_value()
                         .unwrap_basic()

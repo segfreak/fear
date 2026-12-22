@@ -4,10 +4,9 @@ use fear::prelude::*;
 use fear_compiler_api::Backend;
 use fear_compiler_api::jit::{JitConfig, JitSession};
 use fear_tools::{optimize_module, read_module, styles};
-use std::ffi::CString;
+use std::ffi::{CString, c_char};
 use std::path::PathBuf;
 use target_lexicon::Triple;
-
 
 #[derive(Parser, Debug)]
 #[command(
@@ -53,7 +52,11 @@ struct Cli {
     libs: Vec<PathBuf>,
 
     /// Arguments passed to the guest program.
-    #[arg(value_name = "ARGS", trailing_var_arg = true, allow_hyphen_values = true)]
+    #[arg(
+        value_name = "ARGS",
+        trailing_var_arg = true,
+        allow_hyphen_values = true
+    )]
     args: Vec<String>,
 }
 
@@ -72,9 +75,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    let pipeline = cli
-        .pipeline
-        .unwrap_or(Pipeline::from_opt_level(cli.opt));
+    let pipeline = cli.pipeline.unwrap_or(Pipeline::from_opt_level(cli.opt));
     optimize_module(&mut module, &triple, pipeline, cli.max_pipeline_iterations);
 
     let config = JitConfig::new(
@@ -94,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     session.module(&module).expect("jit error");
     session.finalize().expect("jit error");
 
-    type MainFn = unsafe extern "C" fn(i32, *const *const i8) -> i32;
+    type MainFn = unsafe extern "C" fn(i32, *const *const c_char) -> i32;
     let main: MainFn = unsafe { session.symbol(&cli.entry).expect("no entry-point") };
 
     let mut args: Vec<CString> = Vec::with_capacity(cli.args.len() + 1);
@@ -106,7 +107,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let argc = args.len() as i32;
 
-    let mut argv: Vec<*const i8> = args.iter().map(|arg| arg.as_ptr()).collect();
+    let mut argv: Vec<*const c_char> = args.iter().map(|arg| arg.as_ptr()).collect();
     argv.push(std::ptr::null());
 
     let exit_code = unsafe { main(argc, argv.as_ptr()) };
