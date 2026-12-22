@@ -1,0 +1,14 @@
+
+declare @putld(i64) -> void;
+declare @putchar(i32) -> void;
+
+define @main() -> i32 {
+bb0:
+    %0 = cast i8 0b11111111 zext i64
+    call void @putld(i64 %0)
+    call void @putchar('\n')
+    %1 = cast i8 0b11111111 sext i64
+    call void @putld(i64 %1)
+    call void @putchar('\n')
+    ret 0
+}

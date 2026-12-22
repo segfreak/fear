@@ -402,7 +402,7 @@
       "patterns": [
         {
           "name": "meta.instruction.cast.fear",
-          "begin": "\\b(cast|zext|sext|trunc|bitcast|sitofp|uitofp|fptosi|fptoui|fpromote|ftrunc|inttoptr|ptrtoint)\\b",
+          "begin": "\\b(cast)\\b",
           "beginCaptures": {
             "1": {
               "name": "keyword.other.cast.fear"
@@ -411,13 +411,17 @@
           "end": "(?=;|$)",
           "patterns": [
             {
-              "include": "#types"
-            },
-            {
               "include": "#ssa"
             },
             {
               "include": "#constants"
+            },
+            {
+              "match": "\\b(zext|sext|trunc|bitcast|sitofp|uitofp|fptosi|fptoui|fpromote|ftrunc|inttoptr|ptrtoint)\\b",
+              "name": "keyword.other.cast-kind.fear"
+            },
+            {
+              "include": "#types"
             }
           ]
         }
