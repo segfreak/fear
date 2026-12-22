@@ -5,7 +5,7 @@ use std::fmt::Write;
 impl FunctionDef {
     fn fmt_args(args: &[ValueId]) -> String {
         args.iter()
-            .map(|v| format!("%{}", v))
+            .map(|v| format!("v{}", v))
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -14,7 +14,7 @@ impl FunctionDef {
         types
             .iter()
             .zip(args)
-            .map(|(t, v)| format!("{} %{}", t, v))
+            .map(|(t, v)| format!("{} v{}", t, v))
             .collect::<Vec<_>>()
             .join(", ")
     }
@@ -23,66 +23,66 @@ impl FunctionDef {
         let ty = inst.result.map(|v| self.type_of(v)).unwrap_or(Type::Void);
         match &inst.kind {
             InstKind::IConst(x) => {
-                format!("const.{} {} \t# hex: 0x{:X}, bits: 0b{:b}", ty, x, x, x)
+                format!("iconst {} {} \t# hex: 0x{:X}, bits: 0b{:b}", ty, x, x, x)
             }
             InstKind::FConst(x) => {
                 format!(
-                    "const.{} {} \t# hex: 0x{:X}, bits: 0b{:b}",
+                    "fconst {} {} \t# hex: 0x{:X}, bits: 0b{:b}",
                     ty,
                     f64::from_bits(*x),
                     x,
                     x
                 )
             }
-            InstKind::Add => format!("add.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::Sub => format!("sub.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::Mul => format!("mul.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::Add => format!("add {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::Sub => format!("sub {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::Mul => format!("mul {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
             InstKind::Div { signed } => format!(
-                "{}div.{} %{}, %{}",
+                "{}div {} v{}, v{}",
                 if !*signed { "u" } else { "s" },
                 ty,
                 inst.operands[0],
                 inst.operands[1]
             ),
             InstKind::Rem { signed } => format!(
-                "{}rem.{} %{}, %{}",
+                "{}rem {} v{}, v{}",
                 if !*signed { "u" } else { "s" },
                 ty,
                 inst.operands[0],
                 inst.operands[1]
             ),
-            InstKind::Neg => format!("neg.{} %{}", ty, inst.operands[0]),
-            InstKind::FAdd => format!("fadd.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::FSub => format!("fsub.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::FMul => format!("fmul.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::FDiv => format!("fdiv.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::FRem => format!("frem.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::FNeg => format!("fneg.{} %{}", ty, inst.operands[0]),
-            InstKind::Not => format!("not.{} %{}", ty, inst.operands[0]),
-            InstKind::And => format!("and.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::Or => format!("or.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::Xor => format!("xor.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::LShl => format!("lshl.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::LShr => format!("lshr.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
-            InstKind::AShr => format!("ashr.{} %{}, %{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::Neg => format!("neg {} v{}", ty, inst.operands[0]),
+            InstKind::FAdd => format!("fadd {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::FSub => format!("fsub {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::FMul => format!("fmul {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::FDiv => format!("fdiv {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::FRem => format!("frem {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::FNeg => format!("fneg {} v{}", ty, inst.operands[0]),
+            InstKind::Not => format!("not {} v{}", ty, inst.operands[0]),
+            InstKind::And => format!("and {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::Or => format!("or {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::Xor => format!("xor {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::LShl => format!("lshl {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::LShr => format!("lshr {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::AShr => format!("ashr {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
 
             InstKind::Cmp(k) => format!(
-                "icmp.{} {} %{}, %{}",
+                "icmp {} {} v{}, v{}",
                 ty, k, inst.operands[0], inst.operands[1]
             ),
             InstKind::FCmp(k) => format!(
-                "fcmp.{} {} %{}, %{}",
+                "fcmp {} {} v{}, v{}",
                 ty, k, inst.operands[0], inst.operands[1]
             ),
 
             InstKind::Load { volatile } => format!(
-                "{}load.{} %{}",
+                "{}load {} v{}",
                 if *volatile { "volatile " } else { "" },
                 ty,
                 inst.operands[0]
             ),
             InstKind::Store { volatile } => format!(
-                "{}store.{} %{}, %{}",
+                "{}store {} v{}, v{}",
                 if *volatile { "volatile " } else { "" },
                 self.type_of(inst.operands[1]),
                 inst.operands[0],
@@ -93,11 +93,11 @@ impl FunctionDef {
             InstKind::NAlloca(t, size) => format!("nalloca {} {}", t, size),
 
             InstKind::PtrOffset => {
-                format!("ptroffset %{}, %{}", inst.operands[0], inst.operands[1])
+                format!("ptroffset v{}, v{}", inst.operands[0], inst.operands[1])
             }
             InstKind::ElementPtr(ty) => {
                 format!(
-                    "elementptr.{} %{}, %{}",
+                    "elementptr {} v{}, v{}",
                     ty, inst.operands[0], inst.operands[1]
                 )
             }
@@ -114,7 +114,7 @@ impl FunctionDef {
                     .expect("CallIndirect requires at least a function pointer");
 
                 format!(
-                    "indcall %{} {} ({}) -> {}",
+                    "indcall v{} {} ({}) -> {}",
                     ptr,
                     cc,
                     Self::fmt_typed_args(&sig.params, args),
@@ -122,14 +122,14 @@ impl FunctionDef {
                 )
             }
 
-            InstKind::Cast(k) => format!("cast.{} %{}", k, inst.operands[0]),
+            InstKind::Cast(k) => format!("cast {} v{}", k, inst.operands[0]),
 
             InstKind::Jump(bb) => {
                 if inst.operands.is_empty() {
-                    format!("jmp B{}", bb)
+                    format!("jmp L{}", bb)
                 } else {
                     let args = Self::fmt_args(&inst.operands);
-                    format!("jmp B{}({})", bb, args)
+                    format!("jmp L{}({})", bb, args)
                 }
             }
 
@@ -140,37 +140,37 @@ impl FunctionDef {
                 let (cond, then_params, else_params) = self.jumpif_params(inst).unwrap();
 
                 let then_str = if then_params.is_empty() {
-                    format!("B{}", then_block)
+                    format!("L{}", then_block)
                 } else {
-                    format!("B{}({})", then_block, Self::fmt_args(then_params))
+                    format!("L{}({})", then_block, Self::fmt_args(then_params))
                 };
 
                 let else_str = if else_params.is_empty() {
-                    format!("B{}", else_block)
+                    format!("L{}", else_block)
                 } else {
-                    format!("B{}({})", else_block, Self::fmt_args(else_params))
+                    format!("L{}({})", else_block, Self::fmt_args(else_params))
                 };
 
-                format!("jmpif %{} {}, {}", cond, then_str, else_str)
+                format!("jmpif v{} {}, {}", cond, then_str, else_str)
             }
 
             InstKind::Ret => {
                 if inst.operands.is_empty() {
-                    format!("ret.{}", Type::Void)
+                    format!("ret {}", Type::Void)
                 } else {
                     let op = inst.operands[0];
-                    format!("ret.{} %{}", self.type_of(op), op)
+                    format!("ret {} v{}", self.type_of(op), op)
                 }
             }
 
-            InstKind::Undef => format!("undef.{}", ty),
+            InstKind::Undef => format!("undef {}", ty),
             InstKind::Select => format!(
-                "select.{} %{}, %{}, %{}",
+                "select {} v{}, v{}, v{}",
                 ty, inst.operands[0], inst.operands[1], inst.operands[2]
             ),
 
             InstKind::GlobalAddr(globid) => {
-                format!("globaddr !{globid}")
+                format!("globaddr g{globid}")
             }
 
             InstKind::FuncAddr(funcid) => {
@@ -196,16 +196,16 @@ impl FunctionDef {
             let is_entry = self.entry() == *bid;
             if block.params().is_empty() || /* the entry block has no parameters of its own, only function parameters */ is_entry
             {
-                s.push_str(&format!("B{}:", bid));
+                s.push_str(&format!("L{}:", bid));
             } else {
                 let bparams = block
                     .params()
                     .iter()
-                    .map(|p| format!("%{}: {}", p, self.type_of(*p)))
+                    .map(|p| format!("v{}: {}", p, self.type_of(*p)))
                     .collect::<Vec<_>>()
                     .join(", ");
 
-                s.push_str(&format!("B{}({}):", bid, bparams));
+                s.push_str(&format!("L{}({}):", bid, bparams));
             }
             if is_entry {
                 s.push_str(" entry\n");
@@ -217,7 +217,7 @@ impl FunctionDef {
                 let inst = self.inst(*inst_id).unwrap();
 
                 if let Some(res) = inst.result {
-                    s.push_str(&format!("  %{} = ", res));
+                    s.push_str(&format!("  v{} = ", res));
                 } else {
                     s.push_str("  ");
                 }
@@ -238,25 +238,25 @@ impl FunctionDef {
 
         for (bid, block) in self.blocks() {
             let label = if block.params().is_empty() {
-                format!("B{}", bid)
+                format!("L{}", bid)
             } else {
                 let params = block
                     .params()
                     .iter()
-                    .map(|p| format!("%{}", p))
+                    .map(|p| format!("v{}", p))
                     .collect::<Vec<_>>()
                     .join(", ");
-                format!("B{}({})", bid, params)
+                format!("L{}({})", bid, params)
             };
 
-            s.push_str(&format!("  B{} [label=\"{}\"];\n", bid, label));
+            s.push_str(&format!("  L{} [label=\"{}\"];\n", bid, label));
         }
 
         s.push('\n');
 
         for (bid, block) in self.blocks() {
             for succ in block.succs() {
-                s.push_str(&format!("  B{} -> B{};\n", bid, succ));
+                s.push_str(&format!("  L{} -> L{};\n", bid, succ));
             }
         }
 
@@ -298,7 +298,7 @@ impl Module {
         let params = def
             .params()
             .iter()
-            .map(|p| format!("%{}: {}", p, def.type_of(*p)))
+            .map(|p| format!("v{}: {}", p, def.type_of(*p)))
             .collect::<Vec<_>>()
             .join(", ");
 
@@ -330,13 +330,13 @@ impl Module {
         for (id, glob) in &self.globals {
             writeln!(
                 s,
-                "global !{id} symbol({}) writable({}) tls({}) = {:?}",
+                "global g{id} symbol({}) writable({}) tls({}) = {:?}",
                 glob.symbol, glob.writable, glob.tls, glob.initializer
             )
             .unwrap();
         }
         
-        writeln!(s);
+        writeln!(s).unwrap();
 
         for func in self.functions.keys() {
             s.push_str(&self.dump_function(*func));
@@ -367,23 +367,23 @@ impl Module {
 
             for (bid, block) in def.blocks() {
                 let mut label = if block.params().is_empty() {
-                    format!("B{}:\\l", bid)
+                    format!("L{}:\\l", bid)
                 } else {
                     let params = block
                         .params()
                         .iter()
-                        .map(|p| format!("%{}:{}", p, def.type_of(*p)))
+                        .map(|p| format!("v{}:{}", p, def.type_of(*p)))
                         .collect::<Vec<_>>()
                         .join(", ");
 
-                    format!("B{}({}):\\l", bid, params)
+                    format!("L{}({}):\\l", bid, params)
                 };
 
                 for inst_id in block.insts() {
                     let inst = def.inst(*inst_id).unwrap();
 
                     if let Some(res) = inst.result {
-                        label.push_str(&format!("  %{} = ", res));
+                        label.push_str(&format!("  v{} = ", res));
                     } else {
                         label.push_str("  ");
                     }
@@ -431,15 +431,15 @@ impl Module {
 
             for (bid, block) in def.blocks() {
                 let label = if block.params().is_empty() {
-                    format!("B{}", bid)
+                    format!("L{}", bid)
                 } else {
                     let params = block
                         .params()
                         .iter()
-                        .map(|p| format!("%{}", p))
+                        .map(|p| format!("v{}", p))
                         .collect::<Vec<_>>()
                         .join(", ");
-                    format!("B{}({})", bid, params)
+                    format!("L{}({})", bid, params)
                 };
 
                 s.push_str(&format!("    f{}_b{} [label=\"{}\"];\n", fid, bid, label));
@@ -494,7 +494,7 @@ impl FunctionDef {
             for p in block.params() {
                 writeln!(
                     s,
-                    "{indent}{prefix}v{p} [label=\"B{bid} arg %{p}: {}\", style=\"rounded,dashed\"];",
+                    "{indent}{prefix}v{p} [label=\"L{bid} arg %{p}: {}\", style=\"rounded,dashed\"];",
                     self.type_of(*p)
                 )
                 .unwrap();
@@ -511,7 +511,7 @@ impl FunctionDef {
                 };
 
                 let text = if let Some(res) = inst.result {
-                    format!("%{} = {}", res, self.fmt_inst(m, inst))
+                    format!("v{} = {}", res, self.fmt_inst(m, inst))
                 } else {
                     self.fmt_inst(m, inst)
                 };
