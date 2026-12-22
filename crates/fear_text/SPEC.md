@@ -560,8 +560,7 @@ operand_list =
     { ",", operand } ;
 
 typed_operand_list =
-    typed_operand,
-    { ",", typed_operand } ;
+    operand_list ;
 
 linkage =
     "external" | "internal" | "weak" | "default" ;
@@ -604,18 +603,20 @@ block_identifier =
     "bb", digit, { digit } ;
 
 operand =
-      value_identifier
-    | contextual_constant ;
+    [ type ],
+    (
+        value_identifier
+      | constant_literal
+    ) ;
+
+explicit_operand =
+    operand ;
 
 typed_operand =
-    type, constant_literal ;
+    operand ;
 
 contextual_constant =
     constant_literal ;
-
-explicit_operand =
-      value_identifier
-    | typed_operand ;
 
 constant_literal =
       integer_literal
@@ -1247,60 +1248,109 @@ Decimal literals represent floating-point numeric values and are converted to th
 
 Decimal and integer literals specify numeric values.
 
-### 9.1.3. Inline Constants
+### 9.1.3. Operands and Type Annotations
 
-FEAR Textual IR supports inline constants as operands of instructions.
+An instruction operand represents either an SSA value reference or an inline constant.
 
-An inline constant is represented by a type token followed by a literal:
+An operand MAY optionally be prefixed with an explicit type annotation.
+
+General syntax:
 
 ```fear
-TYPE CONSTANT
+[TYPE] OPERAND
 ```
 
-An instruction operand MAY be either an SSA value reference or an inline constant.
+An operand consists of:
 
-Valid operand forms include:
+- An optional type annotation.
+- Either an SSA value reference or a constant literal.
+
+Examples:
 
 ```fear
 %0
+i32 %0
+
+42
 i32 42
-i64 0x1000
-i8 'A'
+
+f32 %value
 f32 3.14
 ```
 
-Examples of instructions using inline constants:
+Both typed and untyped operands are valid.
+
+An SSA value reference obtains its type from its corresponding SSA definition. A constant literal obtains its type from an explicit type annotation or from the instruction context.
+
+An explicit type annotation MUST match the actual or inferred type of the operand. Type annotations do not perform implicit conversions or alter the operand's type.
+
+Examples:
 
 ```fear
-%0 = add i64 10, 20
-%1 = mul i64 %0, 4
-%2 = fadd f32 1.5, 2.5
-%3 = fmul f64 %2, f64 2.0
-%4 = fsub f32 10, 3.5
-%5 = add i32 %4, i32 42
+%0 = add i32 %a, %b
+%1 = add i32 i32 %a, i32 %b
+%2 = add i32 i32 %a, 42
+%3 = add i32 %a, i32 42
+```
+
+All four forms are valid and semantically equivalent when their operands have the required types.
+
+The following form is invalid if `%a` does not have type `i32`:
+
+```fear
+%0 = add i32 i64 %a, 42
 ```
 
 The literal syntax and interpretation MUST follow the rules defined in Sections 9.1.1 and 9.1.2, respectively.
 
-### 9.1.4. Inline Constant type
+### 9.1.4. Operand Type Inference
 
-The type of an inline constant is **not required** when it can be unambiguously inferred from the context. In all other cases, the type **MUST be specified explicitly**.
+Operand type annotations are optional when the operand's type can be determined from its definition or instruction context.
 
-#### 1. When the type is NOT required (inferred from context)
+The following rules apply:
 
-- **Arithmetic and bitwise instructions** (`add`, `sub`, `mul`, `sdiv`, `udiv`, `srem`, `urem`, `fadd`, `fsub`, `fmul`, `fdiv`, `frem`, `and`, `or`, `xor`, `shl`, `lshr`, `ashr`, `neg`, `fneg`, `not`) — inferred from the explicit instruction type.
+**1. SSA Value References**
+
+An SSA value reference always has a type determined by its definition.
+
+Therefore, an explicit type annotation is never required for an SSA value reference.
+
+If an annotation is present, it MUST match the SSA value's actual type.
+
+**2. Inline Constants**
+
+The type of an inline constant MAY be inferred from the instruction context.
+
+If the instruction context unambiguously determines the constant's type, an explicit annotation is optional.
+
+Otherwise, the type MUST be specified explicitly.
+
+**3. Contextual Type Inference**
+
+The following instruction contexts provide operand types:
+
+- **Arithmetic and bitwise instructions** (`add`, `sub`, `mul`, `sdiv`, `udiv`, `srem`, `urem`, `fadd`, `fsub`, `fmul`, `fdiv`, `frem`, `and`, `or`, `xor`, `shl`, `lshr`, `ashr`, `neg`, `fneg`, `not`, `clz`, `ctz`, `popcnt`) — inferred from the explicit instruction type.
 - **`select`** — the condition is inferred as `i1`, while `true_value` and `false_value` are inferred from the instruction type.
-- **`condbr`** — the condition is inferred as `i1`, while the target block arguments are inferred from the parameters of their respective basic blocks.
-- **`br`** — branch arguments are inferred from the parameters of the target basic block.
+- **`condbr`** — the condition is inferred as `i1`, while branch arguments are inferred from the parameters of their respective target blocks.
+- **`br`** — branch arguments are inferred from the parameters of the target block.
 - **`call`** — arguments are inferred from the parameter types in the called function's signature.
+- **`indcall`** — arguments are inferred from the explicitly declared parameter types in the indirect call signature.
 - **`ret`** — the return value is inferred from the return type of the current function.
-- **`cmp` and `fcmp`** — the second operand type is inferred from the first operand type.
+- **`cmp` and `fcmp`** — the second operand's type is inferred from the first operand's type.
 
-#### 2. When the type is REQUIRED
+**4. Contexts Without Sufficient Type Information**
 
-- **`store` and `store.volatile`** — for the value being stored (the second operand).
-- **`ptroffset` and `elementptr`** — for the offset operand (`offset`).
-- **`cast`** — for the source value being converted.
+When an operand's type cannot be inferred from its definition or instruction context, an inline constant MUST have an explicit type annotation.
+
+Examples include:
+
+- **`store` and `store.volatile`** — the stored value's type cannot be inferred from the pointer operand alone.
+- **`ptroffset` and `elementptr`** — the offset type MUST be specified for inline constants.
+- **`cast`** — the source type MUST be specified for inline constants.
+
+An SSA value reference in these contexts does not require an explicit annotation because its type is known from its definition.
+
+An explicit annotation MAY be provided in any of these contexts, but it MUST match the inferred or actual operand type.
 
 ### 9.1.5. Relationship with Explicit Constant Instructions
 

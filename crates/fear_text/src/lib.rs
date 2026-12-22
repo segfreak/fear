@@ -1124,71 +1124,70 @@ impl Ctx<'_> {
         c: &mut Cur,
         expected: Option<Type>,
     ) -> R<ValueId> {
-        let w = c.word()?;
+        let first = c.word()?;
 
-        if w == "true" || w == "false" {
-            let ty = expected.unwrap_or(Type::Int1);
+        let (annotated_ty, value) = match first.parse::<Type>() {
+            Ok(ty) => (Some(ty), c.word()?),
+            Err(_) => (None, first),
+        };
 
+        let ty = match (annotated_ty, expected) {
+            (Some(actual), Some(expected)) if actual != expected => {
+                return c.err(format!("expected `{expected}` value, got `{actual}`"));
+            }
+            (Some(ty), _) | (None, Some(ty)) => ty,
+            (None, None) => Type::Void,
+        };
+
+        if value == "true" || value == "false" {
             if ty != Type::Int1 {
                 return c.err(format!("boolean literal requires i1, got `{ty}`"));
             }
 
-            return Ok(def.make_int_const(blk, Type::Int1, i64::from(w == "true")));
+            return Ok(def.make_int_const(blk, Type::Int1, i64::from(value == "true")));
         }
 
-        if w.starts_with('%') {
-            let Some(&v) = self.vals.get(&w) else {
-                return c.err(format!("undefined value `{w}`"));
+        if value.starts_with('%') {
+            let Some(&v) = self.vals.get(&value) else {
+                return c.err(format!("undefined value `{value}`"));
             };
 
-            if let Some(expected) = expected {
-                let actual = def.type_of(v);
-                if actual != expected {
-                    return c.err(format!("expected `{expected}` value, got `{actual}`"));
+            let actual = def.type_of(v);
+
+            if annotated_ty.is_some() || expected.is_some() {
+                if actual != ty {
+                    return c.err(format!("expected `{ty}` value, got `{actual}`"));
                 }
             }
 
             return Ok(v);
         }
 
-        let (ty, literal) = match w.parse::<Type>() {
-            Ok(ty) => (ty, None),
-            Err(_) => {
-                let Some(ty) = expected else {
-                    return c.err(format!("expected a type before constant `{w}`"));
-                };
-                (ty, Some(w))
-            }
-        };
-
-        if let Some(expected) = expected {
-            if ty != expected {
-                return c.err(format!("expected `{expected}` constant, got `{ty}`"));
-            }
-        }
-
-        let w = match literal {
-            Some(w) => w,
-            None => c.word()?,
+        let ty = if annotated_ty.is_none() && expected.is_none() {
+            return c.err(format!("expected a type before constant `{value}`"));
+        } else {
+            ty
         };
 
         if ty.is_integer() {
-            let v = c.int_or_char_literal_impl::<i128>(&w, "integer")?;
+            let v = c.int_or_char_literal_impl::<i128>(&value, "integer")?;
+
             let v = match v {
                 v if ((i64::MIN as i128)..=(i64::MAX as i128)).contains(&v) => v as i64,
                 v if v >= 0 && v <= u64::MAX as i128 => v as u64 as i64,
                 _ => return c.err("integer constant does not fit in i64 storage"),
             };
+
             return Ok(def.make_int_const(blk, ty, v));
         }
 
         match ty {
             Type::Float32 => {
-                let v: f32 = c.float32_impl(&w, "float")?;
+                let v: f32 = c.float32_impl(&value, "float")?;
                 Ok(def.make_float_const_from_bits(blk, ty, v.to_bits() as u64))
             }
             Type::Float64 => {
-                let v: f64 = c.float64_impl(&w, "float")?;
+                let v: f64 = c.float64_impl(&value, "float")?;
                 Ok(def.make_float_const(blk, ty, v))
             }
             _ => c.err(format!("unsupported constant type `{ty}`")),
