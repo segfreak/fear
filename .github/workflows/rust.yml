@@ -2,31 +2,71 @@ name: Rust
 
 on:
   push:
-    branches: [ "master", "dev" ]
+    branches: ["master", "dev"]
   pull_request:
-    branches: [ "master", "dev" ]
+    branches: ["master", "dev"]
 
 env:
   CARGO_TERM_COLOR: always
-  LLVM_SYS_221_PREFIX: /usr/lib/llvm-22
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: Build (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            os: ubuntu-24.04
+          - arch: aarch64
+            os: ubuntu-24.04-arm
+
+    env:
+      LLVM_SYS_221_PREFIX: /usr/lib/llvm-22
 
     steps:
-    - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-    - name: Install Dependencies
-      run: |
-        wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
-        sudo add-apt-repository -y "deb http://apt.llvm.org/$(lsb_release -cs)/ llvm-toolchain-$(lsb_release -cs)-22 main"
-        sudo apt-get update
-        sudo apt-get install -y llvm-22 llvm-22-dev llvm-22-runtime libpolly-22-dev zlib1g-dev libzstd-dev
-        rustup toolchain install nightly --component rustc-codegen-cranelift-preview
+      - name: Install LLVM 22
+        run: |
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key \
+            | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
 
-    - name: Run tests
-      run: |
-        RUST_LOG=debug cargo test --features fear_compiler_api/llvm22-1
-        ./tests/run.sh --backend=cranelift
-        ./tests/run.sh --backend=llvm --llvm=22-1
+          sudo add-apt-repository -y \
+            "deb http://apt.llvm.org/$(lsb_release -cs)/ llvm-toolchain-$(lsb_release -cs)-22 main"
+
+          sudo apt-get update
+
+          sudo apt-get install -y \
+            llvm-22 \
+            llvm-22-dev \
+            llvm-22-runtime \
+            libpolly-22-dev \
+            zlib1g-dev \
+            libzstd-dev
+
+      - name: Install Rust nightly
+        run: |
+          rustup toolchain install nightly \
+            --component rustc-codegen-cranelift-preview
+
+      - name: Show environment
+        run: |
+          rustc --version
+          cargo --version
+          llvm-config-22 --version
+          uname -m
+
+      - name: Run Rust tests
+        run: |
+          RUST_LOG=debug cargo test --features fear_compiler_api/llvm22-1
+
+      - name: Test Cranelift backend
+        run: |
+          ./tests/run.sh --backend=cranelift
+
+      - name: Test LLVM backend
+        run: |
+          ./tests/run.sh --backend=llvm --llvm=22-1
