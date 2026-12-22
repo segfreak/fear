@@ -11,43 +11,29 @@ use std::path::{Path, PathBuf};
     author,
     version,
     about = "FEAR textual module assembler",
-    long_about = "Converts FEAR textual modules (.ftm) into FEAR binary modules (.fbm).",
     styles = styles(),
-    propagate_version = true,
     arg_required_else_help = true,
+    next_line_help = false,
+    term_width = 100,
 )]
 struct Cli {
-    /// Input FEAR textual module (.ftm).
-    ///
-    /// Path to the source file containing human-readable FEAR IR.
+    /// Input module.
     input: PathBuf,
 
-    /// Output FEAR binary module (.fbm).
-    ///
-    /// Specifies the destination file path. If omitted, defaults to the input
-    /// filename with its extension replaced by `.fbm`. Pass `-` to write to stdout.
+    /// Output file (stdout if omitted or '-').
     #[arg(short, long, value_name = "FILE")]
     output: Option<PathBuf>,
 
-    /// Write binary output to stdout instead of a file.
-    ///
-    /// Equivalent to passing `-o -`. Useful for piping assembled bytecode
-    /// directly into another tool (e.g., `fear-as main.ftm --stdout | fear-dis -`).
+    /// Write binary output to stdout.
     #[arg(long, conflicts_with = "output")]
     stdout: bool,
 
-    /// Force binary output to terminal.
-    ///
-    /// By default, `fear-as` refuses to emit raw binary data when stdout is
-    /// connected to an interactive terminal (TTY) to prevent corrupting terminal state.
+    /// Allow binary output to terminal.
     #[arg(short, long)]
     force: bool,
 
-    /// Compression algorithm for the binary module.
-    ///
-    /// Controls payload compression in the output `.fbm` container:
-    /// `none` writes uncompressed bytecode; `zstd` compresses sections using Zstandard.
-    #[arg(long, value_enum, value_name = "ALGO", default_value_t = Compression::Zstd)]
+    /// Output compression algorithm.
+    #[arg(long, value_enum, default_value_t = Compression::Zstd)]
     compression: Compression,
 }
 

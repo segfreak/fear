@@ -2,18 +2,20 @@ use std::io::Cursor;
 use std::path::Path;
 use std::{fs, io};
 
-use clap::builder::Styles;
-use clap::builder::styling::{AnsiColor, Effects};
 use fear::Module;
+use clap::builder::styling::{AnsiColor, Effects, Styles};
 use fear::passes::Pipeline;
 use target_lexicon::Triple;
 
-pub fn styles() -> Styles {
-    Styles::styled()
-        .header(AnsiColor::BrightBlue.on_default() | Effects::BOLD)
-        .usage(AnsiColor::BrightGreen.on_default() | Effects::BOLD)
-        .literal(AnsiColor::BrightCyan.on_default())
-        .placeholder(AnsiColor::BrightMagenta.on_default())
+pub const fn styles() -> Styles {
+    Styles::plain()
+        .header(AnsiColor::BrightWhite.on_default().effects(Effects::BOLD))
+        .usage(AnsiColor::BrightWhite.on_default().effects(Effects::BOLD))
+        .literal(AnsiColor::White.on_default())
+        .placeholder(AnsiColor::White.on_default().effects(Effects::DIMMED))
+        .valid(AnsiColor::Green.on_default())
+        .invalid(AnsiColor::Red.on_default())
+        .error(AnsiColor::Red.on_default().effects(Effects::BOLD))
 }
 
 pub fn read_module(path: &Path) -> io::Result<Module> {

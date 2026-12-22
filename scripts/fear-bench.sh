@@ -395,7 +395,7 @@ build_compilation_command() {
     quote_command \
         "$FEARC" \
         --backend "$backend" \
-        --opt "$BACKEND_OPT" \
+        --backend-opt "$BACKEND_OPT" \
         -o "$object" \
         "$BENCHMARK"
 }
@@ -512,7 +512,7 @@ prepare_execution() {
 
                 "$FEARC" \
                     --backend "$backend" \
-                    --opt "$BACKEND_OPT" \
+                    --backend-opt "$BACKEND_OPT" \
                     -o "$object" \
                     "$BENCHMARK"
             fi
@@ -596,7 +596,7 @@ run_single_stage() {
 
                 "$FEARC" \
                     --backend "$backend" \
-                    --opt "$BACKEND_OPT" \
+                    --backend-opt "$BACKEND_OPT" \
                     -o "$object" \
                     "$BENCHMARK"
             done
@@ -644,7 +644,7 @@ main() {
 
     log "Benchmark: $BENCHMARK"
     log "Library: $LIBRARY"
-    log "Optimization: $BACKEND_OPT"
+    log "Backend Optimization: $BACKEND_OPT"
     log "Backends: ${BACKENDS[*]}"
     log "Stages: ${STAGES[*]}"
     log "Artifact directory: $ARTIFACT_DIR"

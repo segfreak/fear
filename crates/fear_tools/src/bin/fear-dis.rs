@@ -10,29 +10,20 @@ use std::path::{Path, PathBuf};
     author,
     version,
     about = "FEAR binary module disassembler",
-    long_about = "Reads a FEAR binary module (.fbm), decodes its bytecode, \
-                  and formats it as a human-readable FEAR textual module (.ftm).",
     styles = styles(),
-    propagate_version = true,
     arg_required_else_help = true,
+    next_line_help = false,
+    term_width = 100,
 )]
 struct Cli {
-    /// Input FEAR binary module (.fbm).
-    ///
-    /// Path to the compiled binary module file to disassemble.
+    /// Input module.
     input: PathBuf,
 
-    /// Output FEAR textual module (.ftm).
-    ///
-    /// Specifies the destination file path. If omitted, defaults to the input
-    /// filename with its extension replaced by `.ftm`. Pass `-` to write to stdout.
+    /// Output file (stdout if omitted or '-').
     #[arg(short, long, value_name = "FILE")]
     output: Option<PathBuf>,
 
-    /// Write textual output to stdout instead of a file.
-    ///
-    /// Equivalent to passing `-o -`. Useful for inspecting disassembled IR
-    /// in a pager or pipeline (e.g., `fear-dis main.fbm --stdout | less`).
+    /// Write output to stdout.
     #[arg(long, conflicts_with = "output")]
     stdout: bool,
 }

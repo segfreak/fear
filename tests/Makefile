@@ -1,9 +1,11 @@
-DOT  			?= dot
+DOT  				?= dot
 DOTFLAGS		?= -Grankdir=TB -Granksep=1.2 -Gnodesep=0.3
 DOTIMG			?= svg
 
-CC 				?= cc
+CC 					?= cc
 CFLAGS 			?= -O2 -fPIC -Wall -Wextra -Werror
+
+AR 					?= ar
 
 BACKEND 		?= cranelift
 
@@ -20,6 +22,7 @@ FEARJIT 		?= cargo run --quiet --bin fear-jit --
 FEARJIT_FLAGS 	?= -l ./$(SUPPORT_SO) --opt none -b $(BACKEND) --
 
 SUPPORT_SO 		:= libsupport.so
+SUPPORT_A     := libsupport.a
 SUPPORT_OBJ		:= support.o
 
 SOURCES 		:= $(wildcard *.ftm)
@@ -37,9 +40,10 @@ DFG_GRAPHS 		:= $(SOURCES:.ftm=.dfg.$(DOTIMG))
 GRAPHS 			:= $(CFG_GRAPHS) $(DFG_GRAPHS)
 OPT_GRAPHS 		:= $(OPT_CFG_GRAPHS) $(OPT_DFG_GRAPHS)
 
-.PHONY: all opt graph optgraph disasm disasm-unopt run clean test jit-test test-unopt jit-test-unopt $(TEST_TARGETS) $(JIT_TARGETS) $(UNOPT_TEST_TARGETS) $(UNOPT_JIT_TARGETS)
+.PHONY: all opt graph optgraph disasm disasm-unopt support run clean test jit-test test-unopt jit-test-unopt $(TEST_TARGETS) $(JIT_TARGETS) $(UNOPT_TEST_TARGETS) $(UNOPT_JIT_TARGETS)
 
 all: $(BMODULES) $(GRAPHS) $(OPT_GRAPHS) $(UNOPT_OBJECTS) $(OBJECTS) $(UNOPT_TARGETS) $(TARGETS) $(DISASMS) $(UNOPT_DISASMS)
+support: $(SUPPORT_A) $(SUPPORT_SO)
 opt: $(BMODULES)
 graph: $(GRAPHS)
 optgraph: $(OPT_GRAPHS)
@@ -175,13 +179,17 @@ $(UNOPT_JIT_TARGETS): jit-test-unopt-%: % $(SUPPORT_SO)
 		exit 1; \
 	fi
 
-$(SUPPORT_SO): support.c
-	@printf '  %-12s %-32s -> %s\n' 'CC-SO' '$<' '$@'
-	@$(CC) $(CFLAGS) -shared $< -o $@
-
 $(SUPPORT_OBJ): support.c
-	@printf '  %-12s %-32s -> %s\n' 'CC' '$<' '$@'
+	@printf '  %-12s %-32s -> $s\n' 'CC' '$<' '$@'
 	@$(CC) $(CFLAGS) -c $< -o $@
+
+$(SUPPORT_SO): $(SUPPORT_OBJ)
+	@printf '  %-12s %-32s -> %s\n' 'LD-SO' '$<' '$@'
+	@$(CC) -shared $< -o $@
+
+$(SUPPORT_A): $(SUPPORT_OBJ)
+	@printf '  %-12s %-32s -> %s\n' 'AR' '$<' '$@'
+	@$(AR) rcs $@ $<
 
 %.dis: %.o
 	@printf '  %-12s %-32s -> %s\n' 'OBJDUMP' '$<' '$@'

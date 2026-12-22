@@ -9,26 +9,19 @@ use std::path::PathBuf;
     author,
     version,
     about = "FEAR module linker",
-    long_about = "Links one or more FEAR modules (.fbm or .ftm) together, resolving \
-                  cross-module symbol references into a single combined FEAR binary module (.fbm).",
     styles = styles(),
-    propagate_version = true,
     arg_required_else_help = true,
+    next_line_help = false,
+    term_width = 100,
 )]
 struct Cli {
-    /// Input FEAR modules (.fbm or .ftm).
-    ///
-    /// Paths to one or more binary or textual FEAR IR modules to link together.
-    /// Modules are linked in the order specified on the command line.
+    /// Input modules.
     #[arg(value_name = "FILES", required = true)]
     input: Vec<PathBuf>,
 
-    /// Output FEAR binary module (.fbm).
-    ///
-    /// Specifies the destination file path. If omitted, defaults to the first
-    /// input filename with its extension replaced by `.fbm`.
-    #[arg(short = 'o', long = "output", value_name = "FILE")]
-    output_path: Option<PathBuf>,
+    /// Output module.
+    #[arg(short, long, value_name = "FILE")]
+    output: Option<PathBuf>,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -43,7 +36,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let out_path = cli
-        .output_path
+        .output
         .clone()
         .unwrap_or_else(|| cli.input[0].with_extension("fbm"));
 
