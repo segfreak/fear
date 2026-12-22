@@ -456,7 +456,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 
 [[package]]
 name = "fear"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "fear_types",
  "log",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "fear_binary"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "bincode",
  "clap",
@@ -477,7 +477,7 @@ dependencies = [
 
 [[package]]
 name = "fear_codegen_cranelift"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "bimap",
  "cranelift",
@@ -494,7 +494,7 @@ dependencies = [
 
 [[package]]
 name = "fear_codegen_llvm"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "fear",
  "inkwell",
@@ -504,7 +504,7 @@ dependencies = [
 
 [[package]]
 name = "fear_compiler_api"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "clap",
  "enum-display",
@@ -523,7 +523,7 @@ dependencies = [
 
 [[package]]
 name = "fear_link"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "fear",
  "log",
@@ -532,14 +532,14 @@ dependencies = [
 
 [[package]]
 name = "fear_text"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "fear",
 ]
 
 [[package]]
 name = "fear_tools"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "clap",
  "fear",
@@ -554,7 +554,7 @@ dependencies = [
 
 [[package]]
 name = "fear_types"
-version = "0.0.5"
+version = "0.0.6"
 dependencies = [
  "clap",
  "enum-display",
