@@ -61,7 +61,7 @@ jobs:
 
       - name: Run Rust tests
         run: |
-          RUST_LOG=debug cargo test --features fear_compiler_api/llvm22-1
+          RUST_LOG=debug cargo test --features fear-compiler-api/llvm22-1
 
       - name: Test Cranelift backend
         run: |
