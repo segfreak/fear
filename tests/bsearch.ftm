@@ -20,7 +20,7 @@ bb2(%9: i64, %10: i64):
   %13 = udiv i64 %11, %12
   %14 = add i64 %9, %13
 
-  %15 = elementptr i64 %0, %14
+  %15 = elementptr i64, %0, %14
   %16 = load i64 %15
 
   %17 = cmp eq %16, %2
@@ -75,25 +75,25 @@ bb0:
   %c8 = iconst i64 8
   %c9 = iconst i64 9
 
-  %12 = elementptr i64 %1, %c0
+  %12 = elementptr i64, %1, %c0
   store %12, %2
-  %13 = elementptr i64 %1, %c1
+  %13 = elementptr i64, %1, %c1
   store %13, %3
-  %14 = elementptr i64 %1, %c2
+  %14 = elementptr i64, %1, %c2
   store %14, %4
-  %15 = elementptr i64 %1, %c3
+  %15 = elementptr i64, %1, %c3
   store %15, %5
-  %16 = elementptr i64 %1, %c4
+  %16 = elementptr i64, %1, %c4
   store %16, %6
-  %17 = elementptr i64 %1, %c5
+  %17 = elementptr i64, %1, %c5
   store %17, %7
-  %18 = elementptr i64 %1, %c6
+  %18 = elementptr i64, %1, %c6
   store %18, %8
-  %19 = elementptr i64 %1, %c7
+  %19 = elementptr i64, %1, %c7
   store %19, %9
-  %20 = elementptr i64 %1, %c8
+  %20 = elementptr i64, %1, %c8
   store %20, %10
-  %21 = elementptr i64 %1, %c9
+  %21 = elementptr i64, %1, %c9
   store %21, %11
 
   %nl = iconst i32 10

@@ -7,7 +7,7 @@ bb0:
     %chunk0 = iconst i64 0x57202c6f6c6c6548
     store %buf, %chunk0
     %offset = iconst i64 1
-    %buf_next = elementptr i64 %buf, %offset
+    %buf_next = elementptr i64, %buf, %offset
     %chunk1 = iconst i64 0x00000021646c726f
     store %buf_next, %chunk1
     call void @puts(%buf)

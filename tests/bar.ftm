@@ -4,7 +4,7 @@ bb0(%a: i32, %b: i32):
     %base = alloca i64
     store %base, %a
     %one = iconst i64 1 
-    %next = elementptr i32 %base, %one
+    %next = elementptr i32, %base, %one
     store %next, %b
     %res = load i64 %base
     ret %res
