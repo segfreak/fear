@@ -5,9 +5,9 @@ global @.world internal size 32 align 8 = cstring "World"
 
 define @main() -> i32 {
 bb0:
-    %p = funcaddr @printf
-    %fmt = globaddr @.fmt
-    %world = globaddr @.world
-    indcall %p void (ptr %fmt, ptr %world) 
+    %0 = funcaddr @printf
+    %1 = globaddr @.fmt
+    %2 = globaddr @.world
+    indcall %0 void (ptr %1, ptr %2)
     ret 0
 }
