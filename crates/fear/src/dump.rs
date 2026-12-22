@@ -208,7 +208,7 @@ impl FunctionDef {
                 s.push_str(&format!("B{}({}):", bid, bparams));
             }
             if is_entry {
-                s.push_str(" __entry__\n");
+                s.push_str(" entry\n");
             } else {
                 s.push('\n');
             }
@@ -330,11 +330,13 @@ impl Module {
         for (id, glob) in &self.globals {
             writeln!(
                 s,
-                "!{id} [symbol({}), writable({}), tls({})] = {:?}",
+                "global !{id} symbol({}) writable({}) tls({}) = {:?}",
                 glob.symbol, glob.writable, glob.tls, glob.initializer
             )
             .unwrap();
         }
+        
+        writeln!(s);
 
         for func in self.functions.keys() {
             s.push_str(&self.dump_function(*func));
