@@ -71,8 +71,8 @@ impl FunctionDef {
             InstKind::BSwap => format!("bswap {} v{}", ty, inst.operands[0]),
 
             InstKind::Cmp(k) => format!(
-                "icmp {} {} v{}, v{}",
-                ty, k, inst.operands[0], inst.operands[1]
+                "icmp {} v{}, v{}",
+                k, inst.operands[0], inst.operands[1]
             ),
             InstKind::FCmp(k) => format!(
                 "fcmp {} {} v{}, v{}",

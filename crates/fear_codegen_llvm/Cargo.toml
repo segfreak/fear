@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default  = ["llvm23-1"]
+default  = []
 llvm     = ["dep:fear", "dep:log", "dep:target-lexicon"]
 llvm12-0 = ["llvm", "inkwell/llvm12-0"]
 llvm13-0 = ["llvm", "inkwell/llvm13-0"]
