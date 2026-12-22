@@ -1,13 +1,15 @@
-DOT  				?= dot
+DOT  			?= dot
 DOTFLAGS		?= -Grankdir=TB -Granksep=1.2 -Gnodesep=0.3
 DOTIMG			?= svg
 
-CC 					?= cc
+CC 				?= cc
 CFLAGS 			?= -O2 -fPIC -Wall -Wextra -Werror
 
-AR 					?= ar
+AR 				?= ar
 
 BACKEND 		?= cranelift
+
+STDERR_REDIRECT	?= 2>/dev/null
 
 OBJDUMP			?= objdump
 CARGO_PROFILE	?=
@@ -22,7 +24,7 @@ FEARJIT 		?= cargo run --quiet --bin fear-jit --
 FEARJIT_FLAGS 	?= -l ./$(SUPPORT_SO) --opt none -b $(BACKEND) --
 
 SUPPORT_SO 		:= libsupport.so
-SUPPORT_A     := libsupport.a
+SUPPORT_A		:= libsupport.a
 SUPPORT_OBJ		:= support.o
 
 SOURCES 		:= $(wildcard *.ftm)
@@ -101,7 +103,7 @@ $(JIT_TARGETS): jit-test-%: % $(SUPPORT_SO)
 		cat "$$log"; \
 		exit 0; \
 	fi; \
-	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp"; then \
+	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp" $(STDERR_REDIRECT); then \
 		status=$$?; \
 		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
 		cat "$$log"; \
@@ -163,7 +165,7 @@ $(UNOPT_JIT_TARGETS): jit-test-unopt-%: % $(SUPPORT_SO)
 		cat "$$log"; \
 		exit 0; \
 	fi; \
-	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp"; then \
+	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp" $(STDERR_REDIRECT); then \
 		status=$$?; \
 		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
 		cat "$$log"; \
@@ -197,12 +199,12 @@ $(SUPPORT_A): $(SUPPORT_OBJ)
 
 %.fbm: %.ftm
 	@printf '  %-12s %-32s -> %s\n' 'FTMOPT' '$<' '$@'
-	@$(FEAROPT) $(FEAROPT_FLAGS) $< -o $@
-	@$(FEARDIS) $@ -o $@
+	@$(FEAROPT) $(FEAROPT_FLAGS) $< -o $@ $(STDERR_REDIRECT)
+	@$(FEARDIS) $@ -o $@ $(STDERR_REDIRECT)
 
 %.o: %.fbm
 	@printf '  %-12s %-32s -> %s\n' 'FBMC' '$<' '$@'
-	@$(FEARC) $(FEARC_FLAGS) $< -o $@
+	@$(FEARC) $(FEARC_FLAGS) $< -o $@ $(STDERR_REDIRECT)
 
 %.x: %.o $(SUPPORT_OBJ)
 	@printf '  %-12s %-32s -> %s\n' 'LD' '$<' '$@'
@@ -210,23 +212,23 @@ $(SUPPORT_A): $(SUPPORT_OBJ)
 
 %.unopt.o: %.ftm
 	@printf '  %-12s %-32s -> %s\n' 'FTMC' '$<' '$@'
-	@$(FEARC) $(FEARC_FLAGS) $< -o $@
+	@$(FEARC) $(FEARC_FLAGS) $< -o $@ $(STDERR_REDIRECT)
 
 %.unopt.x: %.unopt.o $(SUPPORT_OBJ)
 	@printf '  %-12s %-32s -> %s\n' 'LD-UNOPT' '$<' '$@'
-	@$(CC) $(CFLAGS) $< $(SUPPORT_OBJ) -o $@
+	@$(CC) $(CFLAGS) $< $(SUPPORT_OBJ) -o $@ $(STDERR_REDIRECT)
 
 %.cfg.dot: %.ftm
-	@$(FEARDUMP) --dump cfg $< -o $@
+	@$(FEARDUMP) --dump cfg $< -o $@ $(STDERR_REDIRECT)
 
 %.dfg.dot: %.ftm
-	@$(FEARDUMP) --dump dfg $< -o $@
+	@$(FEARDUMP) --dump dfg $< -o $@ $(STDERR_REDIRECT)
 
 %.opt.cfg.dot: %.fbm
-	@$(FEARDUMP) --dump cfg $< -o $@
+	@$(FEARDUMP) --dump cfg $< -o $@ $(STDERR_REDIRECT)
 
 %.opt.dfg.dot: %.fbm
-	@$(FEARDUMP) --dump dfg $< -o $@
+	@$(FEARDUMP) --dump dfg $< -o $@ $(STDERR_REDIRECT)
 
 %.cfg.$(DOTIMG): %.cfg.dot
 	@$(DOT) $(DOTFLAGS) -T$(DOTIMG) $< -o $@
