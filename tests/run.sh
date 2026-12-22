@@ -17,7 +17,7 @@ LLVM_VERSION="22-1"
 
 usage() {
     cat <<EOF
-Usage: ./run-tests.sh [options]
+Usage: ./run.sh [options]
 
 Options:
   --backend=NAME   Backend: all, cranelift, llvm (default: all)
@@ -26,12 +26,12 @@ Options:
   -h, --help       Show this help
 
 Examples:
-  ./run-tests.sh
-  ./run-tests.sh --backend=cranelift
-  ./run-tests.sh --backend=llvm --llvm=22-1
-  ./run-tests.sh --backend=llvm --llvm=20-1
-  ./run-tests.sh --mode=test
-  ./run-tests.sh --mode=jit --backend=llvm
+  ./run.sh
+  ./run.sh --backend=cranelift
+  ./run.sh --backend=llvm --llvm=22-1
+  ./run.sh --backend=llvm --llvm=20-1
+  ./run.sh --mode=test
+  ./run.sh --mode=jit --backend=llvm
 EOF
 }
 
