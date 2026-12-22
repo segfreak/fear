@@ -160,6 +160,7 @@ fn unop_name(kind: &InstKind) -> Option<&'static str> {
         Clz => "clz",
         Ctz => "ctz",
         Popcnt => "popcnt",
+        BSwap => "bswap",
         _ => return None,
     })
 }
@@ -221,7 +222,7 @@ fn print_inst(o: &mut String, def: &FunctionDef, names: &Names, inst: &Inst) {
             w!(o, "{m} {}", vlist(ops));
         }
         PtrOffset => w!(o, "ptroffset {}", vlist(ops)),
-        ElementPtr(t) => w!(o, "elementptr {t} {}", vlist(ops)),
+        ElementPtr(t) => w!(o, "elementptr {t}, {}", vlist(ops)),
         Call(id) => {
             let name = names
                 .funcs
@@ -1511,6 +1512,7 @@ fn parse_inst(
         "clz" => unop_checked!(def, blk, c, make_clz, is_integer, "integer"),
         "ctz" => unop_checked!(def, blk, c, make_ctz, is_integer, "integer"),
         "popcnt" => unop_checked!(def, blk, c, make_popcnt, is_integer, "integer"),
+        "bswap" => unop_checked!(def, blk, c, make_bswap, is_integer, "integer"),
 
         "fadd" => binop_checked!(def, blk, c, make_float_add, is_float, "float"),
         "fsub" => binop_checked!(def, blk, c, make_float_sub, is_float, "float"),
@@ -1573,6 +1575,7 @@ fn parse_inst(
         }
         "elementptr" => {
             let ty: Type = c.val("type")?;
+            c.expect(',')?;
             let b = ctx.value_of(def, blk, c, Type::Pointer)?;
             c.expect(',')?;
             let o = ctx.value(def, blk, c, None)?;

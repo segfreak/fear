@@ -64,24 +64,51 @@ impl TryFrom<&str> for Type {
     }
 }
 
+#[repr(C)]
+#[derive(
+    Debug,
+    EnumDisplay,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Hash,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+pub enum TypeClass {
+    Void,
+    Integer,
+    Float,
+    Pointer,
+}
+
 impl Type {
+    pub fn class(&self) -> TypeClass {
+        match self {
+            Type::Int1 | Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64 => TypeClass::Integer,
+            Type::Float32 | Type::Float64 => TypeClass::Float,
+            Type::Pointer => TypeClass::Pointer,
+            Type::Void => TypeClass::Void,
+        }
+    }
+
     pub fn is_integer(&self) -> bool {
-        matches!(
-            self,
-            Type::Int1 | Type::Int8 | Type::Int16 | Type::Int32 | Type::Int64
-        )
+        self.class() == TypeClass::Integer
     }
 
     pub fn is_float(&self) -> bool {
-        matches!(self, Type::Float32 | Type::Float64)
+        self.class() == TypeClass::Float
     }
 
     pub fn is_void(&self) -> bool {
-        matches!(self, Type::Void)
+        self.class() == TypeClass::Void
     }
 
     pub fn is_pointer(&self) -> bool {
-        matches!(self, Type::Pointer)
+        self.class() == TypeClass::Pointer
     }
 
     // Get size in bytes

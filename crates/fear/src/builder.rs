@@ -149,6 +149,10 @@ impl FunctionDef {
         self.make_unary(block, InstKind::Popcnt, ty, value)
     }
 
+    pub fn make_bswap(&mut self, block: BlockId, ty: Type, value: ValueId) -> ValueId {
+        self.make_unary(block, InstKind::BSwap, ty, value)
+    }
+
     pub fn make_float_add(
         &mut self,
         block: BlockId,

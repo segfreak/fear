@@ -1,0 +1,33 @@
+
+declare @putd(i32) -> void
+declare @putbool(i1) -> void
+declare @putchar(i32) -> void
+
+define @main() -> i32 {
+bb0:
+    %orig = alloca i32
+    %swap = alloca i32
+    ; byteswap test 
+    %0 = add i32 0x12345678, 0
+    %1 = bswap i32 %0
+    store %orig, i32 %0
+    store %swap, i32 %1
+
+    %orig_lastbyte_addr = elementptr i8, ptr %orig, i32 3
+    %swap_firstbyte_addr = elementptr i8, ptr %swap, i32 0
+    
+    %orig_lastbyte = load i8 %orig_lastbyte_addr
+    %swap_firstbyte = load i8 %swap_firstbyte_addr
+
+    %orig_lastbyte_i32 = cast %orig_lastbyte zext i32
+    %swap_firstbyte_i32 = cast %swap_firstbyte zext i32
+
+    %cmp = cmp eq i32 %orig_lastbyte_i32, %swap_firstbyte_i32
+    call void @putbool(%cmp)
+    call void @putchar('\n')
+    call void @putd(%orig_lastbyte_i32)
+    call void @putchar('\n')
+    call void @putd(%swap_firstbyte_i32)
+    call void @putchar('\n')
+    ret 0  
+}

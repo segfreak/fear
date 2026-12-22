@@ -24,13 +24,13 @@ pub enum VerifyError {
     #[error("value {0} def mismatch: expected {1}, got {2}")]
     ValueDefMismatch(ValueId, InstId, InstId),
 
-    #[error("inst {0:?} expects {1} operands")]
+    #[error("inst {0} expects {1} operands")]
     OperandCountMismatch(InstId, usize),
 
     #[error("ret inst {0} has invalid operand count")]
     RetOperandMismatch(InstId),
 
-    #[error("ret inst {0} expects {1:?} args, got {2:?}")]
+    #[error("ret inst {0} expects {1} args, got {2}")]
     RetTypeMismatch(InstId, Type, Type),
 
     #[error("jump to invalid block B{0}")]
@@ -39,7 +39,7 @@ pub enum VerifyError {
     #[error("jump mismatch: B{0} expects {1} args, got {2}")]
     JumpArityMismatch(BlockId, usize, usize),
 
-    #[error("jump type mismatch: B{0} param {1}, expects {2:?} got {3:?}")]
+    #[error("jump type mismatch: B{0} param {1}, expects {2} got {3}")]
     JumpTypeMismatch(BlockId, usize, Type, Type),
 
     #[error("use index out of bounds: v{0} in inst {1}")]
@@ -63,10 +63,16 @@ pub enum VerifyError {
     #[error("invalid terminator in block B{0}")]
     InvalidTerminator(BlockId),
 
-    #[error("type mismatch: expected {expected:?} got {got:?}")]
+    #[error("type mismatch: expected {expected} got {got}")]
     TypeMismatch { expected: Type, got: Type },
 
-    #[error("invalid cast {1:?} on inst {0}: source {2:?} to destination {3:?}")]
+    #[error("type {0} is unallowed for {1:?}")]
+    UnallowedType(Type, InstKind),
+
+    #[error("type class mismatch: expected {expected}, got {got}")]
+    TypeClassMismatch { expected: TypeClass, got: TypeClass },
+
+    #[error("invalid cast {1} on inst {0}: source {2} to destination {3}")]
     InvalidCast(InstId, CastKind, Type, Type),
 
     #[error("undeclared function fn{0}")]
@@ -75,7 +81,7 @@ pub enum VerifyError {
     #[error("arg count mismatch: fn{0} expects {1} args, got {2}")]
     FuncArgCountMismatch(FuncId, usize, usize),
 
-    #[error("arg type mismatch: fn{0} param {1}, expects {2:?} got {3:?}")]
+    #[error("arg type mismatch: fn{0} param {1}, expects {2} got {3}")]
     FuncArgTypeMismatch(FuncId, usize, Type, Type),
 
     #[error("bad entry parameters in fn{0}")]
@@ -239,6 +245,20 @@ impl Module {
                     }
                 }
 
+                InstKind::Neg | InstKind::Clz | InstKind::Ctz | InstKind::Popcnt => {
+                    if inst.operands.len() != nops {
+                        return Err(VerifyError::OperandCountMismatch(*id, nops));
+                    }
+
+                    let ty = f.type_of(inst.operands[0]);
+
+                    let expected = TypeClass::Integer;
+                    let got = ty.class();
+                    if got != expected {
+                        return Err(VerifyError::TypeClassMismatch { expected, got });
+                    }
+                }
+
                 InstKind::Add
                 | InstKind::Sub
                 | InstKind::Mul
@@ -261,6 +281,35 @@ impl Module {
                             expected: lhs,
                             got: rhs,
                         });
+                    }
+
+                    let expected = TypeClass::Integer;
+                    let got = lhs.class();
+                    if got != expected {
+                        return Err(VerifyError::TypeClassMismatch { expected, got });
+                    }
+
+                    let got = rhs.class();
+                    if got != expected {
+                        return Err(VerifyError::TypeClassMismatch { expected, got });
+                    }
+                }
+
+                InstKind::BSwap => {
+                    if inst.operands().len() != nops {
+                        return Err(VerifyError::OperandCountMismatch(*id, nops));
+                    }
+
+                    let ty = f.type_of(*inst.operand(0).unwrap());
+
+                    let expected = TypeClass::Integer;
+                    let got = ty.class();
+                    if got != expected {
+                        return Err(VerifyError::TypeClassMismatch { expected, got });
+                    }
+
+                    if ty == Type::Int8 {
+                        return Err(VerifyError::UnallowedType(ty, inst.kind().clone()));
                     }
                 }
 

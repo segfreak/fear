@@ -154,6 +154,7 @@ pub enum InstKind {
     Clz,
     Ctz,
     Popcnt,
+    BSwap,
 
     Not,
     And,
@@ -275,7 +276,7 @@ impl InstKind {
             Cast(_) => 1,
             Ret => 1,
 
-            Not | Neg | FNeg | Clz | Ctz | Popcnt => 1,
+            Not | Neg | FNeg | Clz | Ctz | Popcnt | BSwap => 1,
 
             Select => 3,
 
@@ -301,6 +302,7 @@ impl InstKind {
             Self::LShl | Self::LShr | Self::AShr => 2,
             Self::Cmp(_) => 2,
             Self::Popcnt => 3,
+            Self::BSwap => 2,
 
             Self::Alloca(_) | Self::NAlloca(_, _) => 2, // Just bumping the stack pointer (sub sp, imm).
             Self::JumpIf { .. } => 4, // Conditional branch; penalized for potential mispredictions.

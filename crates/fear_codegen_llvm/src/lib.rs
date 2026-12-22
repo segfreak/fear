@@ -657,6 +657,26 @@ impl<'ctx> LlvmCodegen<'ctx> {
                 });
             }
 
+            InstKind::BSwap => {
+                let intrinsic =
+                    Intrinsic::find("llvm.bswap").expect("llvm.bswap intrinsic not found");
+                let func = intrinsic
+                    .get_declaration(
+                        &self.module,
+                        &[self
+                            .map_int_type(def.type_of(*inst.operand(0).unwrap()))
+                            .into()],
+                    )
+                    .expect("failed to declare llvm.bswap");
+
+                self.un_int(def, inst, |b, v| {
+                    let call_site = b.build_call(func, &[v.into()], "").unwrap();
+                    call_site
+                        .try_as_basic_value()
+                        .unwrap_basic()
+                        .into_int_value()
+                });
+            }
 
             InstKind::FAdd => {
                 self.bin_float(def, inst, |b, l, r| b.build_float_add(l, r, "").unwrap())

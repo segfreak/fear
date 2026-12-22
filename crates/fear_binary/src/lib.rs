@@ -6,7 +6,7 @@ use std::path::Path;
 use zstd_codec::{Encoder, Level, Reader, Writer};
 
 pub const MAGIC: &[u8; 4] = b"FEAR";
-const FORMAT_VERSION: u16 = 3;
+const FORMAT_VERSION: u16 = 6;
 const MAX_ZSTD_WINDOW: usize = 1 << 27;
 
 pub const fn format_version() -> u16 {

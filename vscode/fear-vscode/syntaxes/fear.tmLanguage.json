@@ -431,7 +431,7 @@
       "patterns": [
         {
           "name": "meta.instruction.arithmetic.fear",
-          "begin": "\\b(fadd|fsub|fmul|fdiv|frem|fneg|add|sub|mul|sdiv|udiv|srem|urem|neg|and|or|xor|not|shl|lshr|ashr|clz|ctz|popcnt)\\b",
+          "begin": "\\b(fadd|fsub|fmul|fdiv|frem|fneg|add|sub|mul|sdiv|udiv|srem|urem|neg|and|or|xor|not|shl|lshr|ashr|clz|ctz|popcnt|bswap)\\b",
           "beginCaptures": {
             "1": {
               "name": "keyword.operator.instruction.fear"

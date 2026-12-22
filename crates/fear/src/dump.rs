@@ -68,6 +68,7 @@ impl FunctionDef {
             InstKind::Clz => format!("clz {} v{}", ty, inst.operands[0]),
             InstKind::Ctz => format!("ctz {} v{}", ty, inst.operands[0]),
             InstKind::Popcnt => format!("popcnt {} v{}", ty, inst.operands[0]),
+            InstKind::BSwap => format!("bswap {} v{}", ty, inst.operands[0]),
 
             InstKind::Cmp(k) => format!(
                 "icmp {} {} v{}, v{}",

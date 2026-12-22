@@ -488,7 +488,7 @@ int_unop_inst =
     int_unop, int_type, operand ;
 
 int_unop =
-    "neg" | "not" | "clz" | "ctz" | "popcnt" ;
+    "neg" | "not" | "clz" | "ctz" | "popcnt" | "bswap";
 
 float_unop_inst =
     "fneg", float_type, operand ;
@@ -515,7 +515,7 @@ ptroffset_inst =
     "ptroffset", value_identifier, ",", explicit_operand ;
 
 elementptr_inst =
-    "elementptr", type, value_identifier, ",", explicit_operand ;
+    "elementptr", type, ",", value_identifier, ",", explicit_operand ;
 
 cast_inst =
     "cast", explicit_operand, cast_kind, type ;
@@ -1329,7 +1329,7 @@ Otherwise, the type MUST be specified explicitly.
 
 The following instruction contexts provide operand types:
 
-- **Arithmetic and bitwise instructions** (`add`, `sub`, `mul`, `sdiv`, `udiv`, `srem`, `urem`, `fadd`, `fsub`, `fmul`, `fdiv`, `frem`, `and`, `or`, `xor`, `shl`, `lshr`, `ashr`, `neg`, `fneg`, `not`, `clz`, `ctz`, `popcnt`) — inferred from the explicit instruction type.
+- **Arithmetic and bitwise instructions** (`add`, `sub`, `mul`, `sdiv`, `udiv`, `srem`, `urem`, `fadd`, `fsub`, `fmul`, `fdiv`, `frem`, `and`, `or`, `xor`, `shl`, `lshr`, `ashr`, `neg`, `fneg`, `not`, `clz`, `ctz`, `popcnt`, `bswap`) — inferred from the explicit instruction type.
 - **`select`** — the condition is inferred as `i1`, while `true_value` and `false_value` are inferred from the instruction type.
 - **`condbr`** — the condition is inferred as `i1`, while branch arguments are inferred from the parameters of their respective target blocks.
 - **`br`** — branch arguments are inferred from the parameters of the target block.
@@ -1474,6 +1474,7 @@ Supported opcodes:
 | `clz` | Count leading zeros |
 | `ctz` | Count trailing zeros |
 | `popcnt` | Count population (set bits) |
+| `bswap` | Byte swap |
 
 ### Integer Negation
 
@@ -1504,6 +1505,22 @@ Inverts every bit of an integer operand.
 ```fear
 %0 = not i32 %1
 ```
+
+### Byte Swap
+
+**`bswap` — Byte Swap**
+
+Swaps the bytes of an integer operand.
+
+```fear
+%0 = bswap i32 %1
+```
+
+Examples:
+
+- `bswap i16 0x1234` produces `0x3412`.
+- `bswap i32 0x12345678` produces `0x78563412`.
+- `bswap i64 0x0123456789ABCDEF` produces `0xEFCDAB8967452301`.
 
 ### Count Leading Zeros
 
@@ -1781,7 +1798,7 @@ The interpretation of the offset, including its unit and signedness, is defined 
 ## 9.10. Element Address Calculation
 
 ```fear
-%result = elementptr TYPE %base, %offset
+%result = elementptr TYPE, %base, %offset
 ```
 
 Computes an element address relative to a base pointer.
@@ -1789,7 +1806,7 @@ Computes an element address relative to a base pointer.
 Example:
 
 ```fear
-%0 = elementptr i32 %1, %2
+%0 = elementptr i32, %1, %2
 ```
 
 The specified type determines the element type used for address calculation.
@@ -3230,6 +3247,7 @@ This table summarizes the instruction spellings emitted by the current printer.
 | `clz` | Yes | Yes | No |
 | `ctz` | Yes | Yes | No |
 | `popcnt` | Yes | Yes | No |
+| `bswap` | Yes | Yes | No |
 | `cmp` | Yes | No | No |
 | `fcmp` | Yes | No | No |
 | `alloca` | Yes | Yes | No |
