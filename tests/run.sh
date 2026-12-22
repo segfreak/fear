@@ -61,7 +61,7 @@ run_step() {
     fi
 }
 
-LLVM_FEATURE="fear_compiler_api/llvm${LLVM_VERSION}"
+LLVM_FEATURE="fear-compiler-api/llvm${LLVM_VERSION}"
 
 FEARC_CRANELIFT="cargo run --bin fearc --quiet --"
 FEARJIT_CRANELIFT="cargo run --bin fear-jit --quiet --"
