@@ -4,7 +4,7 @@ use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 
 pub const MAGIC: &[u8; 4] = b"FEAR";
-const FORMAT_VERSION: u16 = 2;
+const FORMAT_VERSION: u16 = 3;
 
 pub const fn format_version() -> u16 {
     FORMAT_VERSION
