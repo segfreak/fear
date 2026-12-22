@@ -137,6 +137,18 @@ impl FunctionDef {
         self.make_unary(block, InstKind::Neg, ty, value)
     }
 
+    pub fn make_clz(&mut self, block: BlockId, ty: Type, value: ValueId) -> ValueId {
+        self.make_unary(block, InstKind::Clz, ty, value)
+    }
+
+    pub fn make_ctz(&mut self, block: BlockId, ty: Type, value: ValueId) -> ValueId {
+        self.make_unary(block, InstKind::Ctz, ty, value)
+    }
+
+    pub fn make_popcnt(&mut self, block: BlockId, ty: Type, value: ValueId) -> ValueId {
+        self.make_unary(block, InstKind::Popcnt, ty, value)
+    }
+
     pub fn make_float_add(
         &mut self,
         block: BlockId,
@@ -351,7 +363,7 @@ impl FunctionDef {
         let (i, _) = self.append_inst_base(block, InstKind::Unreachable, Type::Void, vec![]);
         self.set_terminator(block, i);
     }
-    
+
     pub fn make_debugtrap(&mut self, block: BlockId) {
         self.append_inst(block, InstKind::DebugTrap, Type::Void, vec![]);
     }

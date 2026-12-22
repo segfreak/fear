@@ -427,7 +427,7 @@
       "patterns": [
         {
           "name": "meta.instruction.arithmetic.fear",
-          "begin": "\\b(fadd|fsub|fmul|fdiv|frem|fneg|add|sub|mul|sdiv|udiv|srem|urem|neg|and|or|xor|not|shl|lshr|ashr)\\b",
+          "begin": "\\b(fadd|fsub|fmul|fdiv|frem|fneg|add|sub|mul|sdiv|udiv|srem|urem|neg|and|or|xor|not|shl|lshr|ashr|clz|ctz|popcnt)\\b",
           "beginCaptures": {
             "1": {
               "name": "keyword.operator.instruction.fear"
@@ -595,6 +595,10 @@
         {
           "name": "constant.numeric.hex.fear",
           "match": "(?<![A-Za-z0-9_])[-+]?0[xX][0-9A-Fa-f]+"
+        },
+        {
+          "name": "constant.numeric.binary.fear",
+          "match": "(?<![A-Za-z0-9_])[-+]?0[bB][01]+"
         },
         {
           "name": "constant.numeric.float.fear",

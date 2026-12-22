@@ -908,6 +908,9 @@ fn compile_inst<M: cranelift_module::Module>(
             fx.ins().urem(a, b)
         })?,
         InstKind::Neg => un_int(def, inst, values, fx, triple, |fx, a| fx.ins().ineg(a))?,
+        InstKind::Clz => un_int(def, inst, values, fx, triple, |fx, a| fx.ins().clz(a))?,
+        InstKind::Ctz => un_int(def, inst, values, fx, triple, |fx, a| fx.ins().ctz(a))?,
+        InstKind::Popcnt => un_int(def, inst, values, fx, triple, |fx, a| fx.ins().popcnt(a))?,
 
         InstKind::FAdd => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fadd(a, b))?,
         InstKind::FSub => bin_float(def, inst, values, fx, |fx, a, b| fx.ins().fsub(a, b))?,

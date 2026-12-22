@@ -151,6 +151,10 @@ pub enum InstKind {
     FRem,
     FNeg,
 
+    Clz,
+    Ctz,
+    Popcnt,
+
     Not,
     And,
     Or,
@@ -219,7 +223,7 @@ pub enum InstKind {
 
     /// funcaddr {func}
     FuncAddr(FuncId),
-    
+
     /// debugtrap
     DebugTrap,
 }
@@ -271,7 +275,7 @@ impl InstKind {
             Cast(_) => 1,
             Ret => 1,
 
-            Not | Neg | FNeg => 1,
+            Not | Neg | FNeg | Clz | Ctz | Popcnt => 1,
 
             Select => 3,
 
@@ -291,10 +295,12 @@ impl InstKind {
             Self::FConst(_) => 1, // May force a constant pool load on RISC architectures.
             Self::Jump(_) => 1, // Unconditional branch; hardware front-end swallows this easily.
 
+            Self::Clz | Self::Ctz => 2,
             Self::Add | Self::Sub | Self::Neg => 2,
             Self::Not | Self::And | Self::Or | Self::Xor => 2,
             Self::LShl | Self::LShr | Self::AShr => 2,
             Self::Cmp(_) => 2,
+            Self::Popcnt => 3,
 
             Self::Alloca(_) | Self::NAlloca(_, _) => 2, // Just bumping the stack pointer (sub sp, imm).
             Self::JumpIf { .. } => 4, // Conditional branch; penalized for potential mispredictions.
@@ -344,7 +350,7 @@ impl InstKind {
     pub fn has_side_effects(&self) -> bool {
         self.is_call() || self.is_memory() || self.is_debugtrap()
     }
-    
+
     pub fn is_debugtrap(&self) -> bool {
         matches!(self, Self::DebugTrap)
     }
@@ -354,7 +360,10 @@ impl InstKind {
     }
 
     pub fn is_terminator(&self) -> bool {
-        matches!(self, Self::Ret | Self::Jump(_) | Self::JumpIf { .. } | Self::Unreachable)
+        matches!(
+            self,
+            Self::Ret | Self::Jump(_) | Self::JumpIf { .. } | Self::Unreachable
+        )
     }
 }
 

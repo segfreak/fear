@@ -1,0 +1,22 @@
+
+declare @putd(i32) -> void;
+declare @putld(i64) -> void;
+declare @putchar(i32) -> void;
+
+define @main() -> i32 {
+bb0:
+    %0 = clz i8 0b00000001
+    %1 = cast %0 zext i32
+    call void @putd(%1)
+    call void @putchar(0b1010)
+
+    %2 = ctz i32 42
+    call void @putd(%2)
+    call void @putchar(0b1010)
+
+    %3 = popcnt i64 -1
+    call void @putld(%3)
+    call void @putchar(0b1010)
+    
+    ret 0
+}

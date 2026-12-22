@@ -8,8 +8,8 @@ use inkwell::{
     targets::{InitializationConfig, Target, TargetMachine, TargetTriple},
     types::{AnyTypeEnum, BasicMetadataTypeEnum, BasicTypeEnum, FloatType, FunctionType, IntType},
     values::{
-        BasicMetadataValueEnum, BasicValue, BasicValueEnum, FloatValue, FunctionValue, GlobalValue,
-        IntValue, PhiValue,
+        BasicMetadataValueEnum, BasicValue, BasicValueEnum, FloatValue, FunctionValue,
+        GlobalValue, IntValue, PhiValue,
     },
 };
 
@@ -589,6 +589,76 @@ impl<'ctx> LlvmCodegen<'ctx> {
                     b.build_int_sub(zero, v, "").unwrap()
                 });
             }
+
+            InstKind::Clz => {
+                let intrinsic =
+                    Intrinsic::find("llvm.ctlz").expect("llvm.ctlz intrinsic not found");
+                let func = intrinsic
+                    .get_declaration(
+                        &self.module,
+                        &[self
+                            .map_int_type(def.type_of(*inst.operand(0).unwrap()))
+                            .into()],
+                    )
+                    .expect("Failed to declare llvm.ctlz");
+
+                let bzero = self.context.bool_type().const_zero();
+
+                self.un_int(def, inst, |b, v| {
+                    let call_site = b.build_call(func, &[v.into(), bzero.into()], "").unwrap();
+                    call_site
+                        .try_as_basic_value()
+                        .unwrap_basic()
+                        .into_int_value()
+                });
+            }
+
+            InstKind::Ctz => {
+                let intrinsic =
+                    Intrinsic::find("llvm.cttz").expect("llvm.cttz intrinsic not found");
+                let func = intrinsic
+                    .get_declaration(
+                        &self.module,
+                        &[self
+                            .map_int_type(def.type_of(*inst.operand(0).unwrap()))
+                            .into()],
+                    )
+                    .expect("failed to declare llvm.cttz");
+
+                let bzero = self.context.bool_type().const_zero();
+
+                self.un_int(def, inst, |b, v| {
+                    let call_site = b.build_call(func, &[v.into(), bzero.into()], "").unwrap();
+                    call_site
+                        .try_as_basic_value()
+                        .unwrap_basic()
+                        .into_int_value()
+                });
+            }
+
+            InstKind::Popcnt => {
+                let intrinsic =
+                    Intrinsic::find("llvm.ctpop").expect("llvm.ctpop intrinsic not found");
+                let func = intrinsic
+                    .get_declaration(
+                        &self.module,
+                        &[self
+                            .map_int_type(def.type_of(*inst.operand(0).unwrap()))
+                            .into()],
+                    )
+                    .expect("failed to declare llvm.ctpop");
+
+                let bzero = self.context.bool_type().const_zero();
+
+                self.un_int(def, inst, |b, v| {
+                    let call_site = b.build_call(func, &[v.into(), bzero.into()], "").unwrap();
+                    call_site
+                        .try_as_basic_value()
+                        .unwrap_basic()
+                        .into_int_value()
+                });
+            }
+
 
             InstKind::FAdd => {
                 self.bin_float(def, inst, |b, l, r| b.build_float_add(l, r, "").unwrap())

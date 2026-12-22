@@ -157,6 +157,9 @@ fn unop_name(kind: &InstKind) -> Option<&'static str> {
         Neg => "neg",
         FNeg => "fneg",
         Not => "not",
+        Clz => "clz",
+        Ctz => "ctz",
+        Popcnt => "popcnt",
         _ => return None,
     })
 }
@@ -759,7 +762,9 @@ fn parse_int(s: &str, allow_hex: bool) -> Option<i128> {
         Some(r) => (true, r),
         None => (false, s.strip_prefix('+').unwrap_or(s)),
     };
-    let v = if let Some(h) = rest.strip_prefix("0x")
+    let v = if let Some(b) = rest.strip_prefix("0b") {
+        i128::from_str_radix(b, 2).ok()?
+    } else if let Some(h) = rest.strip_prefix("0x")
         && allow_hex
     {
         i128::from_str_radix(h, 16).ok()?
@@ -1504,6 +1509,9 @@ fn parse_inst(
         "srem" => binop_checked!(def, blk, c, make_int_rem, true, is_integer, "integer"),
         "urem" => binop_checked!(def, blk, c, make_int_rem, false, is_integer, "integer"),
         "neg" => unop_checked!(def, blk, c, make_int_neg, is_integer, "integer"),
+        "clz" => unop_checked!(def, blk, c, make_clz, is_integer, "integer"),
+        "ctz" => unop_checked!(def, blk, c, make_ctz, is_integer, "integer"),
+        "popcnt" => unop_checked!(def, blk, c, make_popcnt, is_integer, "integer"),
 
         "fadd" => binop_checked!(def, blk, c, make_float_add, is_float, "float"),
         "fsub" => binop_checked!(def, blk, c, make_float_sub, is_float, "float"),

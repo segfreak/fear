@@ -65,6 +65,9 @@ impl FunctionDef {
             InstKind::LShl => format!("lshl {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
             InstKind::LShr => format!("lshr {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
             InstKind::AShr => format!("ashr {} v{}, v{}", ty, inst.operands[0], inst.operands[1]),
+            InstKind::Clz => format!("clz {} v{}", ty, inst.operands[0]),
+            InstKind::Ctz => format!("ctz {} v{}", ty, inst.operands[0]),
+            InstKind::Popcnt => format!("popcnt {} v{}", ty, inst.operands[0]),
 
             InstKind::Cmp(k) => format!(
                 "icmp {} {} v{}, v{}",

@@ -488,7 +488,7 @@ int_unop_inst =
     int_unop, int_type, operand ;
 
 int_unop =
-    "neg" | "not" ;
+    "neg" | "not" | "clz" | "ctz" | "popcnt" ;
 
 float_unop_inst =
     "fneg", float_type, operand ;
@@ -1159,10 +1159,11 @@ Examples:
 %1 = iconst i32 -42
 %2 = iconst i32 0x2A
 %3 = iconst i64 0x1000
-%4 = iconst i8 'A'
+%4 = iconst i8 0b1111
+%5 = iconst i8 'A'
 ```
 
-The operand supports three representations:
+The operand supports four representations:
 
 **Decimal integer literal**
 
@@ -1183,6 +1184,16 @@ Decimal literals represent signed integer numeric values.
 ```
 
 Hexadecimal literals represent integer numeric values. Hexadecimal digits are case-insensitive.
+
+**Binary integer literal**
+
+```fear
+%0 = iconst i8 0b1111
+%1 = iconst i32 0b101010
+%2 = iconst i32 -0b1000
+```
+
+Binary literals represent integer numeric values using base-2 digits (`0` and `1`).
 
 **Character literal**
 
@@ -1395,7 +1406,9 @@ The precise overflow, division-by-zero, shift and floating-point semantics are d
 
 ## 9.4. Unary Instructions
 
-Unary instructions use:
+Unary instructions operate on a single operand and produce one SSA result.
+
+General syntax:
 
 ```fear
 %result = opcode TYPE %operand
@@ -1408,14 +1421,100 @@ Supported opcodes:
 | `neg` | Integer negation |
 | `fneg` | Floating-point negation |
 | `not` | Bitwise NOT |
+| `clz` | Count leading zeros |
+| `ctz` | Count trailing zeros |
+| `popcnt` | Count population (set bits) |
 
-Examples:
+### Integer Negation
+
+**`neg` — Integer Negation**
+
+Performs two's-complement integer negation.
 
 ```fear
 %0 = neg i32 %1
-%2 = fneg f64 %3
-%4 = not i32 %5
 ```
+
+### Floating-Point Negation
+
+**`fneg` — Floating-Point Negation**
+
+Negates a floating-point value.
+
+```fear
+%0 = fneg f64 %1
+```
+
+### Bitwise NOT
+
+**`not` — Bitwise NOT**
+
+Inverts every bit of an integer operand.
+
+```fear
+%0 = not i32 %1
+```
+
+### Count Leading Zeros
+
+**`clz` — Count Leading Zeros**
+
+Counts the number of consecutive zero bits starting from the most significant bit of an integer operand.
+
+```fear
+%0 = clz i32 %1
+```
+
+The result is an integer representing the number of leading zero bits.
+
+If the operand is zero, the result MUST equal the bit width of the operand.
+
+Examples:
+
+- `clz i8 0b00000001` produces `7`.
+- `clz i8 0b00010000` produces `3`.
+- `clz i32 0` produces `32`.
+
+### Count Trailing Zeros
+
+**`ctz` — Count Trailing Zeros**
+
+Counts the number of consecutive zero bits starting from the least significant bit of an integer operand.
+
+```fear
+%0 = ctz i32 %1
+```
+
+The result is an integer representing the number of trailing zero bits.
+
+If the operand is zero, the result MUST equal the bit width of the operand.
+
+Examples:
+
+- `ctz i8 0b00000001` produces `0`.
+- `ctz i8 0b00010000` produces `4`.
+- `ctz i32 0` produces `32`.
+
+### Population Count
+
+**`popcnt` — Population Count**
+
+Counts the number of bits set to `1` in an integer operand.
+
+```fear
+%0 = popcnt i32 %1
+```
+
+The result is an integer representing the number of set bits in the operand.
+
+Examples:
+
+- `popcnt i8 0b00000000` produces `0`.
+- `popcnt i8 0b00000001` produces `1`.
+- `popcnt i8 0b11111111` produces `8`.
+- `popcnt i32 0xFFFFFFFF` produces `32`.
+
+All three instructions accept integer operands of any supported integer width.
 
 ### 9.5. Integer Comparison
 
@@ -3078,6 +3177,9 @@ This table summarizes the instruction spellings emitted by the current printer.
 | `neg` | Yes | Yes | No |
 | `fneg` | Yes | Yes | No |
 | `not` | Yes | Yes | No |
+| `clz` | Yes | Yes | No |
+| `ctz` | Yes | Yes | No |
+| `popcnt` | Yes | Yes | No |
 | `cmp` | Yes | No | No |
 | `fcmp` | Yes | No | No |
 | `alloca` | Yes | Yes | No |
