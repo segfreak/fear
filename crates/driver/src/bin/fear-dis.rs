@@ -1,5 +1,5 @@
 use clap::*;
-use fear_tools::{read_module, styles};
+use fear_driver::{read_module, styles};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};

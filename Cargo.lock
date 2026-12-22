@@ -458,7 +458,7 @@ checksum = "00d174d5400e5e8fd687ad1049e2f578285fa914201b1af7e8b112a4546bd826"
 name = "fear"
 version = "0.0.6"
 dependencies = [
- "fear_types",
+ "fear-types",
  "log",
  "serde",
  "target-lexicon",
@@ -466,7 +466,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "fear_binary"
+name = "fear-binary"
 version = "0.0.6"
 dependencies = [
  "bincode",
@@ -476,7 +476,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "fear_codegen_cranelift"
+name = "fear-codegen-cranelift"
 version = "0.0.6"
 dependencies = [
  "bimap",
@@ -493,7 +493,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "fear_codegen_llvm"
+name = "fear-codegen-llvm"
 version = "0.0.6"
 dependencies = [
  "fear",
@@ -503,15 +503,15 @@ dependencies = [
 ]
 
 [[package]]
-name = "fear_compiler_api"
+name = "fear-compiler-api"
 version = "0.0.6"
 dependencies = [
  "clap",
  "enum-display",
  "fear",
- "fear_codegen_cranelift",
- "fear_codegen_llvm",
- "fear_link",
+ "fear-codegen-cranelift",
+ "fear-codegen-llvm",
+ "fear-link",
  "goblin",
  "libloading",
  "log",
@@ -522,7 +522,22 @@ dependencies = [
 ]
 
 [[package]]
-name = "fear_link"
+name = "fear-driver"
+version = "0.0.6"
+dependencies = [
+ "clap",
+ "fear",
+ "fear-binary",
+ "fear-compiler-api",
+ "fear-link",
+ "fear-text",
+ "log",
+ "pretty_env_logger",
+ "target-lexicon",
+]
+
+[[package]]
+name = "fear-link"
 version = "0.0.6"
 dependencies = [
  "fear",
@@ -531,29 +546,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "fear_text"
+name = "fear-text"
 version = "0.0.6"
 dependencies = [
  "fear",
 ]
 
 [[package]]
-name = "fear_tools"
-version = "0.0.6"
-dependencies = [
- "clap",
- "fear",
- "fear_binary",
- "fear_compiler_api",
- "fear_link",
- "fear_text",
- "log",
- "pretty_env_logger",
- "target-lexicon",
-]
-
-[[package]]
-name = "fear_types"
+name = "fear-types"
 version = "0.0.6"
 dependencies = [
  "clap",

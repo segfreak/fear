@@ -3,7 +3,7 @@ use fear::passes::Pipeline;
 use fear::prelude::*;
 use fear_compiler_api::Backend;
 use fear_compiler_api::jit::{JitConfig, JitSession};
-use fear_tools::{optimize_module, read_module, styles};
+use fear_driver::{optimize_module, read_module, styles};
 use std::ffi::{CString, c_char};
 use std::path::PathBuf;
 use target_lexicon::Triple;

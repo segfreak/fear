@@ -1,5 +1,5 @@
 [package]
-name = "fear_codegen_llvm"
+name = "fear-codegen-llvm"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

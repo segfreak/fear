@@ -3,7 +3,7 @@ use fear::passes::Pipeline;
 use fear::prelude::*;
 use fear_compiler_api::aot::OutputType;
 use fear_compiler_api::{Backend, aot};
-use fear_tools::{optimize_module, read_module, styles};
+use fear_driver::{optimize_module, read_module, styles};
 use std::str::FromStr;
 use std::{fs::File, path::PathBuf};
 use target_lexicon::Triple;

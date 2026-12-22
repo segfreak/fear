@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-fear_types = { workspace = true }
+fear-types.workspace = true
 log = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }

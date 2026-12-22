@@ -1,5 +1,5 @@
 use clap::*;
-use fear_tools::{read_module, styles};
+use fear_driver::{read_module, styles};
 use std::{
     fs,
     io::{self, Write},

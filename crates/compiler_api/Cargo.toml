@@ -1,0 +1,41 @@
+[package]
+name = "fear-compiler-api"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default  = ["jit", "aot", "cranelift"]
+jit      = ["fear-codegen-cranelift/jit", "dep:goblin", "dep:libloading", "dep:memmap2"]
+aot      = ["fear-codegen-cranelift/aot"]
+
+cranelift = ["fear-codegen-cranelift"]
+# marker
+llvm      = []
+llvm12-0  = ["llvm", "fear-codegen-llvm/llvm12-0"]
+llvm13-0  = ["llvm", "fear-codegen-llvm/llvm13-0"]
+llvm14-0  = ["llvm", "fear-codegen-llvm/llvm14-0"]
+llvm15-0  = ["llvm", "fear-codegen-llvm/llvm15-0"]
+llvm16-0  = ["llvm", "fear-codegen-llvm/llvm16-0"]
+llvm17-0  = ["llvm", "fear-codegen-llvm/llvm17-0"]
+llvm18-1  = ["llvm", "fear-codegen-llvm/llvm18-1"]
+llvm19-1  = ["llvm", "fear-codegen-llvm/llvm19-1"]
+llvm20-1  = ["llvm", "fear-codegen-llvm/llvm20-1"]
+llvm21-1  = ["llvm", "fear-codegen-llvm/llvm21-1"]
+llvm22-1  = ["llvm", "fear-codegen-llvm/llvm22-1"]
+llvm23-1  = ["llvm", "fear-codegen-llvm/llvm23-1"]
+
+[dependencies]
+fear = { workspace = true }
+fear-link = { workspace = true }
+fear-codegen-llvm = { workspace = true, default-features = false, features = [], optional = true }
+fear-codegen-cranelift = { workspace = true, optional = true }
+goblin = { version = "0.10", optional = true }
+libloading = { version = "0.8", optional = true }
+memmap2 = { version = "0.9", optional = true }
+log = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+target-lexicon = { workspace = true }
+clap = { workspace = true, features = ["derive"] }
+enum-display = { workspace = true }

@@ -1,7 +1,7 @@
 use clap::*;
 use fear::passes::Pipeline;
 use fear::prelude::*;
-use fear_tools::{optimize_module, read_module, styles};
+use fear_driver::{optimize_module, read_module, styles};
 use std::path::PathBuf;
 use std::str::FromStr;
 use target_lexicon::*;

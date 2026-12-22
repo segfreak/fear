@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/fear", "crates/fear_compiler_api", "crates/fear_codegen_cranelift", "crates/fear_codegen_llvm", "crates/fear_link", "crates/fear_types", "crates/fear_binary", "crates/fear_tools", "crates/fear_text"]
+members = ["crates/fear", "crates/compiler_api", "crates/codegen_cranelift", "crates/codegen_llvm", "crates/link", "crates/types", "crates/binary", "crates/driver", "crates/text"]
 
 [workspace.package]
 version = "0.0.6"
@@ -9,13 +9,13 @@ license = "MIT"
 
 [workspace.dependencies]
 fear = { path = "crates/fear" }
-fear_text = { path = "crates/fear_text" }
-fear_binary = { path = "crates/fear_binary" }
-fear_link = { path = "crates/fear_link" }
-fear_types = { path = "crates/fear_types" }
-fear_codegen_cranelift = { path = "crates/fear_codegen_cranelift" }
-fear_codegen_llvm = { path = "crates/fear_codegen_llvm" }
-fear_compiler_api = { path = "crates/fear_compiler_api" }
+fear-text = { path = "crates/text" }
+fear-binary = { path = "crates/binary" }
+fear-link = { path = "crates/link" }
+fear-types = { path = "crates/types" }
+fear-codegen-cranelift = { path = "crates/codegen_cranelift" }
+fear-codegen-llvm = { path = "crates/codegen_llvm" }
+fear-compiler-api = { path = "crates/compiler_api" }
 
 clap = { version = "4.6.8", features = ["derive"] }
 enum-display = "0.2.1"

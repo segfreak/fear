@@ -1,6 +1,6 @@
 use clap::*;
 use fear::prelude::*;
-use fear_tools::{read_module, styles};
+use fear_driver::{read_module, styles};
 use std::path::PathBuf;
 
 #[derive(Parser, Debug)]

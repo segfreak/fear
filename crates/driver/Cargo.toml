@@ -1,5 +1,5 @@
 [package]
-name = "fear_tools"
+name = "fear-driver"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,10 +12,10 @@ clap.workspace = true
 target-lexicon.workspace = true
 
 fear.workspace = true
-fear_link.workspace = true
-fear_binary.workspace = true
-fear_text.workspace = true
+fear-link.workspace = true
+fear-binary.workspace = true
+fear-text.workspace = true
+fear-compiler-api.workspace = true
 
-fear_compiler_api.workspace = true
 pretty_env_logger = "0.6.0"
 log.workspace = true

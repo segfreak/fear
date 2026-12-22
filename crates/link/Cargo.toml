@@ -1,5 +1,5 @@
 [package]
-name = "fear_link"
+name = "fear-link"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
