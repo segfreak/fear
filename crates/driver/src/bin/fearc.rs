@@ -79,9 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut module = read_module(&cli.input)?;
 
-    let pipeline = cli
-        .pipeline
-        .unwrap_or(Pipeline::from_opt_level(cli.opt));
+    let pipeline = cli.pipeline.unwrap_or(Pipeline::from_opt_level(cli.opt));
     optimize_module(&mut module, &triple, pipeline, cli.max_pipeline_iterations);
 
     let config = aot::CompilerConfig::new(
@@ -113,10 +111,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 };
 
                 Box::new(File::create(&default_path).map_err(|e| {
-                    format!(
-                        "failed to open file '{}': {e}",
-                        default_path.display()
-                    )
+                    format!("failed to open file '{}': {e}", default_path.display())
                 })?)
             }
         }

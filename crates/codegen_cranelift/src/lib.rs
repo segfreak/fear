@@ -1339,7 +1339,7 @@ fn compile_inst<M: cranelift_module::Module>(
         InstKind::Unreachable => {
             fx.ins().trap(TrapCode::user(1).unwrap());
         }
-        
+
         InstKind::DebugTrap => {
             fx.ins().debugtrap();
         }

@@ -62,7 +62,7 @@ pub(crate) trait ToForgeOptLevel {
 #[cfg(feature = "forge")]
 impl ToForgeOptLevel for OptLevel {
     fn to_forge(self) -> forge::OptLevel {
-match self {
+        match self {
             OptLevel::None => forge::OptLevel::O0,
             OptLevel::Basic => forge::OptLevel::O1,
             OptLevel::Standard => forge::OptLevel::O2,
@@ -70,7 +70,6 @@ match self {
         }
     }
 }
-
 
 /// Backend kind
 #[derive(
@@ -159,7 +158,11 @@ impl Backend {
                 {
                     Some(Self::Cranelift)
                 }
-                #[cfg(all(not(feature = "cranelift"), not(feature = "llvm"), not(feature = "forge")))]
+                #[cfg(all(
+                    not(feature = "cranelift"),
+                    not(feature = "llvm"),
+                    not(feature = "forge")
+                ))]
                 {
                     None
                 }

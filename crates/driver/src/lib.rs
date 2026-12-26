@@ -2,8 +2,8 @@ use std::io::Cursor;
 use std::path::Path;
 use std::{fs, io};
 
-use fear::Module;
 use clap::builder::styling::{AnsiColor, Effects, Styles};
+use fear::Module;
 use fear::passes::Pipeline;
 use target_lexicon::Triple;
 

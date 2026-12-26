@@ -1,4 +1,3 @@
-
 use clap::ValueEnum;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
@@ -50,15 +49,13 @@ pub fn write<T: serde::Serialize, W: Write>(
             let encoder = Encoder::new(Level::Max);
             let mut encoder = Writer::with_state(&mut writer, None, encoder);
 
-            bincode::serialize_into(&mut encoder, value)
-                .map_err(io::Error::other)?;
+            bincode::serialize_into(&mut encoder, value).map_err(io::Error::other)?;
 
             let (writer, _) = encoder.finish()?;
             writer.flush()?;
         }
         Compression::None => {
-            bincode::serialize_into(&mut writer, value)
-                .map_err(io::Error::other)?;
+            bincode::serialize_into(&mut writer, value).map_err(io::Error::other)?;
 
             writer.flush()?;
         }
@@ -67,9 +64,7 @@ pub fn write<T: serde::Serialize, W: Write>(
     Ok(())
 }
 
-pub fn read<T: serde::de::DeserializeOwned, R: Read>(
-    reader: R,
-) -> io::Result<T> {
+pub fn read<T: serde::de::DeserializeOwned, R: Read>(reader: R) -> io::Result<T> {
     let mut reader = BufReader::new(reader);
 
     let mut magic = [0u8; 4];
@@ -98,15 +93,11 @@ pub fn read<T: serde::de::DeserializeOwned, R: Read>(
     reader.read_exact(&mut compression)?;
 
     match Compression::try_from(compression[0])? {
-        Compression::None => {
-            bincode::deserialize_from(&mut reader)
-                .map_err(io::Error::other)
-        }
+        Compression::None => bincode::deserialize_from(&mut reader).map_err(io::Error::other),
         Compression::Zstd => {
             let mut decoder = Reader::new(&mut reader, MAX_ZSTD_WINDOW as u64);
 
-            bincode::deserialize_from(&mut decoder)
-                .map_err(io::Error::other)
+            bincode::deserialize_from(&mut decoder).map_err(io::Error::other)
         }
     }
 }
@@ -122,9 +113,7 @@ pub fn write_to_file<T: serde::Serialize>(
     write(value, writer, compression)
 }
 
-pub fn load_from_file<T: serde::de::DeserializeOwned>(
-    path: &Path,
-) -> io::Result<T> {
+pub fn load_from_file<T: serde::de::DeserializeOwned>(path: &Path) -> io::Result<T> {
     let file = File::open(path)?;
     let reader = BufReader::new(file);
 

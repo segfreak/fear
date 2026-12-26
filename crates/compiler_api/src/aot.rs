@@ -311,8 +311,11 @@ pub fn compile_module<W: Write>(
             use fear_codegen_forge::ForgeCodegen;
 
             let mut lowerer = ForgeCodegen::new(&module.name, config.triple.clone());
-            lowerer.lower_module(module).map_err(|e| format!("Forge lowering error: {e}"))?;
-            let object = lowerer.emit(config.opt_level)
+            lowerer
+                .lower_module(module)
+                .map_err(|e| format!("Forge lowering error: {e}"))?;
+            let object = lowerer
+                .emit(config.opt_level)
                 .map_err(|e| format!("Forge object emission error: {e}"))?;
             writer.write_all(&object)?;
             writer.flush()?;

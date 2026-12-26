@@ -70,10 +70,7 @@ impl FunctionDef {
             InstKind::Popcnt => format!("popcnt {} v{}", ty, inst.operands[0]),
             InstKind::BSwap => format!("bswap {} v{}", ty, inst.operands[0]),
 
-            InstKind::Cmp(k) => format!(
-                "icmp {} v{}, v{}",
-                k, inst.operands[0], inst.operands[1]
-            ),
+            InstKind::Cmp(k) => format!("icmp {} v{}, v{}", k, inst.operands[0], inst.operands[1]),
             InstKind::FCmp(k) => format!(
                 "fcmp {} {} v{}, v{}",
                 ty, k, inst.operands[0], inst.operands[1]
@@ -180,11 +177,11 @@ impl FunctionDef {
             InstKind::FuncAddr(funcid) => {
                 format!("funcaddr f{funcid}")
             }
-            
+
             InstKind::DebugTrap => {
                 format!("debugtrap")
             }
-            
+
             InstKind::Unreachable => {
                 format!("unreachable")
             }
@@ -339,7 +336,7 @@ impl Module {
             )
             .unwrap();
         }
-        
+
         writeln!(s).unwrap();
 
         for func in self.functions.keys() {
