@@ -329,12 +329,10 @@ impl PassManager {
 
         for (&function, result) in &results {
             let name = &module.functions[&function].name;
-            log::debug!(
-                "{} passes for {}: {:?}",
-                result.passes.len(),
-                name,
-                result.passes
-            );
+            let npasses = result.passes.len();
+            if npasses > 0 {
+                log::debug!("{} passes for {}: {:?}", npasses, name, result.passes);
+            }
         }
         results
     }

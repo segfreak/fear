@@ -1,5 +1,6 @@
 define @main() -> i32 {
 bb0:
+    ; ignored in `forge` backend
     debugtrap
     ret 0
 }

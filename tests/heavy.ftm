@@ -1,0 +1,59 @@
+declare @putd(i32) -> void
+declare @putchar(i32) -> void
+
+define @computation_heavy(i64) -> i64 {
+bb0(%0: i64):
+  %1 = iconst i64 123456789
+  %2 = iconst i64 987654321
+  %3 = iconst i64 0
+  br bb1(%1, %2, %3, %3)
+
+bb1(%4: i64, %5: i64, %6: i64, %7: i64):
+  %8 = cmp ult %7, %0
+  condbr %8, bb2, bb3
+
+bb3:
+  ret %6
+
+bb2:
+  %9 = iconst i64 7
+  %10 = iconst i64 3
+  %11 = iconst i64 17
+  %12 = iconst i64 97
+  %13 = iconst i64 1
+  %14 = iconst i64 5
+
+  %15 = mul i64 %4, %5
+  %16 = xor i64 %4, %15
+  %17 = add i64 %5, %16
+  %18 = shl i64 %17, %9
+  %19 = lshr i64 %18, %10
+  %20 = xor i64 %17, %19
+
+  %21 = udiv i64 %20, %11
+  %22 = urem i64 %20, %12
+
+  %23 = add i64 %21, %22
+  %24 = shl i64 %20, %14
+  %25 = sub i64 %24, %20
+
+  %26 = add i64 %4, %5
+  %27 = add i64 %6, %26
+  %28 = add i64 %7, %13
+
+  br bb1(%23, %25, %27, %28)
+}
+
+define @main() -> i32 {
+bb0:
+  %0 = iconst i64 21839182
+  %1 = call i64 @computation_heavy(%0)
+  %2 = cast %1 trunc i32
+  call void @putd(%2)
+
+  %3 = iconst i32 10
+  call void @putchar(%3)
+
+  %4 = iconst i32 0
+  ret %4
+}
