@@ -2,6 +2,7 @@
 codegen-backend = true
 
 [profile.dev]
+# codegen-backend = "/home/freak/.forge/backend/nightly-2026-11-13/librustc_codegen_forge.so"
 codegen-backend = "cranelift"
 debug = true
 

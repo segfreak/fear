@@ -9,7 +9,7 @@ AR 				?= ar
 
 BACKEND 		?= cranelift
 
-STDERR_REDIRECT	?= 2>/dev/null
+STDERR_REDIRECT	?= # 2>/dev/null
 
 OBJDUMP			?= objdump
 CARGO_PROFILE	?=

@@ -52,6 +52,8 @@ pub fn has_backend(backend: Backend) -> bool {
         Backend::Llvm => true,
         #[cfg(feature = "cranelift")]
         Backend::Cranelift => true,
+        #[cfg(feature = "forge")]
+        Backend::Forge => true,
         _ => false,
     }
 }
@@ -302,6 +304,19 @@ pub fn compile_module<W: Write>(
             {
                 Err("cranelift backend is not supported in this build. recompile with --features cranelift".into())
             }
+        }
+
+        #[cfg(feature = "forge")]
+        (Backend::Forge, OutputType::Object) => {
+            use fear_codegen_forge::ForgeCodegen;
+
+            let mut lowerer = ForgeCodegen::new(&module.name, config.triple.clone());
+            lowerer.lower_module(module).map_err(|e| format!("Forge lowering error: {e}"))?;
+            let object = lowerer.emit(config.opt_level)
+                .map_err(|e| format!("Forge object emission error: {e}"))?;
+            writer.write_all(&object)?;
+            writer.flush()?;
+            Ok(())
         }
 
         (b, t) => Err(format!("output type {:?} is not supported by {:?} backend", t, b).into()),

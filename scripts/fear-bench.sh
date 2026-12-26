@@ -12,8 +12,8 @@ BENCHMARK=""
 LIBRARY="./libsupport.a"
 BACKEND_OPT="aggressive"
 
-BACKENDS=(cranelift llvm)
-STAGES=(compilation linking execution)
+BACKENDS=(cranelift llvm forge)
+STAGES=(execution)
 
 WARMUP=3
 RUNS=10
@@ -33,11 +33,11 @@ TEMP_DIR=""
 # ---------------------------------------------------------------------------
 
 log() {
-    printf '[fear-bench] %s\n' "$*"
+    printf 'fear-bench: %s\n' "$*"
 }
 
 error() {
-    printf '[fear-bench] error: %s\n' "$*" >&2
+    printf 'fear-bench: error: %s\n' "$*" >&2
 }
 
 die() {
@@ -53,8 +53,8 @@ Usage:
   fear-bench [OPTIONS] <benchmark>
 
 Options:
-  -b, --backends LIST       Backends to benchmark (default: cranelift,llvm)
-  --stages LIST             Stages: compilation,linking,execution or all
+  -b, --backends LIST       Backends to benchmark (default: cranelift,llvm,forge)
+  --stages LIST             Stages: compilation,linking,execution or all (default: execution)
   -l, --library PATH        Support library (default: ./libsupport.a)
   -O, --backend-opt LEVEL   Backend optimization level (default: aggressive)
 
@@ -144,7 +144,7 @@ parse_backends() {
 
     for backend in "${BACKENDS[@]}"; do
         case "$backend" in
-            cranelift|llvm)
+            cranelift|llvm|forge)
                 ;;
             *)
                 die "unsupported backend: $backend"

@@ -67,6 +67,10 @@ jobs:
         run: |
           ./tests/run.sh --backend=cranelift
 
+      - name: Test Forge backend
+        run: |
+          ./tests/run.sh --backend=forge
+
       - name: Test LLVM backend
         run: |
           ./tests/run.sh --backend=llvm --llvm=22-1

@@ -5,11 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default  = ["jit", "aot", "cranelift"]
+default  = ["jit", "aot", "forge", "cranelift"]
 jit      = ["fear-codegen-cranelift/jit", "dep:goblin", "dep:libloading", "dep:memmap2"]
 aot      = ["fear-codegen-cranelift/aot"]
 
 cranelift = ["fear-codegen-cranelift"]
+forge    = ["fear-codegen-forge"]
 # marker
 llvm      = []
 llvm12-0  = ["llvm", "fear-codegen-llvm/llvm12-0"]
@@ -30,6 +31,7 @@ fear = { workspace = true }
 fear-link = { workspace = true }
 fear-codegen-llvm = { workspace = true, default-features = false, features = [], optional = true }
 fear-codegen-cranelift = { workspace = true, optional = true }
+fear-codegen-forge = { workspace = true, optional = true }
 goblin = { version = "0.10", optional = true }
 libloading = { version = "0.8", optional = true }
 memmap2 = { version = "0.9", optional = true }

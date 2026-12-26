@@ -1,0 +1,11 @@
+[package]
+name = "fear-codegen-forge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+forge = { git = "https://github.com/0xtlt/forge.git" }
+fear = { workspace = true }
+target-lexicon = { workspace = true }
+log = { workspace = true }

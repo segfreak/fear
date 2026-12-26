@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/fear", "crates/compiler_api", "crates/codegen_cranelift", "crates/codegen_llvm", "crates/link", "crates/types", "crates/binary", "crates/driver", "crates/text"]
+members = ["crates/fear", "crates/compiler_api", "crates/codegen_cranelift", "crates/codegen_llvm", "crates/link", "crates/types", "crates/binary", "crates/driver", "crates/text", "crates/codegen_forge"]
 
 [workspace.package]
-version = "0.0.6"
+version = "0.1.0"
 edition = "2024"
 license = "MIT"
 
@@ -15,6 +15,7 @@ fear-link = { path = "crates/link" }
 fear-types = { path = "crates/types" }
 fear-codegen-cranelift = { path = "crates/codegen_cranelift" }
 fear-codegen-llvm = { path = "crates/codegen_llvm" }
+fear-codegen-forge = { path = "crates/codegen_forge" }
 fear-compiler-api = { path = "crates/compiler_api" }
 
 clap = { version = "4.6.8", features = ["derive"] }

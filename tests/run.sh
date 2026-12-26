@@ -20,7 +20,7 @@ usage() {
 Usage: ./run.sh [options]
 
 Options:
-  --backend=NAME   Backend: all, cranelift, llvm (default: all)
+  --backend=NAME   Backend: all, cranelift, llvm, forge (default: all)
   --mode=NAME      Mode: all, test, jit (default: all)
   --llvm=VERSION   LLVM version (default: 22-1)
   -h, --help       Show this help
@@ -61,13 +61,18 @@ run_step() {
     fi
 }
 
+
 LLVM_FEATURE="fear-compiler-api/llvm${LLVM_VERSION}"
+FORGE_FEATURE="fear-compiler-api/forge"
 
 FEARC_CRANELIFT="cargo run --bin fearc --quiet --"
 FEARJIT_CRANELIFT="cargo run --bin fear-jit --quiet --"
 
 FEARC_LLVM="cargo run --bin fearc --quiet --features ${LLVM_FEATURE} --"
 FEARJIT_LLVM="cargo run --bin fear-jit --quiet --features ${LLVM_FEATURE} --"
+
+FEARC_FORGE="cargo run --bin fearc --quiet --features ${FORGE_FEATURE} --"
+FEARJIT_FORGE="cargo run --bin fear-jit --quiet --features ${FORGE_FEATURE} --"
 
 run_cranelift() {
     if [[ "$MODE" == "all" || "$MODE" == "test" ]]; then
@@ -91,6 +96,13 @@ run_llvm() {
         run_step "LLVM ${LLVM_VERSION}: JIT Tests" \
             make jit-test FEARJIT="$FEARJIT_LLVM" BACKEND=llvm -j$(nproc)
     fi
+}
+
+run_forge() {
+	if [[ "$MODE" == "all" || "$MODE" == "test" ]]; then
+        run_step "Forge: Tests" \
+            make test FEARC="$FEARC_FORGE" -j$(nproc)
+	fi
 }
 
 while [[ $# -gt 0 ]]; do
@@ -131,7 +143,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 case "$BACKEND" in
-    all|cranelift|llvm) ;;
+    all|cranelift|llvm|forge) ;;
     *)
         echo -e "${RED}Invalid backend: $BACKEND${RESET}"
         exit 1
@@ -164,12 +176,16 @@ case "$BACKEND" in
     all)
         run_cranelift
         run_llvm
+				run_forge
         ;;
     cranelift)
         run_cranelift
         ;;
     llvm)
         run_llvm
+				;;
+		forge)
+				run_forge
         ;;
 esac
 

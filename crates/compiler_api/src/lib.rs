@@ -14,6 +14,8 @@ pub(crate) use fear_codegen_cranelift::cranelift;
 
 #[cfg(feature = "cranelift")]
 pub(crate) use fear_codegen_cranelift::cranelift_module;
+#[cfg(feature = "forge")]
+use fear_codegen_forge::forge;
 
 #[cfg(feature = "llvm")]
 #[allow(unused)]
@@ -51,6 +53,25 @@ impl ToCraneliftOptLevel for OptLevel {
     }
 }
 
+#[cfg(feature = "forge")]
+#[allow(unused)]
+pub(crate) trait ToForgeOptLevel {
+    fn to_forge(self) -> forge::OptLevel;
+}
+
+#[cfg(feature = "forge")]
+impl ToForgeOptLevel for OptLevel {
+    fn to_forge(self) -> forge::OptLevel {
+match self {
+            OptLevel::None => forge::OptLevel::O0,
+            OptLevel::Basic => forge::OptLevel::O1,
+            OptLevel::Standard => forge::OptLevel::O2,
+            OptLevel::Aggressive => forge::OptLevel::O3,
+        }
+    }
+}
+
+
 /// Backend kind
 #[derive(
     Debug, enum_display::EnumDisplay, Copy, Clone, PartialEq, Eq, PartialOrd, Ord, clap::ValueEnum,
@@ -64,6 +85,9 @@ pub enum Backend {
     #[cfg(feature = "llvm")]
     #[display("llvm")]
     Llvm,
+    #[cfg(feature = "forge")]
+    #[display("forge")]
+    Forge,
 }
 
 impl Backend {
@@ -77,6 +101,11 @@ impl Backend {
         #[cfg(feature = "cranelift")]
         {
             return Backend::Cranelift;
+        }
+
+        #[cfg(feature = "forge")]
+        {
+            return Backend::Forge;
         }
 
         Backend::Dummy
@@ -122,11 +151,15 @@ impl Backend {
                 {
                     Some(Self::Llvm)
                 }
-                #[cfg(all(not(feature = "llvm"), feature = "cranelift"))]
+                #[cfg(all(not(feature = "llvm"), feature = "forge"))]
+                {
+                    Some(Self::Forge)
+                }
+                #[cfg(all(not(feature = "llvm"), not(feature = "forge"), feature = "cranelift"))]
                 {
                     Some(Self::Cranelift)
                 }
-                #[cfg(all(not(feature = "cranelift"), not(feature = "llvm")))]
+                #[cfg(all(not(feature = "cranelift"), not(feature = "llvm"), not(feature = "forge")))]
                 {
                     None
                 }
@@ -147,6 +180,8 @@ impl Backend {
             #[cfg(feature = "cranelift")]
             Self::Cranelift => &[OutputType::Text, OutputType::Object],
             Self::Dummy => &[OutputType::Text],
+            #[cfg(feature = "forge")]
+            Self::Forge => &[OutputType::Text, OutputType::Object],
         }
     }
 }
