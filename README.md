@@ -27,6 +27,7 @@ Fear is under active development. Its APIs, intermediate representations, optimi
 - [x] SSA Intermediate Representation
 - [x] LLVM Backend
 - [x] Cranelift Backend
+- [x] [Forge Backend](https://github.com/0xtlt/forge)
 - [x] [Text Representation](crates/fear_text/SPEC.md)
 - [ ] Instruction Selection
 - [ ] Register Allocation
