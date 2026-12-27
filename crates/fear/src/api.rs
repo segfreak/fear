@@ -589,7 +589,7 @@ impl FunctionDef {
                 }
             }
         }
-        
+
         let old_cost = old.kind.cost();
         let new_cost = to.kind.cost();
 
