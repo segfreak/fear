@@ -223,12 +223,12 @@ impl FunctionDef {
         self.make_binary(block, InstKind::Xor, ty, lhs, rhs)
     }
 
-    /// Makes logical shift left
+    /// Makes tracingical shift left
     pub fn make_lshl(&mut self, block: BlockId, ty: Type, lhs: ValueId, rhs: ValueId) -> ValueId {
         self.make_binary(block, InstKind::LShl, ty, lhs, rhs)
     }
 
-    /// Makes logical shift right
+    /// Makes tracingical shift right
     pub fn make_lshr(&mut self, block: BlockId, ty: Type, lhs: ValueId, rhs: ValueId) -> ValueId {
         self.make_binary(block, InstKind::LShr, ty, lhs, rhs)
     }

@@ -62,28 +62,28 @@ test: $(TEST_TARGETS)
 $(TEST_TARGETS): test-%: %
 	@set -e; \
 	tmp=$$(mktemp); \
-	log=$$(mktemp); \
-	trap 'rm -f "$$tmp" "$$log"' EXIT; \
+	tracing=$$(mktemp); \
+	trap 'rm -f "$$tmp" "$$tracing"' EXIT; \
 	base="$*"; \
 	expected="expected/$${base%.x}.stdout"; \
-	printf '  %-12s %-32s ..' 'TEST' "$$base" > "$$log"; \
+	printf '  %-12s %-32s ..' 'TEST' "$$base" > "$$tracing"; \
 	if [ ! -f "$$expected" ]; then \
-		printf ' MISSING: %s\n' "$$expected" >> "$$log"; \
-		cat "$$log"; \
+		printf ' MISSING: %s\n' "$$expected" >> "$$tracing"; \
+		cat "$$tracing"; \
 		exit 0; \
 	fi; \
 	if ! ./"$$base" > "$$tmp" 2>&1; then \
 		status=$$?; \
-		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
-		cat "$$log"; \
+		printf ' CRASHED: %d\n' "$$status" >> "$$tracing"; \
+		cat "$$tracing"; \
 		exit $$status; \
 	fi; \
 	if diff -u "$$expected" "$$tmp" > /dev/null; then \
-		printf ' OK\n' >> "$$log"; \
-		cat "$$log"; \
+		printf ' OK\n' >> "$$tracing"; \
+		cat "$$tracing"; \
 	else \
-		printf ' FAILED\n' >> "$$log"; \
-		cat "$$log"; \
+		printf ' FAILED\n' >> "$$tracing"; \
+		cat "$$tracing"; \
 		diff -u "$$expected" "$$tmp" || true; \
 		exit 1; \
 	fi
@@ -93,28 +93,28 @@ jit-test: $(JIT_TARGETS)
 $(JIT_TARGETS): jit-test-%: % $(SUPPORT_SO)
 	@set -e; \
 	tmp=$$(mktemp); \
-	log=$$(mktemp); \
-	trap 'rm -f "$$tmp" "$$log"' EXIT; \
+	tracing=$$(mktemp); \
+	trap 'rm -f "$$tmp" "$$tracing"' EXIT; \
 	base="$*"; \
 	expected="expected/$${base%.fbm}.stdout"; \
-	printf '  %-12s %-32s ..' 'JIT-TEST' "$$base" > "$$log"; \
+	printf '  %-12s %-32s ..' 'JIT-TEST' "$$base" > "$$tracing"; \
 	if [ ! -f "$$expected" ]; then \
-		printf ' MISSING: %s\n' "$$expected" >> "$$log"; \
-		cat "$$log"; \
+		printf ' MISSING: %s\n' "$$expected" >> "$$tracing"; \
+		cat "$$tracing"; \
 		exit 0; \
 	fi; \
 	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp" $(STDERR_REDIRECT); then \
 		status=$$?; \
-		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
-		cat "$$log"; \
+		printf ' CRASHED: %d\n' "$$status" >> "$$tracing"; \
+		cat "$$tracing"; \
 		exit $$status; \
 	fi; \
 	if diff -u "$$expected" "$$tmp" > /dev/null; then \
-		printf ' OK\n' >> "$$log"; \
-		cat "$$log"; \
+		printf ' OK\n' >> "$$tracing"; \
+		cat "$$tracing"; \
 	else \
-		printf ' FAILED\n' >> "$$log"; \
-		cat "$$log"; \
+		printf ' FAILED\n' >> "$$tracing"; \
+		cat "$$tracing"; \
 		diff -u "$$expected" "$$tmp" || true; \
 		exit 1; \
 	fi
@@ -124,28 +124,28 @@ test-unopt: $(UNOPT_TEST_TARGETS)
 $(UNOPT_TEST_TARGETS): test-unopt-%: %
 	@set -e; \
 	tmp=$$(mktemp); \
-	log=$$(mktemp); \
-	trap 'rm -f "$$tmp" "$$log"' EXIT; \
+	tracing=$$(mktemp); \
+	trap 'rm -f "$$tmp" "$$tracing"' EXIT; \
 	base="$*"; \
 	expected="expected/$${base%.unopt.x}.stdout"; \
-	printf '  %-12s %-32s ..' 'TEST-UNOPT' "$$base" > "$$log"; \
+	printf '  %-12s %-32s ..' 'TEST-UNOPT' "$$base" > "$$tracing"; \
 	if [ ! -f "$$expected" ]; then \
-		printf ' MISSING: %s\n' "$$expected" >> "$$log"; \
-		cat "$$log"; \
+		printf ' MISSING: %s\n' "$$expected" >> "$$tracing"; \
+		cat "$$tracing"; \
 		exit 0; \
 	fi; \
 	if ! ./"$$base" > "$$tmp" 2>&1; then \
 		status=$$?; \
-		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
-		cat "$$log"; \
+		printf ' CRASHED: %d\n' "$$status" >> "$$tracing"; \
+		cat "$$tracing"; \
 		exit $$status; \
 	fi; \
 	if diff -u "$$expected" "$$tmp" > /dev/null; then \
-		printf ' OK\n' >> "$$log"; \
-		cat "$$log"; \
+		printf ' OK\n' >> "$$tracing"; \
+		cat "$$tracing"; \
 	else \
-		printf ' FAILED\n' >> "$$log"; \
-		cat "$$log"; \
+		printf ' FAILED\n' >> "$$tracing"; \
+		cat "$$tracing"; \
 		diff -u "$$expected" "$$tmp" || true; \
 		exit 1; \
 	fi
@@ -155,28 +155,28 @@ jit-test-unopt: $(UNOPT_JIT_TARGETS)
 $(UNOPT_JIT_TARGETS): jit-test-unopt-%: % $(SUPPORT_SO)
 	@set -e; \
 	tmp=$$(mktemp); \
-	log=$$(mktemp); \
-	trap 'rm -f "$$tmp" "$$log"' EXIT; \
+	tracing=$$(mktemp); \
+	trap 'rm -f "$$tmp" "$$tracing"' EXIT; \
 	base="$*"; \
 	expected="expected/$${base%.ftm}.stdout"; \
-	printf '  %-12s %-32s ..' 'JIT-UNOPT' "$$base" > "$$log"; \
+	printf '  %-12s %-32s ..' 'JIT-UNOPT' "$$base" > "$$tracing"; \
 	if [ ! -f "$$expected" ]; then \
-		printf ' MISSING: %s\n' "$$expected" >> "$$log"; \
-		cat "$$log"; \
+		printf ' MISSING: %s\n' "$$expected" >> "$$tracing"; \
+		cat "$$tracing"; \
 		exit 0; \
 	fi; \
 	if ! $(FEARJIT) $(FEARJIT_FLAGS) "$$base" > "$$tmp" $(STDERR_REDIRECT); then \
 		status=$$?; \
-		printf ' CRASHED: %d\n' "$$status" >> "$$log"; \
-		cat "$$log"; \
+		printf ' CRASHED: %d\n' "$$status" >> "$$tracing"; \
+		cat "$$tracing"; \
 		exit $$status; \
 	fi; \
 	if diff -u "$$expected" "$$tmp" > /dev/null; then \
-		printf ' OK\n' >> "$$log"; \
-		cat "$$log"; \
+		printf ' OK\n' >> "$$tracing"; \
+		cat "$$tracing"; \
 	else \
-		printf ' FAILED\n' >> "$$log"; \
-		cat "$$log"; \
+		printf ' FAILED\n' >> "$$tracing"; \
+		cat "$$tracing"; \
 		diff -u "$$expected" "$$tmp" || true; \
 		exit 1; \
 	fi

@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 fear-types.workspace = true
-log = { workspace = true }
+tracing = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 target-lexicon = { workspace = true }

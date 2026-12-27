@@ -35,7 +35,7 @@ Examples:
 EOF
 }
 
-log() {
+tracing() {
     echo -e "${CYAN}==>${RESET} $1"
 }
 
@@ -51,7 +51,7 @@ run_step() {
     local name="$1"
     shift
 
-    log "$name"
+    tracing "$name"
 
     if "$@"; then
         success "$name"
@@ -74,8 +74,13 @@ FEARJIT_LLVM="cargo run --bin fear-jit --quiet --features ${LLVM_FEATURE} --"
 FEARC_FORGE="cargo run --bin fearc --quiet --features ${FORGE_FEATURE} --"
 FEARJIT_FORGE="cargo run --bin fear-jit --quiet --features ${FORGE_FEATURE} --"
 
+clean_objects() {
+    rm -r *.o
+}
+
 run_cranelift() {
     if [[ "$MODE" == "all" || "$MODE" == "test" ]]; then
+        clean_objects
         run_step "Cranelift: Tests" \
             make test FEARC="$FEARC_CRANELIFT" -j$(nproc)
     fi
@@ -88,6 +93,7 @@ run_cranelift() {
 
 run_llvm() {
     if [[ "$MODE" == "all" || "$MODE" == "test" ]]; then
+        clean_objects
         run_step "LLVM ${LLVM_VERSION}: Tests" \
             make test FEARC="$FEARC_LLVM" BACKEND=llvm -j$(nproc)
     fi
@@ -100,10 +106,12 @@ run_llvm() {
 
 run_forge() {
 	if [[ "$MODE" == "all" || "$MODE" == "test" ]]; then
+        clean_objects
         run_step "Forge: Tests" \
-            make test FEARC="$FEARC_FORGE" -j$(nproc)
+            make test FEARC="$FEARC_FORGE" BACKEND=forge -j$(nproc)
 	fi
 }
+
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -165,11 +173,11 @@ fi
 
 START_TIME=$SECONDS
 
-log "Backend: $BACKEND"
-log "Mode: $MODE"
+tracing "Backend: $BACKEND"
+tracing "Mode: $MODE"
 
 if [[ "$BACKEND" == "all" || "$BACKEND" == "llvm" ]]; then
-    log "LLVM version: $LLVM_VERSION"
+    tracing "LLVM version: $LLVM_VERSION"
 fi
 
 case "$BACKEND" in

@@ -274,12 +274,12 @@ impl FunctionDef {
         };
 
         if block == self.entry {
-            log::warn!("cannot remove the entry block");
+            tracing::warn!("cannot remove the entry block");
             return;
         }
 
         if !b.preds.is_empty() {
-            log::warn!("cannot remove block {block}: it still has predecessors");
+            tracing::warn!("cannot remove block {block}: it still has predecessors");
             return;
         }
 
@@ -296,7 +296,7 @@ impl FunctionDef {
                     .iter()
                     .any(|usage| !block_insts.contains(&usage.inst))
                 {
-                    log::warn!(
+                    tracing::warn!(
                         "cannot remove block {block}: value {value_id} has uses outside the block"
                     );
                     return;
@@ -338,7 +338,9 @@ impl FunctionDef {
                 .get(&result)
                 .is_some_and(|value| !value.uses.is_empty())
             {
-                log::warn!("cannot remove instruction {inst_id}: result {result} still has uses");
+                tracing::warn!(
+                    "cannot remove instruction {inst_id}: result {result} still has uses"
+                );
                 return;
             }
         }
@@ -392,32 +394,32 @@ impl FunctionDef {
 
     pub fn replace_operand(&mut self, inst_id: InstId, index: usize, value: ValueId) {
         if let Err(error) = self.set_operand(inst_id, index, value) {
-            log::warn!("failed to replace operand: {error}");
+            tracing::warn!("failed to replace operand: {error}");
         }
     }
 
     pub fn erase_inst(&mut self, inst_id: InstId) {
         if let Err(error) = self.erase_instruction(inst_id) {
-            log::warn!("failed to erase instruction {inst_id}: {error}");
+            tracing::warn!("failed to erase instruction {inst_id}: {error}");
         }
     }
 
     pub fn move_inst(&mut self, inst_id: InstId, block: BlockId, position: usize) {
         if let Err(error) = self.move_instruction(inst_id, block, position) {
-            log::warn!("failed to move instruction {inst_id}: {error}");
+            tracing::warn!("failed to move instruction {inst_id}: {error}");
         }
     }
 
     pub fn move_inst_before(&mut self, inst_id: InstId, block: BlockId, before: InstId) {
         let Some(target) = self.insts.get(&before) else {
-            log::warn!(
+            tracing::warn!(
                 "cannot move instruction {inst_id}: anchor instruction {before} does not exist"
             );
             return;
         };
 
         if target.parent != block {
-            log::warn!(
+            tracing::warn!(
                 "cannot move instruction {inst_id}: anchor {before} is not in block {block}"
             );
             return;
@@ -432,7 +434,7 @@ impl FunctionDef {
             .get(&block)
             .and_then(|bb| bb.insts.iter().position(|&candidate| candidate == before))
         else {
-            log::warn!(
+            tracing::warn!(
                 "cannot move instruction {inst_id}: anchor {before} is absent from its parent block"
             );
             return;
@@ -462,12 +464,12 @@ impl FunctionDef {
     /// chains are updated and CFG edges are recomputed when replacing a terminator.
     pub fn replace_inst(&mut self, id: InstId, mut to: Inst) -> bool {
         let Some(old) = self.insts.get(&id).cloned() else {
-            log::warn!("cannot replace missing instruction {id}");
+            tracing::warn!("cannot replace missing instruction {id}");
             return false;
         };
 
         let Some(block) = self.blocks.get(&old.parent) else {
-            log::warn!(
+            tracing::warn!(
                 "cannot replace instruction {id}: parent block {} does not exist",
                 old.parent
             );
@@ -475,18 +477,20 @@ impl FunctionDef {
         };
 
         if to.parent != old.parent {
-            log::warn!("cannot replace instruction {id}: replacement has a different parent block");
+            tracing::warn!(
+                "cannot replace instruction {id}: replacement has a different parent block"
+            );
             return false;
         }
 
         if !block.insts.contains(&id) {
-            log::warn!("cannot replace instruction {id}: it is absent from its parent block");
+            tracing::warn!("cannot replace instruction {id}: it is absent from its parent block");
             return false;
         }
 
         // The replacement must preserve the original SSA result.
         if old.result != to.result {
-            log::warn!(
+            tracing::warn!(
                 "cannot replace instruction {id}: replacement must preserve its result value"
             );
             return false;
@@ -498,14 +502,14 @@ impl FunctionDef {
         // Replacing a terminator with a regular instruction (or vice versa)
         // would invalidate the basic block structure.
         if old_is_terminator != new_is_terminator {
-            log::warn!(
+            tracing::warn!(
                 "cannot replace instruction {id}: replacement must preserve terminator status"
             );
             return false;
         }
 
         if old_is_terminator && block.term != Some(id) {
-            log::warn!(
+            tracing::warn!(
                 "cannot replace instruction {id}: terminator is inconsistent with its parent block"
             );
             return false;
@@ -515,7 +519,7 @@ impl FunctionDef {
         let expected_operands = match &to.kind {
             InstKind::Jump(target) => {
                 let Some(target_block) = self.blocks.get(target) else {
-                    log::warn!(
+                    tracing::warn!(
                         "cannot replace instruction {id}: target block {target} does not exist"
                     );
                     return false;
@@ -531,7 +535,7 @@ impl FunctionDef {
                 let (Some(then_bb), Some(else_bb)) =
                     (self.blocks.get(then_block), self.blocks.get(else_block))
                 else {
-                    log::warn!(
+                    tracing::warn!(
                         "cannot replace instruction {id}: conditional branch target does not exist"
                     );
                     return false;
@@ -542,7 +546,7 @@ impl FunctionDef {
 
             InstKind::Ret => {
                 if to.operands.len() > 1 {
-                    log::warn!(
+                    tracing::warn!(
                         "cannot replace instruction {id}: Ret expects zero or one operands, got {}",
                         to.operands.len()
                     );
@@ -555,7 +559,7 @@ impl FunctionDef {
         };
 
         if expected_operands != usize::MAX && to.operands.len() != expected_operands {
-            log::warn!(
+            tracing::warn!(
                 "cannot replace instruction {id}: {:?} expects {expected_operands} operands, got {}",
                 to.kind,
                 to.operands.len()
@@ -566,7 +570,7 @@ impl FunctionDef {
         // Validate all operand references before modifying anything.
         for &operand in &to.operands {
             if !self.values.contains_key(&operand) {
-                log::warn!(
+                tracing::warn!(
                     "cannot replace instruction {id}: operand value {operand} does not exist"
                 );
                 return false;
@@ -578,25 +582,24 @@ impl FunctionDef {
             match self.values.get(&result) {
                 Some(value) if value.def == id => {}
                 _ => {
-                    log::warn!(
+                    tracing::warn!(
                         "cannot replace instruction {id}: result value {result} is missing or has a different definition"
                     );
                     return false;
                 }
             }
         }
-
+        
         let old_cost = old.kind.cost();
         let new_cost = to.kind.cost();
 
-        if new_cost > old_cost {
-            log::warn!("replacement is more expensive");
-            log::warn!(
-                "{:?}({}) -> {:?}({})",
-                old.kind,
+        if new_cost > old_cost && !(old.kind.is_terminator() && to.kind.is_terminator()) {
+            tracing::warn!(
+                old_kind = ?old.kind,
                 old_cost,
-                to.kind,
-                new_cost
+                new_kind = ?to.kind,
+                new_cost,
+                "replacement is more expensive"
             );
         }
 

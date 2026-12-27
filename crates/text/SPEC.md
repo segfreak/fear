@@ -26,7 +26,7 @@ The format represents the structure of an IR module rather than source-language 
 
 It is not intended to preserve source-level information such as variable names, comments, source formatting or original source expressions.
 
-## 1.1. Terminology
+## 1.1. Terminotracingy
 
 The following terms are used throughout this document.
 
@@ -1428,7 +1428,7 @@ Supported opcodes:
 | `or` | Bitwise OR |
 | `xor` | Bitwise XOR |
 | `shl` | Left shift |
-| `lshr` | Logical right shift |
+| `lshr` | tracingical right shift |
 | `ashr` | Arithmetic right shift |
 
 Examples:
@@ -2287,7 +2287,7 @@ The instruction has no operands and produces no SSA result. It indicates that th
 
 Typical uses include:
 
-- A branch that is logically impossible after all valid cases have been handled.
+- A branch that is tracingically impossible after all valid cases have been handled.
 - The end of a code path that cannot be reached according to the program's invariants.
 - A control-flow path for which no valid successor or return exists.
 

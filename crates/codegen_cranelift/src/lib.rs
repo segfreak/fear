@@ -284,11 +284,11 @@ impl CraneliftCodegen<JITModule> {
 
         let defined: HashSet<_> = self.defined_functions.iter().copied().collect();
 
-        log::debug!("finalizing {} functions", defined.len());
+        tracing::debug!("finalizing {} functions", defined.len());
 
         for (&fear_id, &cl_id) in &self.functions {
             if !defined.contains(&fear_id) {
-                log::trace!(
+                tracing::trace!(
                     "import {} : f{:?} : {:?}",
                     self.function_names
                         .get_by_left(&fear_id)
@@ -303,7 +303,7 @@ impl CraneliftCodegen<JITModule> {
 
             let ptr = self.module.get_finalized_function(cl_id);
 
-            log::debug!(
+            tracing::debug!(
                 "def {} : f{:?} : {:?} : {:p}",
                 self.function_names
                     .get_by_left(&fear_id)
@@ -423,7 +423,7 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
             .define_data(data_id, &desc)
             .map_err(|e| CodegenError::Cranelift(e.to_string()))?;
 
-        log::debug!("declared global '{}' (gid={})", global.symbol, gid);
+        tracing::debug!("declared global '{}' (gid={})", global.symbol, gid);
 
         Ok(())
     }
@@ -440,7 +440,7 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
         for (fid, func) in m.iter_functions() {
             if func.is_definition() {
                 if let Err(e) = self.lower_function(m, fid) {
-                    log::error!("error while lowering function {}: {e:?}", func.name);
+                    tracing::error!("error while lowering function {}: {e:?}", func.name);
                     panic!()
                 }
             }
@@ -473,7 +473,7 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
         self.function_names.insert(fid, func.name.clone());
         self.functions.insert(fid, cl_fid);
 
-        log::trace!(
+        tracing::trace!(
             "declare_function(\"{}\") fear={fid:?} clif={cl_fid:?}",
             func.name,
         );
@@ -608,7 +608,7 @@ impl<M: cranelift_module::Module> CraneliftCodegen<M> {
 
         let clif_dump = ctx.func.display().to_string();
 
-        log::trace!("cranelift dump of {}:\n{}", ir_func.name, clif_dump);
+        tracing::trace!("cranelift dump of {}:\n{}", ir_func.name, clif_dump);
 
         self.module
             .define_function(cl_fid, &mut ctx)
@@ -801,7 +801,7 @@ fn compile_inst<M: cranelift_module::Module>(
 ) -> Result<()> {
     use cranelift::prelude::{FloatCC, MemFlagsData};
 
-    // log::trace!(
+    // tracing::trace!(
     //     "lowering inst: {:?}, operands: {:?}",
     //     inst.kind,
     //     inst.operands
@@ -862,7 +862,7 @@ fn compile_inst<M: cranelift_module::Module>(
                 .get(fid)
                 .ok_or(CodegenError::MissingFunction(*fid))?;
 
-            log::trace!(
+            tracing::trace!(
                 "funcaddr fear={fid:?} name={:?} clif={target:?}",
                 function_names.get_by_left(fid),
             );

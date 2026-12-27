@@ -99,7 +99,7 @@ impl JitSession {
         path: P,
         names: &[&str],
     ) -> Result<(), JitError> {
-        log::debug!("load_library({}, {:?})", path.as_ref().display(), names);
+        tracing::debug!("load_library({}, {:?})", path.as_ref().display(), names);
 
         self.ensure_building()?;
 
@@ -110,7 +110,7 @@ impl JitSession {
 
         self.symbols.load_library(library, names)?;
 
-        log::debug!(
+        tracing::debug!(
             "registered {} lazy exports from {}",
             names.len(),
             path.display()
@@ -161,7 +161,6 @@ impl JitSession {
 
     pub fn finalize(&mut self) -> Result<(), JitError> {
         self.ensure_building()?;
-        log::debug!("finalizing jit-session");
         match &mut self.engine {
             #[cfg(feature = "cranelift")]
             JitEngine::Cranelift(jit) => jit.finalize(),
@@ -203,7 +202,7 @@ mod cranelift_jit_impl {
     use crate::cranelift::codegen::settings::{self, Configurable};
     use crate::cranelift_module::default_libcall_names;
     use fear_codegen_cranelift::CraneliftCodegen;
-    use fear_link::link_modules;
+    use fear_link::{link_modules, module_names_iter};
 
     #[derive(Debug)]
     pub struct CraneliftJit {
@@ -230,7 +229,7 @@ mod cranelift_jit_impl {
             let lookup = move |name: &str| -> Option<*const u8> {
                 let addr = symbol_resolver.resolve(name).map(|addr| addr as *const u8);
 
-                log::debug!("lookup {} = {:?}", name, addr);
+                tracing::trace!("lookup {} = {:?}", name, addr);
 
                 addr
             };
@@ -248,7 +247,7 @@ mod cranelift_jit_impl {
             symbol_resolver: Arc<SymbolResolver>,
         ) -> Result<Self, JitError> {
             for (name, address) in symbol_resolver.addresses().read().unwrap().iter() {
-                log::debug!("{name}: {address:#x}");
+                tracing::trace!("{name}: {address:#x}");
             }
 
             Ok(Self {
@@ -263,9 +262,23 @@ mod cranelift_jit_impl {
         }
 
         pub fn finalize(&mut self) -> Result<(), JitError> {
-            let m = link_modules("anonymous", &self.modules).unwrap().module;
+            let names = module_names_iter(&self.modules);
+            let total_len = names
+                .clone()
+                .map(|s| s.len() + 1)
+                .sum::<usize>()
+                .saturating_sub(1);
+
+            let mut name = String::with_capacity(total_len);
+            for (i, s) in names.enumerate() {
+                if i > 0 {
+                    name.push(',');
+                }
+                name.push_str(s);
+            }
+
+            let m = link_modules(name, &self.modules).unwrap().module;
             self.codegen.lower_module(&m)?;
-            log::debug!("finalizing cranelift jit-session");
             self.codegen.finalize();
             Ok(())
         }
@@ -431,7 +444,7 @@ mod llvm_jit_impl {
 }
 
 pub fn get_library_exports<P: AsRef<Path>>(path: P) -> Result<Vec<String>, JitError> {
-    log::trace!("get_library_exports({})", path.as_ref().to_string_lossy());
+    tracing::trace!("get_library_exports({})", path.as_ref().to_string_lossy());
 
     use goblin::Object;
     use memmap2::Mmap;

@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/fear", "crates/compiler_api", "crates/codegen_cranelift", "crates/codegen_llvm", "crates/link", "crates/types", "crates/binary", "crates/driver", "crates/text", "crates/codegen_forge"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.2"
 edition = "2024"
 license = "MIT"
 
@@ -20,7 +20,9 @@ fear-compiler-api = { path = "crates/compiler_api" }
 
 clap = { version = "4.6.8", features = ["derive"] }
 enum-display = "0.2.1"
-log = "0.4.35"
 serde = { version = "1.0.230", features = ["derive"] }
 thiserror = "2.0.21"
 target-lexicon = { version = "0.13.5" }
+
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }

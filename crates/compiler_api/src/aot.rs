@@ -35,7 +35,7 @@ impl OutputType {
 }
 
 impl OutputType {
-    pub fn extenstion(&self) -> &'static str {
+    pub fn extension(&self) -> &'static str {
         match self {
             #[cfg(feature = "llvm")]
             Self::LlvmIr => "ll",
@@ -95,6 +95,14 @@ impl CompilerConfig {
         pic: bool,
         host_cpu: bool,
     ) -> Self {
+        tracing::trace!(
+            "creating compiler config with output_type: {:?}, triple: {}, opt_level: {:?}, pic: {}, host_cpu: {}",
+            output_type,
+            triple,
+            opt_level,
+            pic,
+            host_cpu
+        );
         let error_msg = format!("cannot select backend for {}", output_type);
         let backend = Backend::new_for_aot(output_type).expect(&error_msg);
         Self {
@@ -107,13 +115,43 @@ impl CompilerConfig {
         }
     }
 
+    pub fn with_backend(mut self, backend: Backend) -> Self {
+        self.backend = backend;
+        self
+    }
+
+    pub fn with_output_type(mut self, output_type: OutputType) -> Self {
+        self.output_type = output_type;
+        self
+    }
+
+    pub fn with_triple(mut self, triple: Triple) -> Self {
+        self.triple = triple;
+        self
+    }
+
+    pub fn with_opt_level(mut self, opt_level: OptLevel) -> Self {
+        self.opt_level = opt_level;
+        self
+    }
+
+    pub fn with_pic(mut self, pic: bool) -> Self {
+        self.pic = pic;
+        self
+    }
+
+    pub fn with_host_cpu(mut self, host_cpu: bool) -> Self {
+        self.host_cpu = host_cpu;
+        self
+    }
+
     pub(crate) fn is_valid(&self) -> bool {
         let output_is_supported = self
             .backend
             .supported_output_types()
             .contains(&self.output_type);
         if !output_is_supported {
-            log::error!(
+            tracing::error!(
                 "output type {} is unsupported by {} backend",
                 self.output_type,
                 self.backend
@@ -131,10 +169,10 @@ pub fn compile_module<W: Write>(
     mut writer: W,
 ) -> Result<(), Box<dyn std::error::Error>> {
     if !config.is_valid() {
-        log::error!("compiling using invalid compiler-config");
+        tracing::error!("compiling using invalid compiler-config");
     }
 
-    log::info!("compiling with opt-level: {:?}", config.opt_level);
+    tracing::trace!("compiling with opt-level: {:?}", config.opt_level);
 
     match (config.backend, config.output_type) {
         (_, OutputType::Text) => {
@@ -265,19 +303,19 @@ pub fn compile_module<W: Write>(
                 }
 
                 let opt_level = config.opt_level.to_cranelift();
-                log::debug!("cranelift opt-level is {}", opt_level);
+                tracing::debug!("cranelift opt-level is {}", opt_level);
                 flag_builder
                     .set("opt_level", &opt_level.to_string())
                     .map_err(|e| format!("cranelift config error: {:?}", e))?;
 
                 let flags = crate::cranelift::codegen::settings::Flags::new(flag_builder);
                 let isa_builder = if config.host_cpu {
-                    log::debug!("using native host CPU");
+                    tracing::debug!("using native host CPU");
 
                     fear_codegen_cranelift::cranelift_native::builder()
                         .map_err(|e| format!("failed to detect host CPU: {}", e))?
                 } else {
-                    log::debug!("using target triple: {}", config.triple);
+                    tracing::debug!("using target triple: {}", config.triple);
 
                     fear_codegen_cranelift::cranelift::codegen::isa::lookup(config.triple.clone())
                         .map_err(|e| format!("unsupported target triple: {}", e))?

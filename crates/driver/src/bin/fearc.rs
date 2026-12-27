@@ -3,7 +3,7 @@ use fear::passes::Pipeline;
 use fear::prelude::*;
 use fear_compiler_api::aot::OutputType;
 use fear_compiler_api::{Backend, aot};
-use fear_driver::{optimize_module, read_module, styles};
+use fear_driver::{init_tracing, optimize_module, read_module, styles};
 use std::str::FromStr;
 use std::{fs::File, path::PathBuf};
 use target_lexicon::Triple;
@@ -70,7 +70,7 @@ struct Cli {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    pretty_env_logger::init();
+    init_tracing();
 
     let cli = Cli::parse();
 
@@ -82,13 +82,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pipeline = cli.pipeline.unwrap_or(Pipeline::from_opt_level(cli.opt));
     optimize_module(&mut module, &triple, pipeline, cli.max_pipeline_iterations);
 
-    let config = aot::CompilerConfig::new(
+    let mut config = aot::CompilerConfig::new(
         output_type,
         triple.clone(),
         cli.backend_opt,
         cli.pic,
         cli.host_cpu,
     );
+
+    if let Some(b) = cli.backend {
+        config = config.with_backend(b);
+    }
 
     let writer: Box<dyn std::io::Write> = match cli.output {
         Some(path) => Box::new(
@@ -101,12 +105,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Box::new(std::io::stdout())
             } else {
                 let default_path = if module.name.is_empty() {
-                    cli.input.with_extension(config.output_type.extenstion())
+                    cli.input.with_extension(config.output_type.extension())
                 } else {
                     PathBuf::from(format!(
                         "{}.{}",
                         module.name,
-                        config.output_type.extenstion()
+                        config.output_type.extension()
                     ))
                 };
 

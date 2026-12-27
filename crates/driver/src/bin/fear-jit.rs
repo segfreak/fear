@@ -3,7 +3,7 @@ use fear::passes::Pipeline;
 use fear::prelude::*;
 use fear_compiler_api::Backend;
 use fear_compiler_api::jit::{JitConfig, JitSession};
-use fear_driver::{optimize_module, read_module, styles};
+use fear_driver::{init_tracing, optimize_module, read_module, styles};
 use std::ffi::{CString, c_char};
 use std::path::PathBuf;
 use target_lexicon::Triple;
@@ -61,7 +61,7 @@ struct Cli {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    pretty_env_logger::init();
+    init_tracing();
 
     let cli = Cli::parse();
 

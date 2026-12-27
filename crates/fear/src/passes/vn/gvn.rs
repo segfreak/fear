@@ -41,13 +41,13 @@ impl GvnCtx {
     fn fresh_vn(&mut self) -> VN {
         let vn = VN(self.next_vn);
         self.next_vn += 1;
-        // log::trace!("fresh_vn -> {:?}", vn);
+        // tracing::trace!("fresh_vn -> {:?}", vn);
         vn
     }
 
     fn vn_of(&mut self, v: ValueId, func: &FunctionDef) -> VN {
         if let Some(&vn) = self.value_vn.get(&v) {
-            // log::trace!("vn_of %{} -> cached {:?}", v, vn);
+            // tracing::trace!("vn_of %{} -> cached {:?}", v, vn);
             return vn;
         }
 
@@ -227,7 +227,7 @@ fn apply_replacements(func: &mut FunctionDef, repl: &HashMap<ValueId, ValueId>) 
     }
 
     for (&result, &canonical) in repl {
-        log::trace!(
+        tracing::trace!(
             "replacing %{}:{} ({:?}) -> %{}:{} ({:?})",
             result,
             func.type_of(result),

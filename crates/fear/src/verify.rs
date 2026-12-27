@@ -169,7 +169,7 @@ impl Module {
         {
             if let Err(e) = self.verify_function(id, f) {
                 errs.insert(id, e.clone());
-                log::error!("at {}::{} - {}", self.name, f.name, e);
+                tracing::error!("at {}::{} - {}", self.name, f.name, e);
             }
         }
 

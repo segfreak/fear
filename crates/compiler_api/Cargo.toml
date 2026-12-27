@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
-default  = ["jit", "aot", "forge", "cranelift"]
+default  = ["jit", "aot", "cranelift"]
 jit      = ["fear-codegen-cranelift/jit", "dep:goblin", "dep:libloading", "dep:memmap2"]
 aot      = ["fear-codegen-cranelift/aot"]
 
@@ -35,7 +35,7 @@ fear-codegen-forge = { workspace = true, optional = true }
 goblin = { version = "0.10", optional = true }
 libloading = { version = "0.8", optional = true }
 memmap2 = { version = "0.9", optional = true }
-log = { workspace = true }
+tracing = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 target-lexicon = { workspace = true }

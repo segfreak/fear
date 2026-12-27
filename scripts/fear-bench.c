@@ -58,7 +58,7 @@ static int           hyperfine_available = 0;
 static volatile sig_atomic_t interrupted = 0;
 
 static void
-log_message (const char *message)
+tracing_message (const char *message)
 {
     fprintf (stdout, "fear-bench: %s\n", message);
     fflush (stdout);
@@ -737,7 +737,7 @@ run_hyperfine (Stage stage, StringList *commands)
         die ("no commands to benchmark");
     if (!check_hyperfine ())
     {
-        log_message ("Hyperfine not found; running each command once");
+        tracing_message ("Hyperfine not found; running each command once");
         for (i = 0; i < commands->count; ++i)
         {
             char *shell_args[4];
@@ -776,7 +776,7 @@ run_hyperfine (Stage stage, StringList *commands)
     {
         char message[128];
         sprintf (message, "Benchmarking %s", stage_names[stage]);
-        log_message (message);
+        tracing_message (message);
     }
     status = run_process (args);
     free (json_path);
@@ -908,21 +908,21 @@ prepare_execution (void)
     }
     if (need_compile)
     {
-        log_message ("Preparing missing object files");
+        tracing_message ("Preparing missing object files");
         for (i = 0; i < backend_count; ++i)
         {
             if (!is_regular_file (backends[i].object))
             {
                 char message[256];
                 sprintf (message, "Compiling %s", backends[i].name);
-                log_message (message);
+                tracing_message (message);
                 compile_backend (i);
             }
         }
     }
     if (need_link)
     {
-        log_message ("Preparing missing executables");
+        tracing_message ("Preparing missing executables");
         for (i = 0; i < backend_count; ++i)
         {
             if (!is_executable_file (backends[i].binary))
@@ -932,7 +932,7 @@ prepare_execution (void)
                 {
                     char message[256];
                     sprintf (message, "Linking %s", backends[i].name);
-                    log_message (message);
+                    tracing_message (message);
                 }
                 link_backend (i);
             }
@@ -970,29 +970,29 @@ run_single_stage (Stage stage)
     char   message[256];
     if (stage == STAGE_COMPILATION)
     {
-        log_message ("Running compilation once (without hyperfine)");
+        tracing_message ("Running compilation once (without hyperfine)");
         for (i = 0; i < backend_count; ++i)
         {
             sprintf (message, "Compiling with %s", backends[i].name);
-            log_message (message);
+            tracing_message (message);
             compile_backend (i);
         }
     }
     else if (stage == STAGE_LINKING)
     {
-        log_message ("Running linking once (without hyperfine)");
+        tracing_message ("Running linking once (without hyperfine)");
         for (i = 0; i < backend_count; ++i)
         {
             if (!is_regular_file (backends[i].object))
                 die ("object file not found");
             sprintf (message, "Linking %s", backends[i].name);
-            log_message (message);
+            tracing_message (message);
             link_backend (i);
         }
     }
     else
     {
-        log_message ("Running execution");
+        tracing_message ("Running execution");
         run_execution ();
     }
 }
@@ -1033,7 +1033,7 @@ main (int argc, char **argv)
 
     fprintf (stdout, "fear-bench: Benchmark: %s\n", benchmark);
     sprintf (message, "Backend optimization: %s", backend_opt);
-    log_message (message);
+    tracing_message (message);
     sprintf (message, "Backends:");
     for (i = 0; i < backend_count; ++i)
     {
@@ -1042,7 +1042,7 @@ main (int argc, char **argv)
         sprintf (message + used, "%s%s", i == 0 ? " " : ", ",
                  backends[i].name);
     }
-    log_message (message);
+    tracing_message (message);
     sprintf (message, "Stages:");
     for (i = 0; i < stage_count; ++i)
     {
@@ -1051,12 +1051,12 @@ main (int argc, char **argv)
         sprintf (message + used, "%s%s", i == 0 ? " " : ", ",
                  stage_names[stages[i]]);
     }
-    log_message (message);
+    tracing_message (message);
     fprintf (stdout, "fear-bench: Artifact directory: %s\n", artifact_dir);
     sprintf (message, "Warmup: %lu", warmup);
-    log_message (message);
+    tracing_message (message);
     sprintf (message, "Runs: %lu", runs);
-    log_message (message);
+    tracing_message (message);
 
     for (i = 0; i < stage_count; ++i)
     {

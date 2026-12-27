@@ -1,6 +1,6 @@
 use clap::*;
 use fear_binary::Compression;
-use fear_driver::{read_module, styles};
+use fear_driver::{init_tracing, read_module, styles};
 use std::fs::File;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -38,7 +38,7 @@ struct Cli {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    pretty_env_logger::init();
+    init_tracing();
 
     let cli = Cli::parse();
 

@@ -281,14 +281,14 @@ fn remap_function_def(
         match inst.kind_mut() {
             InstKind::Call(fid) | InstKind::FuncAddr(fid) => {
                 if let Some(&new_id) = function_remap.get(fid) {
-                    log::trace!("remapping function f{} => f{}", fid, new_id);
+                    tracing::trace!("remapping function f{} => f{}", fid, new_id);
                     *fid = new_id;
                 }
             }
 
             InstKind::GlobalAddr(gid) => {
                 if let Some(&new_id) = global_remap.get(gid) {
-                    log::trace!("remapping global !{} => !{}", gid, new_id);
+                    tracing::trace!("remapping global !{} => !{}", gid, new_id);
                     *gid = new_id;
                 }
             }
@@ -298,6 +298,10 @@ fn remap_function_def(
     }
 
     def
+}
+
+pub fn module_names_iter(modules: &[Module]) -> impl Iterator<Item = &str> + Clone {
+    modules.iter().map(|m| m.name.as_str())
 }
 
 pub fn link_modules(

@@ -204,7 +204,7 @@ impl ForgeCodegen {
             }
         }
 
-        log::trace!("\n\n{}\n\n", self.module);
+        tracing::trace!("\n\n{}\n\n", self.module);
         Ok(())
     }
 
@@ -893,7 +893,9 @@ fn lower_inst(
             store_result(bx.symbol_addr(forge::ir::Symbol::Func(target), 0))?;
         }
         InstKind::DebugTrap => {
-            log::warn!("debugtrap instruction are not supported with `forge` backend, ignoring");
+            tracing::warn!(
+                "debugtrap instruction are not supported with `forge` backend, ignoring"
+            );
         }
     }
     *values = pending_values;

@@ -60,7 +60,7 @@ pub fn cse(m: &mut Module, f: FuncId, _triple: &Triple) -> bool {
 
         if let Some(&existing) = table.get(&(inst.parent, key.clone())) {
             if existing != result {
-                log::trace!(
+                tracing::trace!(
                     "replacing %{}:{} (B{}) -> %{}:{} (B{})",
                     result,
                     func.type_of(result),

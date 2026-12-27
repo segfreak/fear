@@ -8,4 +8,4 @@ license.workspace = true
 forge = { git = "https://github.com/0xtlt/forge.git" }
 fear = { workspace = true }
 target-lexicon = { workspace = true }
-log = { workspace = true }
+tracing = { workspace = true }

@@ -40,6 +40,8 @@ pub fn write<T: serde::Serialize, W: Write>(
     mut writer: W,
     compression: Compression,
 ) -> io::Result<()> {
+    let cfg = bincode_next::config::standard();
+
     writer.write_all(MAGIC)?;
     writer.write_all(&FORMAT_VERSION.to_le_bytes())?;
     writer.write_all(&[compression as u8])?;
@@ -48,15 +50,15 @@ pub fn write<T: serde::Serialize, W: Write>(
         Compression::Zstd => {
             let encoder = Encoder::new(Level::Max);
             let mut encoder = Writer::with_state(&mut writer, None, encoder);
-
-            bincode::serialize_into(&mut encoder, value).map_err(io::Error::other)?;
+            bincode_next::serde::encode_into_std_write(value, &mut encoder, cfg)
+                .map_err(io::Error::other)?;
 
             let (writer, _) = encoder.finish()?;
             writer.flush()?;
         }
         Compression::None => {
-            bincode::serialize_into(&mut writer, value).map_err(io::Error::other)?;
-
+            bincode_next::serde::encode_into_std_write(value, &mut writer, cfg)
+                .map_err(io::Error::other)?;
             writer.flush()?;
         }
     }
@@ -65,6 +67,8 @@ pub fn write<T: serde::Serialize, W: Write>(
 }
 
 pub fn read<T: serde::de::DeserializeOwned, R: Read>(reader: R) -> io::Result<T> {
+    let cfg = bincode_next::config::standard();
+
     let mut reader = BufReader::new(reader);
 
     let mut magic = [0u8; 4];
@@ -93,11 +97,12 @@ pub fn read<T: serde::de::DeserializeOwned, R: Read>(reader: R) -> io::Result<T>
     reader.read_exact(&mut compression)?;
 
     match Compression::try_from(compression[0])? {
-        Compression::None => bincode::deserialize_from(&mut reader).map_err(io::Error::other),
+        Compression::None => {
+            bincode_next::serde::decode_from_std_read(&mut reader, cfg).map_err(io::Error::other)
+        }
         Compression::Zstd => {
             let mut decoder = Reader::new(&mut reader, MAX_ZSTD_WINDOW as u64);
-
-            bincode::deserialize_from(&mut decoder).map_err(io::Error::other)
+            bincode_next::serde::decode_from_std_read(&mut decoder, cfg).map_err(io::Error::other)
         }
     }
 }

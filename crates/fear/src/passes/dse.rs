@@ -170,7 +170,7 @@ fn global_dse(m: &mut Module, f: FuncId) -> bool {
                 InstKind::Store { volatile: false } => {
                     let ptr = inst.operands[0];
                     if !is_ptr_live(func, &live, ptr) {
-                        log::trace!("removing dead store {} (ptr {:?})", inst_id, ptr);
+                        tracing::trace!("removing dead store {} (ptr {:?})", inst_id, ptr);
                         to_remove.push(inst_id);
                     }
                     kill(&mut live, ptr);

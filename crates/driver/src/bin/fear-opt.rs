@@ -1,7 +1,7 @@
 use clap::*;
 use fear::passes::Pipeline;
 use fear::prelude::*;
-use fear_driver::{optimize_module, read_module, styles};
+use fear_driver::{init_tracing, optimize_module, read_module, styles};
 use std::path::PathBuf;
 use std::str::FromStr;
 use target_lexicon::*;
@@ -45,7 +45,7 @@ struct Cli {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    pretty_env_logger::init();
+    init_tracing();
 
     let cli = Cli::parse();
 

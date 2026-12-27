@@ -295,7 +295,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
             ));
         }
 
-        log::trace!("\n\n{}\n\n", self.module.to_string());
+        tracing::trace!("\n\n{}\n\n", self.module.to_string());
         Ok(())
     }
 
@@ -401,7 +401,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
         }
 
         let Some(block) = def.block(bid) else {
-            log::error!("missing FEAR block B{} while lowering PHI nodes", bid);
+            tracing::error!("missing FEAR block B{} while lowering PHI nodes", bid);
             return;
         };
 
@@ -501,7 +501,7 @@ impl<'ctx> LlvmCodegen<'ctx> {
     }
 
     fn compile_inst(&mut self, _m: &fear::Module, def: &FunctionDef, inst: &Inst) {
-        // log::trace!(
+        // tracing::trace!(
         //     "lowering inst: {:?}, operands: {:?}",
         //     inst.kind(),
         //     inst.operands()
@@ -1135,8 +1135,8 @@ impl<'ctx> LlvmCodegen<'ctx> {
 
     fn get(&self, v: ValueId) -> BasicValueEnum<'ctx> {
         self.values.get(&v).copied().unwrap_or_else(|| {
-            log::error!("missing value: {}", v);
-            log::error!(
+            tracing::error!("missing value: {}", v);
+            tracing::error!(
                 "available values: {:?}",
                 self.values.keys().collect::<Vec<_>>()
             );

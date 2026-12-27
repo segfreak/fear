@@ -61,6 +61,36 @@ impl PassKind {
     }
 }
 
+impl FromStr for PassKind {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let name = s.trim().to_ascii_lowercase().replace('_', "-");
+        if name.is_empty() {
+            return Err("pass name cannot be empty".to_string());
+        }
+        match name.as_str() {
+            "constant-folding" | "constant-fold" | "constfold" => Ok(PassKind::ConstantFolding),
+            "dead-code-elimination" | "dce" => Ok(PassKind::DeadCodeElimination),
+            "strength-reduction" | "strengthreduce" => Ok(PassKind::StrengthReduction),
+            "common-subexpression-elimination" | "cse" => {
+                Ok(PassKind::CommonSubexpressionElimination)
+            }
+            "dead-store-elimination" | "dse" => Ok(PassKind::DeadStoreElimination),
+            "tail-recursion-elimination" | "tre" => Ok(PassKind::TailRecursionElimination),
+            "inline" | "inlining" => Ok(PassKind::Inlining),
+            "simplify" => Ok(PassKind::Simplify),
+            "global-value-numbering" | "gvn" => Ok(PassKind::GlobalValueNumbering),
+            "cfg-simplify" | "cfg" => Ok(PassKind::CFGSimplify),
+            "mem2reg" => Ok(PassKind::Mem2Reg),
+            "trivial-compares-folding" | "tcf" => Ok(PassKind::TrivialComparesFolding),
+            "dead-function-elimination" | "dfe" => Ok(PassKind::DeadFunctionElimination),
+            "indirect-call-elimination" | "ice" => Ok(PassKind::IndirectCallElimination),
+            _ => Err(format!("unknown pass `{s}`")),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Pipeline {
     pub passes: Vec<PassKind>,
@@ -130,6 +160,24 @@ impl Pipeline {
         Self::new(passes)
     }
 
+    pub fn add_pass_kind(mut self, pass: PassKind) -> Self {
+        self.passes.push(pass.into());
+        self
+    }
+
+    pub fn add_pass(mut self, pass_name: &str) -> Result<Self, String> {
+        let pass = PassKind::from_str(pass_name)?;
+        self.passes.push(pass);
+        Ok(self)
+    }
+
+    pub fn add_pass_unchecked(mut self, pass_name: &str) -> Self {
+        if let Ok(pass) = PassKind::from_str(pass_name) {
+            self.passes.push(pass);
+        }
+        self
+    }
+
     pub fn from_str(input: &str) -> Result<Self, String> {
         let trimmed = input.trim();
         if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("none") {
@@ -146,35 +194,9 @@ impl Pipeline {
         }
 
         let mut passes = Vec::new();
-        for (index, raw_name) in trimmed.split(',').enumerate() {
-            let name = raw_name.trim().to_ascii_lowercase().replace('_', "-");
-            if name.is_empty() {
-                return Err(format!("empty pass name at position {}", index + 1));
-            }
-            let pass = match name.as_str() {
-                "constant-folding" | "constant-fold" | "constfold" => PassKind::ConstantFolding,
-                "dead-code-elimination" | "dce" => PassKind::DeadCodeElimination,
-                "strength-reduction" | "strengthreduce" => PassKind::StrengthReduction,
-                "common-subexpression-elimination" | "cse" => {
-                    PassKind::CommonSubexpressionElimination
-                }
-                "dead-store-elimination" | "dse" => PassKind::DeadStoreElimination,
-                "tail-recursion-elimination" | "tre" => PassKind::TailRecursionElimination,
-                "inline" | "inlining" => PassKind::Inlining,
-                "simplify" => PassKind::Simplify,
-                "global-value-numbering" | "gvn" => PassKind::GlobalValueNumbering,
-                "cfg-simplify" | "cfg" => PassKind::CFGSimplify,
-                "mem2reg" => PassKind::Mem2Reg,
-                "trivial-compares-folding" | "tcf" => PassKind::TrivialComparesFolding,
-                "dead-function-elimination" | "dfe" => PassKind::DeadFunctionElimination,
-                "indirect-call-elimination" | "ice" => PassKind::IndirectCallElimination,
-                _ => {
-                    return Err(format!(
-                        "unknown pass `{raw_name}` at position {}",
-                        index + 1
-                    ));
-                }
-            };
+        for (index, name) in trimmed.split(',').enumerate() {
+            let pass = PassKind::from_str(&name)
+                .map_err(|e| format!("invalid pass name at position {}: {}", index + 1, e))?;
             passes.push(pass);
         }
         Ok(Self { passes })
@@ -273,7 +295,7 @@ impl PassManager {
                             module,
                             triple,
                         );
-                        log::debug!("inlined: {inlined:?}");
+                        tracing::debug!("inlined: {inlined:?}");
                         if !inlined.is_empty() {
                             changed_this_iteration = true;
                             for function in inlined {
@@ -287,7 +309,7 @@ impl PassManager {
                     PassKind::DeadFunctionElimination => {
                         let count = dfe::dfe_module(module);
                         if count > 0 {
-                            log::debug!("eliminated {count} dead functions");
+                            tracing::debug!("eliminated {count} dead functions");
                             changed_this_iteration = true;
                             function_ids = module
                                 .iter_functions()
@@ -317,7 +339,7 @@ impl PassManager {
                 }
             }
 
-            log::trace!(
+            tracing::trace!(
                 "pipeline iteration {} changed module: {}",
                 iteration,
                 changed_this_iteration
@@ -331,7 +353,7 @@ impl PassManager {
             let name = &module.functions[&function].name;
             let npasses = result.passes.len();
             if npasses > 0 {
-                log::debug!("{} passes for {}: {:?}", npasses, name, result.passes);
+                tracing::debug!("{} passes for {}: {:?}", npasses, name, result.passes);
             }
         }
         results
