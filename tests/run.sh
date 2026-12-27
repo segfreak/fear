@@ -75,7 +75,7 @@ FEARC_FORGE="cargo run --bin fearc --quiet --features ${FORGE_FEATURE} --"
 FEARJIT_FORGE="cargo run --bin fear-jit --quiet --features ${FORGE_FEATURE} --"
 
 clean_objects() {
-    rm -r *.o
+    rm -rf *.o
 }
 
 run_cranelift() {
